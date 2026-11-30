@@ -585,7 +585,6 @@ haszno admin job run <slug> --yes          # run a job (--yes required)
 # Deploy
 haszno admin deploy status
 haszno admin deploy [--ref main] --yes     # trigger deploy (--yes required)
-haszno admin deploy rollback <id> --yes
 
 # Generic writes
 haszno admin request <METHOD> <path> [--data '<json>'] [--yes]
@@ -594,7 +593,7 @@ haszno admin request <METHOD> <path> [--data '<json>'] [--yes]
 Every command accepts `--json` for machine-readable output and `--admin-token <token>`
 to override the configured token inline.
 
-**Write operations** (`job run`, `deploy`, `deploy rollback`,
+**Write operations** (`job run`, `deploy`,
 `token revoke`, and any non-GET `request`) require `--yes` or interactive confirmation
 in a TTY — this prevents agents from firing them by accident.
 

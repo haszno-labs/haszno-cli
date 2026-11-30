@@ -39,7 +39,6 @@ import {
   cmdAdminJobRun,
   cmdAdminDeployStatus,
   cmdAdminDeploy,
-  cmdAdminDeployRollback,
   cmdAdminRequest,
 } from '../commands/admin.js'
 
@@ -572,26 +571,6 @@ describe('cmdAdminDeploy', () => {
         () => false,
       ),
     )
-  })
-})
-
-// ── cmdAdminDeployRollback ────────────────────────────────────────────────────
-
-describe('cmdAdminDeployRollback', () => {
-  it('calls POST /deploy/rollback with deploymentId', async () => {
-    const fetchMock = mkFetch({ ok: true })
-    await captureStdout(() =>
-      cmdAdminDeployRollback(
-        'dep_456',
-        { adminToken: SAMPLE_TOKEN, _env: {}, _readConfig: () => ({}), _fetch: fetchMock },
-        false,
-        true,
-      ),
-    )
-    const call = (fetchMock as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit]
-    expect(call[0]).toContain('/deploy/rollback')
-    expect(call[1].method).toBe('POST')
-    expect(JSON.parse(call[1].body as string)).toMatchObject({ deploymentId: 'dep_456' })
   })
 })
 

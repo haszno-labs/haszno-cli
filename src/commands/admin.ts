@@ -31,7 +31,6 @@
  *   haszno admin job run <slug>                  POST /jobs/:slug/run  (--yes required)
  *   haszno admin deploy status                   GET /deploy/status
  *   haszno admin deploy [--ref main]             POST /deploy  (--yes required)
- *   haszno admin deploy rollback <id>            POST /deploy/rollback  (--yes required)
  *   haszno admin request <METHOD> <path> [--data '<json>']
  *                                                 generic write (non-GET --yes required)
  */
@@ -513,21 +512,6 @@ export async function cmdAdminDeploy(
   printResult(r.json, json, 'Release-kérés rögzítve')
 }
 
-export async function cmdAdminDeployRollback(
-  deploymentId: string,
-  opts: AdminCallOpts,
-  json: boolean,
-  yes: boolean,
-  _isTTY = isTTY,
-  _ask = askConfirm,
-): Promise<void> {
-  const conn = requireAdminConn(opts, json)
-  await requireYes(`deploy visszaállítása: ${deploymentId}`, yes, json, _isTTY, _ask)
-  const r = await adminFetch('POST', '/deploy/rollback', { deploymentId }, conn, opts)
-  assertOk(r, 'POST', '/deploy/rollback')
-  printResult(r.json, json, 'Deploy visszaállítva')
-}
-
 export async function cmdAdminRequest(
   method: string,
   path: string,
@@ -768,14 +752,6 @@ export function registerAdminCommands(
       await cmdAdminDeployStatus({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode(cmd))
     })
 
-  deployCmd
-    .command('rollback <deploymentId>')
-    .description('Deploy visszaállítása (--yes szükséges)')
-    .option('--yes', 'megerősítés megkerülése')
-    .option('--admin-token <token>', 'admin token')
-    .action(async (id: string, opts: { yes?: boolean; adminToken?: string }, cmd: Command) => {
-      await cmdAdminDeployRollback(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode(cmd), !!opts.yes)
-    })
 
   // ── generic write ─────────────────────────────────────────────────────────
 

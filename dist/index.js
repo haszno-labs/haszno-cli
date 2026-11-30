@@ -7282,13 +7282,6 @@ async function cmdAdminDeploy(opts, json, yes, _isTTY = isTTY2, _ask = askConfir
   assertOk(r, "POST", "/deploy");
   printResult(r.json, json, "Release-k\xE9r\xE9s r\xF6gz\xEDtve");
 }
-async function cmdAdminDeployRollback(deploymentId, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
-  const conn = requireAdminConn(opts, json);
-  await requireYes(`deploy vissza\xE1ll\xEDt\xE1sa: ${deploymentId}`, yes, json, _isTTY, _ask);
-  const r = await adminFetch("POST", "/deploy/rollback", { deploymentId }, conn, opts);
-  assertOk(r, "POST", "/deploy/rollback");
-  printResult(r.json, json, "Deploy vissza\xE1ll\xEDtva");
-}
 async function cmdAdminRequest(method, path, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
   const conn = requireAdminConn(opts, json);
   const isWrite = method.toUpperCase() !== "GET";
@@ -7372,9 +7365,6 @@ function registerAdminCommands(program2, clientOpts) {
   });
   deployCmd.command("status").description("\xC9l\u0151 verzi\xF3, legut\xF3bbi deployok \xE9s release-k\xE9r\xE9sek").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminDeployStatus({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
-  });
-  deployCmd.command("rollback <deploymentId>").description("Deploy vissza\xE1ll\xEDt\xE1sa (--yes sz\xFCks\xE9ges)").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (id, opts, cmd) => {
-    await cmdAdminDeployRollback(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd), !!opts.yes);
   });
   admin.command("request <METHOD> <path>").description("Generikus admin API h\xEDv\xE1s (nem-GET eset\xE9n --yes sz\xFCks\xE9ges)").option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (write m\u0171veletekn\xE9l)").option("--admin-token <token>", "admin token").action(async (method, path, opts, cmd) => {
     await cmdAdminRequest(method, path, { ...clientOpts, adminToken: opts.adminToken, data: opts.data }, isJsonMode13(cmd), !!opts.yes);
