@@ -109,7 +109,6 @@ haszno shop reservations
 | `haszno shop show <id>` | Show ad details |
 | `haszno shop price-hint` | Suggested price range for a category |
 | `haszno shop post` | Post a new ad (--title, --price, --image, --from-photos, …) |
-| `haszno supplier upload` | Preview or upload a supplier product to the Bazaar or your own Medusa webshop |
 | `haszno shop my` | List your own ads |
 | `haszno shop edit <id>` | Edit an ad |
 | `haszno shop pause <id>` | Pause an ad |
