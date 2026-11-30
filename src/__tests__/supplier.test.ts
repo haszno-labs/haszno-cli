@@ -39,10 +39,19 @@ describe('supplier upload CLI', () => {
     await run('bazaar', true, 503)
   })
   it('does not read or send an image before approval', async () => {
-    const cli = new Command().exitOverride()
+    const cli = new Command().option('--json').exitOverride()
     const fetchFn = vi.fn<typeof fetch>()
     registerSupplierCommands(cli, { fetch: fetchFn })
-    await expect(cli.parseAsync(['supplier', 'image', 'not-a-file'], { from: 'user' })).rejects.toThrow('--yes')
-    expect(fetchFn).not.toHaveBeenCalled()
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    try {
+      await expect(cli.parseAsync(['supplier', 'image', 'not-a-file', '--json'], { from: 'user' })).rejects.toThrow('exit')
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('"confirmation_required"'))
+      expect(exit).toHaveBeenCalledWith(2)
+      expect(fetchFn).not.toHaveBeenCalled()
+    } finally {
+      stderr.mockRestore()
+      exit.mockRestore()
+    }
   })
 })

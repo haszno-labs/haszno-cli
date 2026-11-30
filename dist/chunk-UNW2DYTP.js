@@ -54,7 +54,7 @@ async function request(method, path, body, opts) {
   const conn = resolveConnection(opts, process.env, opts.readConfig);
   const url = `${conn.baseUrl}${path}`;
   const fetchFn = opts.fetch ?? fetch;
-  const maxRetries = opts.maxRetries ?? 3;
+  const maxRetries = opts.retry === false ? 1 : opts.maxRetries ?? 3;
   const retryDelayMs = opts.retryDelayMs ?? 500;
   const timeoutMs = opts.timeoutMs ?? 3e4;
   const toolName = currentToolName();
@@ -141,4 +141,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-U6YS466B.js.map
+//# sourceMappingURL=chunk-UNW2DYTP.js.map

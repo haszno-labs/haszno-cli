@@ -1,4 +1,5 @@
 import { Option, type Command } from 'commander'
+import { failCli } from '../client/cli-error.js'
 import { request, type HttpOptions } from '../client/http.js'
 import { uploadShopImage } from '../client/shop.js'
 import { readJsonArg } from './webshop.js'
@@ -17,14 +18,15 @@ export function registerSupplierCommands(program: Command, http: HttpOptions): v
       const result = await request('POST', `/api/shop/supplier-upload/${target}/${action}`,
         yes ? { confirm: true, product } : product,
         // A timeout may happen after the server has already saved the product. Never retry a write.
-        yes ? { ...http, maxRetries: 1 } : http)
+        yes ? { ...http, retry: false } : http)
       process.stdout.write(JSON.stringify(result, null, command.optsWithGlobals().json ? 0 : 2) + '\n')
     })
   supplier.command('image <file>')
     .description('Termékfotó feltöltése a saját Haszno-fiókba')
     .option('--yes', 'a fájl feltöltésének jóváhagyása')
     .action(async (file: string, { yes }: { yes?: boolean }, command: Command) => {
-      if (!yes) throw new Error('A kép feltöltéséhez add meg a --yes kapcsolót.')
+      if (!yes) failCli('A kép feltöltéséhez add meg a --yes kapcsolót.', 2,
+        { json: Boolean(command.optsWithGlobals().json), code: 'confirmation_required' })
       const result = await uploadShopImage(file, http)
       process.stdout.write(JSON.stringify(result, null, command.optsWithGlobals().json ? 0 : 2) + '\n')
     })
