@@ -6894,6 +6894,140 @@ function registerApiCommands(program2, clientOpts) {
   }
 }
 
+// src/commands/update.ts
+import { execFileSync } from "child_process";
+import { constants, accessSync, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync, statSync as statSync2, writeFileSync as writeFileSync4 } from "fs";
+import { homedir as homedir3 } from "os";
+import { dirname as dirname2, isAbsolute, join as join4 } from "path";
+var packageName = "@haszno/cli";
+var unit = "haszno-cli-update";
+var registry = "https://registry.npmjs.org/";
+var stableVersion = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/;
+function newerStableVersion(current, latest) {
+  if (typeof latest !== "string" || !stableVersion.test(latest) || !stableVersion.test(current)) return false;
+  const installed = current.split(".").map(Number);
+  const candidate = latest.split(".").map(Number);
+  const firstChange = candidate.findIndex((part, i) => part !== installed[i]);
+  return firstChange !== -1 && candidate[firstChange] > installed[firstChange];
+}
+function argument(path) {
+  if (!isAbsolute(path) || /[\x00-\x1f\x7f]/.test(path)) throw new Error("\xC9rv\xE9nytelen program\xFAtvonal.");
+  return '"' + path.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%") + '"';
+}
+function updateUnitFiles(node, cli) {
+  return {
+    [unit + ".service"]: `[Unit]
+Description=Haszno CLI friss\xEDt\xE9s
+
+[Service]
+Type=oneshot
+ExecStart=:${argument(node)} ${argument(cli)} update run
+TimeoutStartSec=4min
+`,
+    [unit + ".timer"]: `[Unit]
+Description=Haszno CLI friss\xEDt\xE9s keres\xE9se
+
+[Timer]
+OnStartupSec=2min
+OnCalendar=*-*-* 0/6:00:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
+`
+  };
+}
+function installedCli() {
+  const uid = process.getuid?.();
+  if (process.platform !== "linux" || !uid) throw new Error("Az automatikus friss\xEDt\xE9shez nem root Linux-felhaszn\xE1l\xF3 \xE9s systemd sz\xFCks\xE9ges.");
+  const cli = realpathSync(process.argv[1]);
+  const pkg = dirname2(dirname2(cli));
+  const prefix = dirname2(dirname2(dirname2(dirname2(pkg))));
+  if (cli !== join4(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync2(prefix).uid !== uid || statSync2(pkg).uid !== uid) {
+    throw new Error("A figyel\u0151 csak felhaszn\xE1l\xF3i npm-prefixbe glob\xE1lisan telep\xEDtett Haszno CLI-t friss\xEDt.");
+  }
+  accessSync(join4(prefix, "lib/node_modules/@haszno"), constants.W_OK);
+  const manifest = JSON.parse(readFileSync8(join4(pkg, "package.json"), "utf8"));
+  if (manifest.name !== packageName || typeof manifest.version !== "string" || !stableVersion.test(manifest.version)) {
+    throw new Error("Nem t\xE1mogatott Haszno CLI telep\xEDt\xE9s vagy verzi\xF3.");
+  }
+  return { cli, prefix, version: manifest.version };
+}
+function runNpm(prefix, args, timeout) {
+  const npm = realpathSync(join4(dirname2(process.execPath), "npm"));
+  try {
+    return execFileSync(process.execPath, [
+      npm,
+      ...args,
+      "--global",
+      "--prefix",
+      prefix,
+      "--registry",
+      registry,
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "--fetch-retries=0",
+      "--fetch-timeout=30000",
+      "--userconfig=/dev/null",
+      "--globalconfig=/dev/fd/0"
+    ], {
+      cwd: homedir3(),
+      env: { HOME: homedir3(), PATH: "/usr/bin:/bin" },
+      encoding: "utf8",
+      timeout,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+  } catch {
+    throw new Error("Az npm friss\xEDt\xE9si m\u0171velet nem siker\xFClt. A figyel\u0151 k\xE9s\u0151bb \xFAjra ellen\u0151rzi.");
+  }
+}
+function checkForUpdate(version, run2) {
+  const latest = JSON.parse(run2(["view", packageName + "@latest", "version", "--json"], 4e4));
+  if (!newerStableVersion(version, latest)) return null;
+  run2(["install", packageName + "@" + latest], 18e4);
+  return latest;
+}
+function systemctl(...args) {
+  execFileSync("systemctl", ["--user", ...args], { timeout: 15e3, stdio: "inherit" });
+}
+function registerUpdateCommands(program2) {
+  const update = program2.command("update").description("Manage background Haszno CLI updates (Linux with systemd)");
+  update.command("enable").description("Enable automatic stable updates").action(() => {
+    const { cli } = installedCli();
+    accessSync(realpathSync(join4(dirname2(process.execPath), "npm")), constants.R_OK);
+    systemctl("show", "--property=Version", "--value");
+    const config = process.env.XDG_CONFIG_HOME || join4(homedir3(), ".config");
+    const dir = join4(config, "systemd/user");
+    mkdirSync4(dir, { recursive: true, mode: 448 });
+    for (const [name, value] of Object.entries(updateUnitFiles(process.execPath, cli))) {
+      const file = join4(dir, name);
+      try {
+        writeFileSync4(file, value, { flag: "wx", mode: 420 });
+      } catch (error) {
+        if (error.code !== "EEXIST" || readFileSync8(file, "utf8") !== value) {
+          throw new Error(`Nem \xEDrom fel\xFCl a megl\xE9v\u0151 systemd-f\xE1jlt: ${file}`);
+        }
+      }
+    }
+    systemctl("daemon-reload");
+    systemctl("enable", "--now", unit + ".timer");
+    console.log("A Haszno CLI automatikus friss\xEDt\xE9se bekapcsolva.");
+  });
+  update.command("status").description("Show the update timer").action(() => {
+    systemctl("show", "--property=LoadState,UnitFileState,ActiveState,LastTriggerUSec,NextElapseUSecRealtime", unit + ".timer");
+  });
+  update.command("disable").description("Disable future automatic checks").action(() => {
+    systemctl("disable", "--now", unit + ".timer");
+  });
+  update.command("run", { hidden: true }).action(() => {
+    const { prefix, version } = installedCli();
+    const latest = checkForUpdate(version, (args, timeout) => runNpm(prefix, args, timeout));
+    console.log(latest ? `Haszno CLI friss\xEDtve: ${version} \u2192 ${latest}` : `Haszno CLI naprak\xE9sz: ${version}`);
+  });
+}
+
 // src/index.ts
 var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version("0.8.0").option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
@@ -6935,6 +7069,7 @@ registerBookingCommands(program, client);
 registerVaszonCommands(program, sharedOpts, "0.8.0");
 registerWebshopCommands(program, sharedOpts);
 registerApiCommands(program, sharedOpts);
+registerUpdateCommands(program);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
 function commandPath(action) {
   const parts = [];

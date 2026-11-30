@@ -24,6 +24,15 @@ npx haszno-install
 npm install -g github:haszno-labs/haszno-cli
 ```
 
+### Automatic CLI updates (Linux with systemd)
+
+For a global npm installation in a user-owned prefix, run `haszno update enable` once.
+A single user timer checks the public npm registry every six hours, with a short delay to spread network traffic.
+It installs only a newer stable `@haszno/cli`, without sudo or npm lifecycle scripts.
+It does not update or restart the MCP server, Claude Code, or the editor listener.
+Use `haszno update status` to inspect the timer and `haszno update disable` to stop future checks.
+The timer runs while your systemd user manager is running; a missed scheduled check can run when it next starts.
+
 ## Authentication — two modes
 
 The CLI selects its mode automatically based on the credential you provide.

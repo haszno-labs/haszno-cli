@@ -43,6 +43,7 @@ import { registerBookingCommands } from './commands/booking.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
 import { registerApiCommands } from './commands/api.js'
+import { registerUpdateCommands } from './commands/update.js'
 import { createShopClient } from './client/shop.js'
 
 const program = new Command()
@@ -93,6 +94,7 @@ registerBookingCommands(program, client)
 registerVaszonCommands(program, sharedOpts, '0.8.0')
 registerWebshopCommands(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
+registerUpdateCommands(program)
 
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes('--json')))
 
