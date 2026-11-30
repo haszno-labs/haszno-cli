@@ -3,10 +3,12 @@ on:
   push:
     branches: [main]
     paths: [package.json]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
@@ -27,13 +29,20 @@ jobs:
         run: |
           NAME=$(node -p "require('./package.json').name")
           VER=$(node -p "require('./package.json').version")
-          PREVIOUS=$(git show "$BEFORE:package.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).version')
-          if [ "$VER" = "$PREVIOUS" ]; then
-            echo "Version unchanged; skipping publish."
+          PREVIOUS=""
+          if [ -n "$BEFORE" ]; then
+            PREVIOUS=$(git show "$BEFORE:package.json" 2>/dev/null | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).version' 2>/dev/null) || PREVIOUS=""
+          fi
+          PUBLISHED_VERSION=""
+          if npm view "$NAME@$VER" version >/dev/null 2>&1; then
+            PUBLISHED_VERSION="$VER"
+          fi
+          if [ "$VER" = "$PREVIOUS" ] && [ "$VER" = "$PUBLISHED_VERSION" ]; then
+            echo "Version unchanged and already on npm; skipping publish."
             exit 0
           fi
           ARCHIVE=$(npm pack --ignore-scripts --silent)
-          if npm view "$NAME@$VER" version >/dev/null 2>&1; then
+          if [ "$VER" = "$PUBLISHED_VERSION" ]; then
             echo "$NAME@$VER is already on npm — checking its archive"
           else
             npm publish "$ARCHIVE" --access public --ignore-scripts
