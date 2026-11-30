@@ -187,6 +187,8 @@ A `haszno account doctor --json` külön mutatja az API elérhetőségét (`api.
 - `haszno account doctor --redact --json`: a megosztható kimenet nem tartalmazza a nevet, e-mail-címet, boltnevet vagy boltazonosítót.
 - `haszno account doctor --deep`: sikeres MCP-kézfogás után ellenőrzi az eszközlista első oldalát. Nem futtat eszközt, és nem végez üzleti írási műveletet.
 
+A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitás miatt maradnak; a konkrét token hatóköre szerinti döntéshez a `permissions` mezőt használd.
+
 `--json` esetén a parancshibák az stderr-re kerülnek `error` és `code` mezővel, HTTP-hibánál az elérhető `status`, `requestId` és `hint` mezőkkel. A kilépési kódok változatlanok.
 
 ### Parancsok áttekintése

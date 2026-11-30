@@ -3,7 +3,7 @@ import { buildAuthHeader, isShopToken, type HttpOptions } from './http.js'
 import { parseRpcBody } from './mcp.js'
 
 type CheckStatus = 'ok' | 'unreachable' | 'timeout' | 'unauthenticated' | 'forbidden' | 'rate_limited' |
-  'http_error' | 'invalid_response' | 'skipped' | 'missing'
+  'http_error' | 'invalid_response' | 'unsupported_protocol' | 'skipped' | 'missing'
 interface Check {
   status: CheckStatus
   httpStatus?: number
@@ -66,13 +66,14 @@ export async function checkDoctor(opts: HttpOptions, { deep = false } = {}) {
     const rpcHeaders = { ...headers, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' }
     let protocolVersion: string | undefined
     let sessionId: string | null = null
+    const sessionHeaders = () => ({
+      ...rpcHeaders,
+      ...(protocolVersion && /^\d{4}-\d{2}-\d{2}$/.test(protocolVersion) ? { 'MCP-Protocol-Version': protocolVersion } : {}),
+      ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+    })
     const rpc = (message: object, read: (response: Response) => Promise<boolean>) => probe('/api/mcp', {
       method: 'POST',
-      headers: {
-        ...rpcHeaders,
-        ...(protocolVersion ? { 'MCP-Protocol-Version': protocolVersion } : {}),
-        ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
-      },
+      headers: sessionHeaders(),
       body: JSON.stringify({ jsonrpc: '2.0', ...message }),
     }, read)
     mcp = await rpc({ id: 1, method: 'initialize', params: {
@@ -89,7 +90,7 @@ export async function checkDoctor(opts: HttpOptions, { deep = false } = {}) {
     })
     if (deep && mcp.status === 'ok') {
       if (protocolVersion !== MCP_VERSION) {
-        mcpTools = { status: 'invalid_response' }
+        mcpTools = { status: 'unsupported_protocol' }
       } else {
         const ready = await rpc({ method: 'notifications/initialized' }, async response => {
           void response.body?.cancel().catch(() => {})
@@ -115,6 +116,11 @@ export async function checkDoctor(opts: HttpOptions, { deep = false } = {}) {
         }
       }
     }
+    // The hosted MCP is stateless; configured hosts that allocate a session get a best-effort cleanup.
+    if (sessionId) await probe('/api/mcp', { method: 'DELETE', headers: sessionHeaders() }, async response => {
+      void response.body?.cancel().catch(() => {})
+      return true
+    })
   }
 
   const apiOk = authCheck.status === 'ok' // legacy field: success of the identity request
@@ -127,11 +133,11 @@ export async function checkDoctor(opts: HttpOptions, { deep = false } = {}) {
 export function doctorPermissions(isShop: boolean, auth: Check & { scope: Identity['tokenScope'] | null }) {
   const read = ['products list', 'orders list', 'proposals list', 'shop my']
   const write = ['proposals propose', 'shop post', 'shop edit', 'shop pause', 'shop activate', 'shop sold', 'shop renew', 'shop delete']
-  const restricted = ['proposals approve', 'proposals reject', 'proposals rollback', 'rules', 'feeds', 'settings', 'import-list', 'billing']
+  const restricted = ['proposals approve', 'proposals reject', 'proposals rollback', 'rules', 'feeds', 'account settings', 'import']
   function capabilities(commands: string[], access: 'read' | 'write' | 'restricted') {
     const reason = access === 'restricted' && isShop ? 'shop_token_restricted'
       : auth.status !== 'ok' ? 'identity_unverified'
-      : !isShop || !auth.scope ? 'scope_unverified'
+      : !isShop || (auth.scope !== 'read' && auth.scope !== 'write') ? 'scope_unverified'
       : access === 'write' && auth.scope !== 'write' ? 'requires_write_scope'
       : 'verified_scope'
     const status = reason === 'verified_scope' ? 'allowed'

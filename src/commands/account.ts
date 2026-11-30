@@ -629,10 +629,14 @@ export function registerAccountCommands(
       else if (auth.status !== 'ok') nextSteps.push({
         code: 'check_auth', message: 'A fiók azonosítása nem sikerült.', command: 'haszno account me',
       })
-      if ([mcp, mcpTools].some(check => check && check.status !== 'ok' && check.status !== 'skipped')) nextSteps.push({
+      if (mcpTools?.status === 'unsupported_protocol') nextSteps.push({
+        code: 'update_cli', message: 'Az MCP-szerver más protokollverziót használ. Ellenőrizd, van-e frissebb Haszno CLI.',
+      })
+      else if ([mcp, mcpTools].some(check => check && check.status !== 'ok' && check.status !== 'skipped')) nextSteps.push({
         code: 'check_mcp', message: 'Az MCP-próba nem sikerült. Nézd meg a külön MCP-státuszt.',
       })
 
+      // Legacy coarse-grained fields; permissions is the scope-aware replacement.
       const groups = isShop
         ? ['products (read)', 'orders (read)', 'proposals list/propose', 'shop (scope-gated)', 'account me/doctor']
         : ['products', 'orders', 'proposals (all)', 'shop', 'account', 'rules', 'feeds', 'settings', 'catalogue']

@@ -134,6 +134,7 @@ describe('account doctor', () => {
         apiOk: true, api: { status: 'ok' },
         auth: { status: 'ok', scope: 'read' },
         mcp: { status: 'forbidden', httpStatus: 403 },
+        diagnosis: { status: 'action_required', nextSteps: [{ code: 'check_mcp' }] },
         permissions: expect.arrayContaining([
           { command: 'shop my', status: 'allowed', reason: 'verified_scope' },
           { command: 'shop edit', status: 'blocked', reason: 'requires_write_scope' },
@@ -169,14 +170,17 @@ describe('account doctor', () => {
   }
 
   const identity = { email: 'private@example.test', name: 'Private Name', shopName: 'Private Shop', shopId: 9384, tokenScope: 'write' }
-  const handshake = (version = '2025-03-26') => Response.json({ jsonrpc: '2.0', id: 1, result: { protocolVersion: version } },
-    { headers: { 'Mcp-Session-Id': 'private_session' } })
+  const handshake = (version = '2025-03-26', session?: string) => Response.json(
+    { jsonrpc: '2.0', id: 1, result: { protocolVersion: version } },
+    { headers: session ? { 'Mcp-Session-Id': session } : {} },
+  )
 
   it('redacts identity and checks the first tools page without calling a tool', async () => {
     const listing = { jsonrpc: '2.0', id: 2, result: { tools: [{ name: 'private-tool-name' }], nextCursor: 'private_cursor' } }
     const { text, calls } = await doctorWith([
-      Response.json({ ok: true }), Response.json(identity), handshake(), new Response(null, { status: 202 }),
+      Response.json({ ok: true }), Response.json(identity), handshake('2025-03-26', 'private_session'), new Response(null, { status: 202 }),
       new Response(`event: message\ndata: ${JSON.stringify(listing)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }),
+      new Response(null, { status: 204 }),
     ], ['--json', '--redact', '--deep'])
     const result = JSON.parse(text)
     expect(result).toMatchObject({
@@ -193,7 +197,8 @@ describe('account doctor', () => {
       expect(text).not.toContain(String(value))
     }
     const mcpCalls = calls.filter(([url]) => String(url).endsWith('/api/mcp'))
-    expect(mcpCalls.map(([, init]) => JSON.parse(String(init?.body)).method)).toEqual(['initialize', 'notifications/initialized', 'tools/list'])
+    expect(mcpCalls.map(([, init]) => init?.method === 'POST' ? JSON.parse(String(init.body)).method : init?.method))
+      .toEqual(['initialize', 'notifications/initialized', 'tools/list', 'DELETE'])
     for (const [, init] of mcpCalls.slice(1)) {
       expect(new Headers(init?.headers).get('mcp-session-id')).toBe('private_session')
       expect(new Headers(init?.headers).get('mcp-protocol-version')).toBe('2025-03-26')
@@ -228,8 +233,22 @@ describe('account doctor', () => {
     })
     expect(expired.calls).toHaveLength(2)
     const unsupported = await doctorWith([Response.json({ ok: true }), Response.json(identity), handshake('2099-01-01')], ['--json', '--deep'])
-    expect(JSON.parse(unsupported.text).mcpTools.status).toBe('invalid_response')
+    expect(JSON.parse(unsupported.text)).toMatchObject({
+      mcpTools: { status: 'unsupported_protocol' }, diagnosis: { nextSteps: [{ code: 'update_cli' }] },
+    })
     expect(unsupported.calls).toHaveLength(3)
+  })
+
+  it('offers separate health and authentication tips and treats unrecognized scopes as unknown', async () => {
+    const failed = await doctorWith([new Response(null, { status: 503 }), new Response(null, { status: 403 })], ['--json'])
+    expect(JSON.parse(failed.text).diagnosis.nextSteps).toMatchObject([
+      { code: 'check_api', command: 'haszno account ping' }, { code: 'check_auth', command: 'haszno account me' },
+    ])
+    const scoped = await doctorWith([Response.json({ ok: true }), Response.json({ ...identity, tokenScope: 'future' }), handshake()], ['--json'])
+    expect(JSON.parse(scoped.text)).toMatchObject({
+      auth: { status: 'ok', scope: null },
+      permissions: expect.arrayContaining([{ command: 'shop edit', status: 'unknown', reason: 'scope_unverified' }]),
+    })
   })
 })
 
