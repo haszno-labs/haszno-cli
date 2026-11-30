@@ -484,8 +484,8 @@ function writeCliError(err, { json = jsonMode(), code, human } = {}) {
   if (hint) process.stderr.write(`  \u2192 ${hint}
 `);
 }
-function failCli(err, exitCode = 1, options) {
-  writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options });
+function failCli(err, exitCode = 1, options2) {
+  writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options2 });
   exitCli(exitCode);
 }
 var CliExit = class extends Error {
@@ -6116,19 +6116,19 @@ var VaszonAgent = class {
       return Promise.reject({ code: -32601, message: "Method not found" });
     }
     const call = params["toolCall"];
-    const options = (Array.isArray(params["options"]) ? params["options"] : []).filter(
+    const options2 = (Array.isArray(params["options"]) ? params["options"] : []).filter(
       (o) => isRecord(o) && typeof o["optionId"] === "string" && typeof o["kind"] === "string"
     );
     const rawName = toolNameOf(call);
     const toolId = typeof call["toolCallId"] === "string" ? call["toolCallId"] : "";
     if (!isHasznoTool(rawName) || !toolId) {
-      const reject = options.find((o) => o.kind === "reject_once");
+      const reject = options2.find((o) => o.kind === "reject_once");
       return Promise.resolve(reject ? { outcome: { outcome: "selected", optionId: reject.optionId } } : { outcome: { outcome: "cancelled" } });
     }
     const input = isRecord(call["rawInput"]) ? call["rawInput"] : {};
     this.upsertTool(toolId, rawName, { input });
     return new Promise((resolve) => {
-      this.permissions.set(toolId, { options, resolve });
+      this.permissions.set(toolId, { options: options2, resolve });
       this.emit({ type: "permission", id: toolId, toolId, tool: displayToolName(rawName), input });
     });
   }
@@ -7059,6 +7059,84 @@ function registerUpdateCommands(program2) {
   });
 }
 
+// src/commands/help.ts
+var examples = [
+  { command: "haszno login", description: "Jelentkezz be a saj\xE1t Haszno-fi\xF3kodba." },
+  { command: "haszno products list --json", description: "List\xE1zd a saj\xE1t bolt term\xE9keit." },
+  { command: "haszno shop search ker\xE9kp\xE1r", description: "Keress a piact\xE9ri hirdet\xE9sek k\xF6z\xF6tt." },
+  { command: "haszno account doctor --json", description: "Ellen\u0151rizd az API-t, a hiteles\xEDt\xE9st \xE9s az MCP-kapcsolatot." },
+  { command: "haszno update status", description: "N\xE9zd meg a helyi h\xE1tt\xE9rfriss\xEDt\u0151 \xE1llapot\xE1t." }
+];
+var agentTips = [
+  "A parancsok \xE9s opci\xF3k felt\xE9rk\xE9pez\xE9s\xE9hez haszn\xE1ld a haszno help --json s\xFAg\xF3t, majd k\xE9rd le a kiv\xE1lasztott alparancsot.",
+  "Az API-s\xE9ma b\xF6ng\xE9sz\xE9s\xE9hez: haszno api ls --json; egy v\xE9gponthoz: haszno api describe <METHOD> <path> --json.",
+  "Kezdj olvas\xE1si hat\xF3k\xF6r\u0171 tokennel. \xCDr\xE1s vagy t\xF6rl\xE9s el\u0151tt k\xE9rj meger\u0151s\xEDt\xE9st, \xE9s ne napl\xF3zz tokent."
+];
+function visibleCommands(command) {
+  return command.createHelp().visibleCommands(command).filter((child) => command.commands.includes(child));
+}
+function options(command) {
+  return command.createHelp().visibleOptions(command).map((option) => ({
+    flags: option.flags,
+    description: option.description,
+    required: option.mandatory,
+    ...option.argChoices && { choices: option.argChoices }
+  }));
+}
+function registerHelpCommands(program2) {
+  program2.addHelpText("before", () => "Kezd\xE9shez: haszno help\nAgenteknek: haszno help --json\n");
+  program2.command("help [command...]").description("Gyors \xFAtmutat\xF3 \xE9s parancss\xFAg\xF3; agenteknek: --json").action((path, _opts, cmd) => {
+    const json = cmd.optsWithGlobals().json === true;
+    const canonical = [];
+    let target2 = program2;
+    for (const part of path) {
+      const next = visibleCommands(target2).find((child) => child.name() === part || child.aliases().includes(part));
+      if (!next) failCli("Ismeretlen parancs a s\xFAg\xF3ban. A parancslist\xE1hoz futtasd: haszno help", 2);
+      canonical.push(next.name());
+      target2 = next;
+    }
+    if (json) {
+      console.log(JSON.stringify({
+        schemaVersion: 1,
+        cliVersion: program2.version(),
+        path: canonical,
+        description: target2.description(),
+        usage: target2.createHelp().commandUsage(target2),
+        arguments: target2.registeredArguments.map((arg) => ({
+          name: arg.name(),
+          description: arg.description,
+          required: arg.required,
+          variadic: arg.variadic,
+          ...arg.argChoices && { choices: arg.argChoices }
+        })),
+        options: options(target2),
+        ...canonical.length === 0 ? { examples, agentTips } : { globalOptions: options(program2) },
+        commands: visibleCommands(target2).map((child) => ({
+          name: child.name(),
+          aliases: child.aliases(),
+          description: child.description(),
+          hasSubcommands: visibleCommands(child).length > 0
+        }))
+      }));
+      return;
+    }
+    if (canonical.length > 0) {
+      target2.outputHelp();
+      return;
+    }
+    console.log([
+      "Haszno CLI \u2014 gyors \xFAtmutat\xF3",
+      "",
+      ...examples.map(({ command, description }) => `  ${command}
+    ${description}`),
+      "",
+      "R\xE9szletes parancss\xFAg\xF3: haszno help products list",
+      "Agenteknek: haszno help --json vagy haszno help products list --json",
+      "Minden parancs: haszno --help"
+    ].join("\n"));
+  });
+}
+
 // src/index.ts
 var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version("0.8.0").option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
@@ -7101,6 +7179,7 @@ registerVaszonCommands(program, sharedOpts, "0.8.0");
 registerWebshopCommands(program, sharedOpts);
 registerApiCommands(program, sharedOpts);
 registerUpdateCommands(program);
+registerHelpCommands(program);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
 function commandPath(action) {
   const parts = [];
@@ -7151,7 +7230,7 @@ async function run() {
     }
   }
   const name = target ?? parserTarget;
-  if (name) await reportCliInvocation(diagnostics, connection, name, result);
+  if (name && name !== "help") await reportCliInvocation(diagnostics, connection, name, result);
   if (forcedExit !== void 0) process.exit(forcedExit);
 }
 void run();

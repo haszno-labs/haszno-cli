@@ -34,6 +34,12 @@ Az MCP szervert, a Claude Code-ot és a szerkesztő háttérfigyelőjét nem fri
 Állapot: `haszno update status`. Kikapcsolás: `haszno update disable`.
 Az időzítő a systemd felhasználói példányával együtt fut; a kimaradt ütemezett ellenőrzés a következő induláskor pótolható.
 
+## Súgó felhasználóknak és agenteknek
+
+- `haszno help` — gyors kezdés; `haszno --help` — az összes parancs.
+- `haszno help products list` — részletes súgó egy alparancshoz.
+- `haszno help --json` — verziózott, offline parancslista. Például a `haszno help products list --json` az alparancs argumentumait, opcióit és további alparancsait adja vissza.
+
 ## Hitelesítés — kétféle mód
 
 A CLI automatikusan választja ki a módot a megadott credential alapján.

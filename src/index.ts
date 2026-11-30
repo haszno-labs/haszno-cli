@@ -44,6 +44,7 @@ import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
 import { registerApiCommands } from './commands/api.js'
 import { registerUpdateCommands } from './commands/update.js'
+import { registerHelpCommands } from './commands/help.js'
 import { createShopClient } from './client/shop.js'
 
 const program = new Command()
@@ -95,6 +96,7 @@ registerVaszonCommands(program, sharedOpts, '0.8.0')
 registerWebshopCommands(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
 registerUpdateCommands(program)
+registerHelpCommands(program)
 
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes('--json')))
 
@@ -151,7 +153,7 @@ async function run() {
     }
   }
   const name = target ?? parserTarget
-  if (name) await reportCliInvocation(diagnostics, connection, name, result)
+  if (name && name !== 'help') await reportCliInvocation(diagnostics, connection, name, result)
   // The original action or parser requested a hard exit. Defer it just long
   // enough to report, rather than letting unrelated handles hold the CLI open.
   if (forcedExit !== undefined) process.exit(forcedExit)
