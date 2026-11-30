@@ -4,12 +4,17 @@ on:
     branches: [main]
     paths: [package.json]
 permissions:
-  contents: write
+  contents: read
 jobs:
   publish:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -22,6 +27,11 @@ jobs:
         run: |
           NAME=$(node -p "require('./package.json').name")
           VER=$(node -p "require('./package.json').version")
+          PREVIOUS=$(git show "$BEFORE:package.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).version')
+          if [ "$VER" = "$PREVIOUS" ]; then
+            echo "Version unchanged; skipping publish."
+            exit 0
+          fi
           ARCHIVE=$(npm pack --ignore-scripts --silent)
           if npm view "$NAME@$VER" version >/dev/null 2>&1; then
             echo "$NAME@$VER is already on npm — checking its archive"
@@ -29,7 +39,7 @@ jobs:
             npm publish "$ARCHIVE" --access public --ignore-scripts
           fi
           EXPECTED=$(node -e 'const fs=require("node:fs");const hash=require("node:crypto").createHash("sha512"); console.log("sha512-"+hash.update(fs.readFileSync(process.argv[1])).digest("base64"));' "$ARCHIVE")
-          for attempt in 1 2 3 4 5; do
+          for _ in $(seq 1 30); do
             PUBLISHED=$(npm view "$NAME@$VER" dist.integrity --prefer-online --fetch-retries=0 || true)
             [ "$PUBLISHED" = "$EXPECTED" ] && break
             sleep 3
@@ -38,11 +48,30 @@ jobs:
           sha512sum "$ARCHIVE" | cut -d' ' -f1 > npm-sha512.txt
           echo "tag=v$VER" >> "$GITHUB_OUTPUT"
         env:
+          BEFORE: ${{ github.event.before }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        if: steps.publish.outputs.tag != ''
+        with:
+          name: npm-sha512
+          path: npm-sha512.txt
+          if-no-files-found: error
+  github-release:
+    needs: publish
+    if: needs.publish.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-sha512
       - name: Make the checksum available to the CLI watcher
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.publish.outputs.tag }}
+          TAG: ${{ needs.publish.outputs.tag }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" npm-sha512.txt --target "$GITHUB_SHA" --title "$TAG" --notes "SHA-512 integrity for the published npm archive."
