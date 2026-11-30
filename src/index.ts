@@ -43,12 +43,13 @@ import { registerBookingCommands } from './commands/booking.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
 import { registerApiCommands } from './commands/api.js'
+import { registerAdminCommands } from './commands/admin.js'
 import { createShopClient } from './client/shop.js'
 
 const program = new Command()
   .name('haszno')
   .description('Haszno dropshipping CLI')
-  .version('0.8.0')
+  .version('0.9.0')
   .option('--json', 'output machine-readable JSON')
   .option('--api-url <url>', 'Haszno API base URL (overrides HASZNO_API_URL)')
   .option('--api-key <key>', 'Haszno API key (overrides HASZNO_API_KEY)')
@@ -90,9 +91,10 @@ registerActionsCommands(program, client)
 registerShopCommands(program, shopClient)
 registerModulesCommands(program, client)
 registerBookingCommands(program, client)
-registerVaszonCommands(program, sharedOpts, '0.8.0')
+registerVaszonCommands(program, sharedOpts, '0.9.0')
 registerWebshopCommands(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
+registerAdminCommands(program, sharedOpts)
 
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes('--json')))
 

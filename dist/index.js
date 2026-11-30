@@ -10,7 +10,7 @@ import {
   put,
   request,
   setCurrentCommandPath
-} from "./chunk-U6YS466B.js";
+} from "./chunk-RVCFHUFR.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -535,7 +535,7 @@ function printTable(headers, rows, widths) {
   console.log(headerLine);
   console.log(divider);
   for (const row of rows) {
-    console.log(row.map((cell, i) => padEnd(cell, widths[i] ?? 8)).join(" \u2502 "));
+    console.log(row.map((cell2, i) => padEnd(cell2, widths[i] ?? 8)).join(" \u2502 "));
   }
 }
 function statusLabel(p) {
@@ -2461,7 +2461,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-QISVOT6B.js");
+        const { post: httpPost } = await import("./http-ZBSFIOBB.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -2549,12 +2549,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-QM7YIT3B.js");
-    const { isShopToken: isShopToken2 } = await import("./http-QISVOT6B.js");
+    const { isShopToken: isShopToken2 } = await import("./http-ZBSFIOBB.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-QISVOT6B.js");
+        const { get: httpGet } = await import("./http-ZBSFIOBB.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson3(me);
@@ -2732,7 +2732,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-QISVOT6B.js");
+      const { get: httpGet } = await import("./http-ZBSFIOBB.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(me);
@@ -2818,7 +2818,7 @@ Token elmentve: ${configPath}
   const tokens = program2.command("tokens").description("API tokenek kezel\xE9se");
   tokens.command("list").description("Akt\xEDv API tokenek list\xE1ja (session-alap\xFA hiteles\xEDt\xE9s sz\xFCks\xE9ges)").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-QISVOT6B.js");
+      const { get: httpGet } = await import("./http-ZBSFIOBB.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(items);
@@ -2846,7 +2846,7 @@ Token elmentve: ${configPath}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-QISVOT6B.js");
+      const { del: httpDel } = await import("./http-ZBSFIOBB.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson3(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -6894,8 +6894,505 @@ function registerApiCommands(program2, clientOpts) {
   }
 }
 
+// src/commands/admin.ts
+import readline4 from "readline";
+
+// src/client/admin-config.ts
+import { existsSync as existsSync3, readFileSync as readFileSync8, writeFileSync as writeFileSync4, mkdirSync as mkdirSync4, chmodSync } from "fs";
+import { homedir as homedir3 } from "os";
+import { join as join4, dirname as dirname2 } from "path";
+var CONFIG_PATH2 = join4(homedir3(), ".config", "haszno", "config.json");
+var DEFAULT_BASE_URL = "https://haszno.com";
+var ADMIN_TOKEN_PREFIX = "haszno_adm_";
+var ADMIN_API_BASE = "/api/support/admin";
+function maskAdminToken(token) {
+  if (token.length <= 8) return token.slice(0, 4) + "\u2026";
+  return `${ADMIN_TOKEN_PREFIX}\u2026${token.slice(-4)}`;
+}
+function readConfigObject2() {
+  try {
+    if (existsSync3(CONFIG_PATH2)) {
+      const parsed = JSON.parse(readFileSync8(CONFIG_PATH2, "utf-8"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    }
+  } catch {
+  }
+  return {};
+}
+function writeConfigObject(obj) {
+  mkdirSync4(dirname2(CONFIG_PATH2), { recursive: true, mode: 448 });
+  writeFileSync4(CONFIG_PATH2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
+  chmodSync(CONFIG_PATH2, 384);
+}
+function resolveAdminConnection(opts = {}) {
+  const env = opts.env ?? process.env;
+  const readConfig = opts.readConfig ?? readConfigObject2;
+  let adminToken = opts.adminToken;
+  if (!adminToken) adminToken = env["HASZNO_ADMIN_TOKEN"];
+  if (!adminToken) {
+    const cfg = readConfig();
+    if (typeof cfg["adminToken"] === "string") adminToken = cfg["adminToken"];
+  }
+  if (!adminToken) return null;
+  let baseUrl = opts.baseUrl ?? env["HASZNO_API_URL"] ?? env["ARFUTAR_API_URL"];
+  if (!baseUrl) {
+    const cfg = readConfig();
+    if (typeof cfg["apiUrl"] === "string") baseUrl = cfg["apiUrl"];
+  }
+  baseUrl = (baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+  return { baseUrl, adminToken };
+}
+function saveAdminToken(token) {
+  const obj = readConfigObject2();
+  obj["adminToken"] = token;
+  writeConfigObject(obj);
+}
+function removeAdminToken() {
+  const obj = readConfigObject2();
+  if (!("adminToken" in obj)) return false;
+  delete obj["adminToken"];
+  writeConfigObject(obj);
+  return true;
+}
+
+// src/commands/admin.ts
+function resolvePath(path) {
+  if (path.startsWith("/api/")) return path;
+  return ADMIN_API_BASE + (path.startsWith("/") ? path : "/" + path);
+}
+async function adminFetch(method, path, body, conn, opts = {}) {
+  const fetchFn = opts._fetch ?? globalThis.fetch;
+  const url = conn.baseUrl + resolvePath(path);
+  let res;
+  try {
+    res = await fetchFn(url, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: `Bearer ${conn.adminToken}`
+      },
+      body: body !== void 0 ? JSON.stringify(body) : void 0
+    });
+  } catch (e) {
+    throw new Error(`Nem siker\xFClt el\xE9rni: ${conn.baseUrl} \u2014 ${e instanceof Error ? e.message : e}`);
+  }
+  const text = await res.text();
+  let json = null;
+  try {
+    if (text) json = JSON.parse(text);
+  } catch {
+  }
+  return { status: res.status, json, text };
+}
+function requireAdminConn(opts, json = false) {
+  const conn = resolveAdminConnection({
+    adminToken: opts.adminToken,
+    baseUrl: opts.baseUrl,
+    env: opts._env,
+    readConfig: opts._readConfig
+  });
+  if (!conn) {
+    const msg = "Haszno csapat admin-kulcs sz\xFCks\xE9ges. \xC1ll\xEDtsd be: haszno admin login --token haszno_adm_\u2026\nAdmin key required. Configure with: haszno admin login --token haszno_adm_\u2026";
+    failCli(msg, 2, { json, code: "unauthenticated" });
+  }
+  return conn;
+}
+function assertOk(r, method, path) {
+  if (r.status === 200 || r.status === 201 || r.status === 204) return;
+  const apiMsg = r.json && typeof r.json === "object" && r.json !== null ? r.json["error"] ?? r.json["message"] : void 0;
+  const detail = typeof apiMsg === "string" ? apiMsg : r.text.slice(0, 300);
+  const prefix = `${method} ${path} \u2192 ${r.status}`;
+  if (r.status === 401 || r.status === 403) {
+    failCli(`${prefix}: ${detail}
+Ellen\u0151rizd az admin tokent: haszno admin whoami`, 2, { code: "unauthenticated" });
+  }
+  failCli(`${prefix}: ${detail}`, 1);
+}
+var cell = (v) => {
+  if (v == null) return "\u2014";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+};
+var clip = (s, n) => s.length > n ? s.slice(0, n - 1) + "\u2026" : s;
+function table(rows, max) {
+  const shown = rows.slice(0, max);
+  const cols = [...new Set(shown.flatMap((r) => Object.keys(r)))];
+  const data = shown.map((r) => cols.map((c) => clip(cell(r[c]), 60)));
+  const width = cols.map((c, i) => Math.max(c.length, ...data.map((d) => d[i].length)));
+  const line = (cells) => cells.map((c, i) => c.padEnd(width[i])).join("  ").trimEnd();
+  return [
+    line(cols),
+    line(width.map((w) => "-".repeat(w))),
+    ...data.map(line),
+    ...rows.length > max ? [`\u2026 +${rows.length - max} more rows`] : []
+  ].join("\n");
+}
+function render(value, depth = 0, title = "", rowLimit = 15) {
+  const pad = "  ".repeat(depth);
+  const out = [];
+  if (Array.isArray(value)) {
+    if (title) out.push(`${pad}${title} (${value.length})`);
+    if (!value.length) out.push(`${pad}  (\xFCres)`);
+    else if (value.every((v) => v && typeof v === "object" && !Array.isArray(v))) {
+      out.push(
+        table(value, rowLimit).split("\n").map((l) => pad + "  " + l).join("\n")
+      );
+    } else {
+      out.push(`${pad}  ${value.slice(0, rowLimit * 2).map(cell).join(", ")}${value.length > rowLimit * 2 ? ` \u2026 +${value.length - rowLimit * 2}` : ""}`);
+    }
+  } else if (value && typeof value === "object") {
+    if (title) out.push(`${pad}${title}`);
+    const d = title ? depth + 1 : depth;
+    const p = "  ".repeat(d);
+    const rec = value;
+    const scalars = Object.entries(rec).filter(([, v]) => v === null || typeof v !== "object");
+    if (scalars.length) out.push(scalars.map(([k, v]) => `${p}${k}: ${cell(v)}`).join("\n"));
+    for (const [k, v] of Object.entries(rec)) {
+      if (v !== null && typeof v === "object") out.push(render(v, d, k, rowLimit));
+    }
+  } else {
+    out.push(`${pad}${title ? title + ": " : ""}${cell(value)}`);
+  }
+  return out.join("\n");
+}
+function pickSection(value, path) {
+  if (!path) return value;
+  let v = value;
+  for (const key of path.split(".")) {
+    if (v == null || typeof v !== "object" || !(key in v)) {
+      const avail = v && typeof v === "object" ? Object.keys(v).join(", ") : "(nem objektum)";
+      failCli(`--section ${path}: nincs "${key}" kulcs; el\xE9rhet\u0151: ${avail}`, 1);
+    }
+    v = v[key];
+  }
+  return v;
+}
+function printResult(value, json, title = "", rowLimit = 15) {
+  if (json) {
+    process.stdout.write(JSON.stringify(value, null, 2) + "\n");
+  } else {
+    process.stdout.write(render(value, 0, title, rowLimit) + "\n");
+  }
+}
+function isJsonMode13(cmd) {
+  let p = cmd;
+  while (p) {
+    if (p.opts().json) return true;
+    p = p.parent;
+  }
+  return false;
+}
+async function askConfirm6(question) {
+  const rl = readline4.createInterface({ input: process.stdin, output: process.stderr });
+  return new Promise((resolve) => {
+    rl.question(`${question} [y/N] `, (answer) => {
+      rl.close();
+      resolve(answer.trim().toLowerCase() === "y");
+    });
+  });
+}
+function isTTY2() {
+  return Boolean(process.stdin.isTTY);
+}
+async function requireYes(description, yes, json, _isTTY = isTTY2, _ask = askConfirm6) {
+  if (yes) return;
+  if (!_isTTY()) {
+    failCli(`Ez a m\u0171velet meger\u0151s\xEDt\xE9st ig\xE9nyel: ${description}
+Haszn\xE1lj --yes kapcsol\xF3t.`, 1, { json, code: "confirmation_required" });
+  }
+  const ok = await _ask(`Meger\u0151s\xEDted: ${description}?`);
+  if (!ok) failCli("Megszak\xEDtva.", 1, { json, code: "cancelled" });
+}
+async function cmdAdminLogin(token, opts, json) {
+  const baseUrl = (opts.baseUrl ?? opts._env?.["HASZNO_API_URL"] ?? "https://haszno.com").replace(/\/+$/, "");
+  const conn = { baseUrl, adminToken: token };
+  const r = await adminFetch("GET", "/whoami", void 0, conn, opts);
+  assertOk(r, "GET", "/whoami");
+  const data = r.json;
+  saveAdminToken(token);
+  if (json) {
+    printResult({ ok: true, ...data, token: maskAdminToken(token) }, true);
+  } else {
+    process.stdout.write(
+      `Sikeres bejelentkez\xE9s: ${data["email"] ?? data["name"] ?? "ismeretlen"}` + (data["scope"] ? ` (${data["scope"]})` : "") + `
+Token elmentve: ${maskAdminToken(token)}
+`
+    );
+  }
+}
+async function cmdAdminLogout(_opts, json) {
+  const removed = removeAdminToken();
+  if (json) {
+    printResult({ ok: removed, message: removed ? "Admin token t\xF6r\xF6lve." : "Nem volt admin token." }, true);
+  } else {
+    process.stdout.write(removed ? "Admin token t\xF6r\xF6lve.\n" : "Nem volt bementett admin token.\n");
+  }
+}
+async function cmdAdminWhoami(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const r = await adminFetch("GET", "/whoami", void 0, conn, opts);
+  assertOk(r, "GET", "/whoami");
+  printResult(r.json, json, "Admin azonos\xEDt\xE1s");
+}
+async function cmdAdminTokens(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const r = await adminFetch("GET", "/tokens", void 0, conn, opts);
+  assertOk(r, "GET", "/tokens");
+  printResult(r.json, json, "Admin tokenek");
+}
+async function cmdAdminTokenRevoke(id, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
+  const conn = requireAdminConn(opts, json);
+  await requireYes(`token t\xF6rl\xE9se: ${id}`, yes, json, _isTTY, _ask);
+  const r = await adminFetch("DELETE", `/tokens/${encodeURIComponent(id)}`, void 0, conn, opts);
+  assertOk(r, "DELETE", `/tokens/${id}`);
+  if (json) {
+    printResult({ ok: true, id }, true);
+  } else {
+    process.stdout.write(`Token t\xF6r\xF6lve: ${id}
+`);
+  }
+}
+async function cmdAdminSummary(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const qs = opts.days != null ? `?days=${encodeURIComponent(opts.days)}` : "";
+  const r = await adminFetch("GET", `/visits/summary${qs}`, void 0, conn, opts);
+  assertOk(r, "GET", "/visits/summary");
+  printResult(r.json, json, "L\xE1togat\xE1sok \xF6sszes\xEDt\u0151");
+}
+async function cmdAdminVisits(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const params = new URLSearchParams();
+  if (opts.days != null) params.set("days", String(opts.days));
+  if (opts.who) params.set("who", opts.who);
+  if (opts.min != null) params.set("min", String(opts.min));
+  if (opts.team) params.set("team", "1");
+  if (opts.q) params.set("q", opts.q);
+  if (opts.limit != null) params.set("limit", String(opts.limit));
+  if (opts.before) params.set("before", opts.before);
+  const qs = params.toString() ? `?${params}` : "";
+  const r = await adminFetch("GET", `/visits${qs}`, void 0, conn, opts);
+  assertOk(r, "GET", "/visits");
+  if (json) {
+    printResult(r.json, true);
+    return;
+  }
+  const d = r.json;
+  const hm = (iso) => new Date(iso).toLocaleString("hu-HU", {
+    timeZone: "Europe/Budapest",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+  const lines = [
+    `${d.visits?.length ?? 0} l\xE1togat\xE1s${d.nextBefore ? ` (van kor\xE1bbi is: --before ${d.nextBefore})` : ""}`
+  ];
+  for (const v of d.visits ?? []) {
+    const who = v["team"] ? `csapat (${v["team"]})` : v["user"] ? `${v["user"]["name"] ?? v["user"]["email"]}${v["user"]["shop"] ? " @ " + v["user"]["shop"] : ""}` : v["visitor"] ? `l\xE1togat\xF3 #${v["visitor"]}` : "ismeretlen";
+    const place = [v["city"], v["country"]].filter(Boolean).join(", ") || "\u2014";
+    const pct = v["humanPct"] == null ? "n/a" : v["humanPct"] + "%";
+    lines.push(
+      `${hm(v["started"])}\u2013${hm(v["ended"]).slice(-5)}  ${String(v["actor"] ? v["actor"]["kind"] : "?").padEnd(7)} ${String(pct).padStart(4)}  ${String(v["pages"]).padStart(3)} oldal ${String(v["clicks"]).padStart(3)} katt ${String(v["errors"]).padStart(2)} hiba  ${clip(place, 26).padEnd(26)}  ${v["ip"] ?? "\u2014"}  ${v["device"] ?? "\u2014"}  ${who}${v["returning"] ? "  (visszat\xE9r\u0151)" : ""}
+    id=${v["id"]}  ${v["actor"] ? v["actor"]["reason"] ?? "" : ""}`
+    );
+    if (opts.steps && Array.isArray(v["steps"])) {
+      for (const s of v["steps"]) {
+        lines.push(
+          `      ${hm(s["at"]).slice(-5)}  ${String(s["kind"]).padEnd(6)} ${s["path"]}${s["name"] ? "  \xB7 " + s["name"] : ""}${s["via"] ? "  [" + s["via"] + "]" : ""}${s["detail"] ? "  \u2014 " + clip(String(s["detail"]), 100) : ""}`
+        );
+      }
+      if (v["moreSteps"]) lines.push(`      \u2026 +${v["moreSteps"]} tov\xE1bbi l\xE9p\xE9s`);
+    }
+  }
+  process.stdout.write(lines.join("\n") + "\n");
+}
+async function cmdAdminInsights(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const qs = opts.days != null ? `?days=${encodeURIComponent(opts.days)}` : "";
+  const r = await adminFetch("GET", `/insights${qs}`, void 0, conn, opts);
+  assertOk(r, "GET", "/insights");
+  printResult(pickSection(r.json, opts.section), json, opts.section ?? "Statisztika");
+}
+async function cmdAdminErrors(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const qs = opts.days != null ? `?days=${encodeURIComponent(opts.days)}` : "";
+  const r = await adminFetch("GET", `/errors${qs}`, void 0, conn, opts);
+  assertOk(r, "GET", "/errors");
+  printResult(pickSection(r.json, opts.section), json, opts.section ?? "Hib\xE1k");
+}
+async function cmdAdminActivity(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const qs = opts.limit != null ? `?limit=${encodeURIComponent(opts.limit)}` : "";
+  const r = await adminFetch("GET", `/activity${qs}`, void 0, conn, opts);
+  assertOk(r, "GET", "/activity");
+  printResult(r.json, json, "Tev\xE9kenys\xE9gnapl\xF3");
+}
+async function cmdAdminTeam(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const r = await adminFetch("GET", "/team", void 0, conn, opts);
+  assertOk(r, "GET", "/team");
+  printResult(r.json, json, "Admin-fi\xF3kok");
+}
+async function cmdAdminConversations(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const qs = opts.status ? `?status=${encodeURIComponent(opts.status)}` : "";
+  const r = await adminFetch("GET", `/conversations${qs}`, void 0, conn, opts);
+  assertOk(r, "GET", "/conversations");
+  printResult(r.json, json, "Besz\xE9lget\xE9sek");
+}
+async function cmdAdminConversation(id, opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const r = await adminFetch("GET", `/conversations/${encodeURIComponent(id)}`, void 0, conn, opts);
+  assertOk(r, "GET", `/conversations/${id}`);
+  printResult(r.json, json, "Besz\xE9lget\xE9s");
+}
+async function cmdAdminGet(path, opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const r = await adminFetch("GET", path, void 0, conn, opts);
+  assertOk(r, "GET", path);
+  printResult(pickSection(r.json, opts.section), json, opts.section ?? path);
+}
+async function cmdAdminJobs(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const r = await adminFetch("GET", "/jobs", void 0, conn, opts);
+  assertOk(r, "GET", "/jobs");
+  printResult(r.json, json, "Feladatok");
+}
+async function cmdAdminJobRun(slug, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
+  const conn = requireAdminConn(opts, json);
+  await requireYes(`feladat futtat\xE1sa: ${slug}`, yes, json, _isTTY, _ask);
+  const r = await adminFetch("POST", `/jobs/${encodeURIComponent(slug)}/run`, void 0, conn, opts);
+  assertOk(r, "POST", `/jobs/${slug}/run`);
+  printResult(r.json, json, "Feladat futtatva");
+}
+async function cmdAdminDeployStatus(opts, json) {
+  const conn = requireAdminConn(opts, json);
+  const r = await adminFetch("GET", "/deploy/status", void 0, conn, opts);
+  assertOk(r, "GET", "/deploy/status");
+  printResult(r.json, json, "Deploy \xE1llapot");
+}
+async function cmdAdminDeploy(opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
+  const conn = requireAdminConn(opts, json);
+  const ref = opts.ref ?? "main";
+  await requireYes(`deploy ind\xEDt\xE1sa (ref: ${ref})`, yes, json, _isTTY, _ask);
+  const r = await adminFetch("POST", "/deploy", { ref }, conn, opts);
+  assertOk(r, "POST", "/deploy");
+  printResult(r.json, json, "Deploy elind\xEDtva");
+}
+async function cmdAdminDeployPromote(deploymentId, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
+  const conn = requireAdminConn(opts, json);
+  await requireYes(`deploy el\u0151l\xE9ptet\xE9se: ${deploymentId}`, yes, json, _isTTY, _ask);
+  const r = await adminFetch("POST", "/deploy/promote", { deploymentId }, conn, opts);
+  assertOk(r, "POST", "/deploy/promote");
+  printResult(r.json, json, "Deploy el\u0151l\xE9ptetve");
+}
+async function cmdAdminDeployRollback(deploymentId, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
+  const conn = requireAdminConn(opts, json);
+  await requireYes(`deploy vissza\xE1ll\xEDt\xE1sa: ${deploymentId}`, yes, json, _isTTY, _ask);
+  const r = await adminFetch("POST", "/deploy/rollback", { deploymentId }, conn, opts);
+  assertOk(r, "POST", "/deploy/rollback");
+  printResult(r.json, json, "Deploy vissza\xE1ll\xEDtva");
+}
+async function cmdAdminRequest(method, path, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
+  const conn = requireAdminConn(opts, json);
+  const isWrite = method.toUpperCase() !== "GET";
+  if (isWrite) {
+    await requireYes(`${method.toUpperCase()} ${path}`, yes, json, _isTTY, _ask);
+  }
+  let body;
+  if (opts.data) {
+    try {
+      body = JSON.parse(opts.data);
+    } catch {
+      failCli("\xC9rv\xE9nytelen JSON-t\xF6rzs (--data).", 2, { json, code: "invalid_input" });
+    }
+  }
+  const r = await adminFetch(method.toUpperCase(), path, body, conn, opts);
+  assertOk(r, method.toUpperCase(), path);
+  printResult(r.json, json);
+}
+function registerAdminCommands(program2, clientOpts) {
+  const admin = program2.command("admin").description(
+    "Haszno csapat admin-parancsok (haszno_adm_\u2026 token sz\xFCks\xE9ges)\nAdmin commands for the Haszno team \u2014 requires a Haszno team admin key."
+  );
+  admin.command("login").description("Admin token valid\xE1l\xE1sa \xE9s ment\xE9se (haszno admin login --token haszno_adm_\u2026)").requiredOption("--token <token>", "admin token (haszno_adm_\u2026)").option("--admin-token <token>", "alias for --token").action(async (opts, cmd) => {
+    const token = opts.token ?? opts.adminToken;
+    await cmdAdminLogin(token, { ...clientOpts }, isJsonMode13(cmd));
+  });
+  admin.command("logout").description("Admin token elt\xE1vol\xEDt\xE1sa a konfigur\xE1ci\xF3b\xF3l").action(async (_opts, cmd) => {
+    await cmdAdminLogout({ ...clientOpts }, isJsonMode13(cmd));
+  });
+  admin.command("whoami").description("Admin azonos\xEDt\xE1s: e-mail, n\xE9v, hat\xF3k\xF6r, token lej\xE1rata").option("--admin-token <token>", "admin token (flag > env > config)").action(async (opts, cmd) => {
+    await cmdAdminWhoami({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
+  });
+  admin.command("tokens").description("Admin tokenek list\xE1z\xE1sa").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminTokens({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
+  });
+  const tokenCmd = admin.command("token").description("Admin token m\u0171veletek");
+  tokenCmd.command("revoke <id>").description("Admin token visszavon\xE1sa (--yes sz\xFCks\xE9ges)").option("--admin-token <token>", "admin token").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").action(async (id, opts, cmd) => {
+    await cmdAdminTokenRevoke(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd), !!opts.yes);
+  });
+  tokenCmd.command("create").description("Token l\xE9trehoz\xE1s csak a konzolban lehets\xE9ges: sign in at admin.haszno.com or `pnpm admin token create` in the repo.").action(() => {
+    process.stdout.write(
+      "Token l\xE9trehoz\xE1s k\xF6zvetlen\xFCl nem \xE9rhet\u0151 el a CLI-b\u0151l.\nLehet\u0151s\xE9gek:\n  1. L\xE9pj be: https://admin.haszno.com \u2192 Tokenek \u2192 \xDAj token\n  2. Rep\xF3ban: pnpm admin token create\n"
+    );
+  });
+  admin.command("summary").description("L\xE1togat\xE1sok \xF6sszes\xEDt\u0151").option("--days <N>", "id\u0151szak (napokban)", (v) => parseInt(v, 10)).option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminSummary({ ...clientOpts, adminToken: opts.adminToken, days: opts.days }, isJsonMode13(cmd));
+  });
+  admin.command("visits").description("L\xE1togat\xE1sok list\xE1ja").option("--days <N>", "id\u0151szak (napokban)", (v) => parseInt(v, 10)).option("--who <csoport>", "sz\u0171r\xE9s: user|visitor|agent|human|team|noteam|errors").option("--min <N>", "minimum embersz\xE1zal\xE9k", (v) => parseInt(v, 10)).option("--team", "csak csapattagok").option("--q <sz\xF6veg>", "sz\xF6veges keres\xE9s").option("--limit <N>", "max sorok", (v) => parseInt(v, 10)).option("--before <ISO>", "enn\xE9l r\xE9gebbi tal\xE1latok").option("--steps", "l\xE9p\xE9sek megjelen\xEDt\xE9se").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminVisits({ ...clientOpts, adminToken: opts.adminToken, ...opts }, isJsonMode13(cmd));
+  });
+  admin.command("insights").description("Statisztika, oldalak, f\xF6ldrajz, utak, botok").option("--days <N>", "id\u0151szak (napokban)", (v) => parseInt(v, 10)).option("--section <a.b>", "csak ez a szakasz").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminInsights({ ...clientOpts, adminToken: opts.adminToken, days: opts.days, section: opts.section }, isJsonMode13(cmd));
+  });
+  admin.command("errors").description("R\xF6gz\xEDtett hib\xE1k csoportos\xEDtva").option("--days <N>", "id\u0151szak (napokban)", (v) => parseInt(v, 10)).option("--section <a.b>", "csak ez a szakasz").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminErrors({ ...clientOpts, adminToken: opts.adminToken, days: opts.days, section: opts.section }, isJsonMode13(cmd));
+  });
+  admin.command("activity").description("Tev\xE9kenys\xE9gnapl\xF3 (legut\xF3bbi esem\xE9nyek)").option("--limit <N>", "max sorok", (v) => parseInt(v, 10)).option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminActivity({ ...clientOpts, adminToken: opts.adminToken, limit: opts.limit }, isJsonMode13(cmd));
+  });
+  admin.command("team").description("Admin-fi\xF3kok \xE9s st\xE1tuszuk").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminTeam({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
+  });
+  admin.command("conversations").description("T\xE1mogat\xE1si levelez\u0151 lista").option("--status <\xE1llapot>", "sz\u0171r\xE9s \xE1llapot alapj\xE1n: open|closed|\u2026").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminConversations({ ...clientOpts, adminToken: opts.adminToken, status: opts.status }, isJsonMode13(cmd));
+  });
+  admin.command("conversation <id>").description("Egy besz\xE9lget\xE9s \xE9s \xFCzenetei").option("--admin-token <token>", "admin token").action(async (id, opts, cmd) => {
+    await cmdAdminConversation(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
+  });
+  admin.command("get <path>").description("Generikus GET a /api/support/admin/* alatt (vagy /api/\u2026 teljes \xFAtvonal)").option("--section <a.b>", "csak ez a szakasz").option("--admin-token <token>", "admin token").action(async (path, opts, cmd) => {
+    await cmdAdminGet(path, { ...clientOpts, adminToken: opts.adminToken, section: opts.section }, isJsonMode13(cmd));
+  });
+  admin.command("jobs").description("\xDCtemezett feladatok list\xE1ja").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminJobs({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
+  });
+  const jobCmd = admin.command("job").description("Feladatkezel\xE9s");
+  jobCmd.command("run <slug>").description("\xDCtemezett feladat futtat\xE1sa (--yes sz\xFCks\xE9ges)").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (slug, opts, cmd) => {
+    await cmdAdminJobRun(slug, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd), !!opts.yes);
+  });
+  const deployCmd = admin.command("deploy").description("Deploy kezel\xE9s").option("--ref <branch>", "git branch/ref (alap\xE9rtelmezett: main)").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminDeploy({ ...clientOpts, adminToken: opts.adminToken, ref: opts.ref }, isJsonMode13(cmd), !!opts.yes);
+  });
+  deployCmd.command("status").description("Jelenlegi deploy \xE1llapot \xE9s el\u0151zm\xE9nyek").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+    await cmdAdminDeployStatus({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
+  });
+  deployCmd.command("promote <deploymentId>").description("Deploy el\u0151l\xE9ptet\xE9se (--yes sz\xFCks\xE9ges)").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (id, opts, cmd) => {
+    await cmdAdminDeployPromote(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd), !!opts.yes);
+  });
+  deployCmd.command("rollback <deploymentId>").description("Deploy vissza\xE1ll\xEDt\xE1sa (--yes sz\xFCks\xE9ges)").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (id, opts, cmd) => {
+    await cmdAdminDeployRollback(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd), !!opts.yes);
+  });
+  admin.command("request <METHOD> <path>").description("Generikus admin API h\xEDv\xE1s (nem-GET eset\xE9n --yes sz\xFCks\xE9ges)").option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (write m\u0171veletekn\xE9l)").option("--admin-token <token>", "admin token").action(async (method, path, opts, cmd) => {
+    await cmdAdminRequest(method, path, { ...clientOpts, adminToken: opts.adminToken, data: opts.data }, isJsonMode13(cmd), !!opts.yes);
+  });
+}
+
 // src/index.ts
-var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version("0.8.0").option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
+var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version("0.9.0").option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -6932,9 +7429,10 @@ registerActionsCommands(program, client);
 registerShopCommands(program, shopClient);
 registerModulesCommands(program, client);
 registerBookingCommands(program, client);
-registerVaszonCommands(program, sharedOpts, "0.8.0");
+registerVaszonCommands(program, sharedOpts, "0.9.0");
 registerWebshopCommands(program, sharedOpts);
 registerApiCommands(program, sharedOpts);
+registerAdminCommands(program, sharedOpts);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
 function commandPath(action) {
   const parts = [];

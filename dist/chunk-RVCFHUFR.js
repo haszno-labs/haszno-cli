@@ -35,7 +35,7 @@ var SHOP_TOKEN_PREFIX = "haszno_";
 function isShopToken(key) {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX);
 }
-var CLI_VERSION = "0.5.0";
+var CLI_VERSION = "0.9.0";
 function buildAuthHeader(conn) {
   if (conn.apiKey) {
     if (isShopToken(conn.apiKey)) return { Authorization: `Bearer ${conn.apiKey}` };
@@ -141,4 +141,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-U6YS466B.js.map
+//# sourceMappingURL=chunk-RVCFHUFR.js.map
