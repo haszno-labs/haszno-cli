@@ -1,4 +1,5 @@
 import { InvalidArgumentError, type Command } from 'commander'
+import { stripVTControlCharacters } from 'node:util'
 import { failCli } from '../client/cli-error.js'
 import { HasznoApiError } from '../client/error.js'
 import { get, type HttpOptions } from '../client/http.js'
@@ -17,6 +18,12 @@ interface SearchResult {
   }>
   hasMore: boolean
   fallback: string | null
+}
+
+function terminalText(value: unknown): string {
+  return typeof value === 'string'
+    ? stripVTControlCharacters(value).replace(/[\p{Cc}\p{Cf}]/gu, '')
+    : ''
 }
 
 export function registerCapabilityCommands(program: Command, httpOpts: HttpOptions): void {
@@ -41,13 +48,17 @@ export function registerCapabilityCommands(program: Command, httpOpts: HttpOptio
         if (json) {
           process.stdout.write(JSON.stringify(result, null, 2) + '\n')
         } else {
-          if (result.fallback) process.stdout.write(result.fallback + '\n')
+          if (result.fallback) process.stdout.write(terminalText(result.fallback) + '\n')
           for (const match of result.matches) {
-            const access = match.access === 'blocked' ? 'tiltott — írási (write) token szükséges' : match.risk === 'confirm' ? 'jóváhagyás szükséges' : 'olvasható'
-            process.stdout.write(`${match.title} — ${access}\n`)
-            if (match.mcp) process.stdout.write(`  MCP: ${match.mcp}\n`)
-            if (match.cli) process.stdout.write(`  CLI: ${match.cli}\n`)
-            process.stdout.write(`  ${match.guidance}\n`)
+            if (!match || typeof match !== 'object') continue
+            const access = match.access === 'blocked' ? 'tiltott — írási (write) token szükséges'
+              : match.access !== 'allowed' ? 'ismeretlen hozzáférés'
+                : match.risk === 'confirm' ? 'jóváhagyás szükséges'
+                  : match.risk === 'read' ? 'olvasható' : 'ellenőrizd a kockázatot a futtatás előtt'
+            process.stdout.write(`${terminalText(match.title) || terminalText(match.id) || 'Névtelen képesség'} — ${access}\n`)
+            if (match.mcp) process.stdout.write(`  MCP: ${terminalText(match.mcp)}\n`)
+            if (match.cli) process.stdout.write(`  CLI: ${terminalText(match.cli)}\n`)
+            if (match.guidance) process.stdout.write(`  ${terminalText(match.guidance)}\n`)
           }
         }
       } catch (error) {
