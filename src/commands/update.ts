@@ -1,18 +1,22 @@
 import { execFileSync } from 'node:child_process'
-import { constants, accessSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { createHash } from 'node:crypto'
+import { constants, accessSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Command } from 'commander'
 
 const packageName = '@haszno/cli'
 const unit = 'haszno-cli-update'
 const registry = 'https://registry.npmjs.org/'
+const releaseBase = 'https://github.com/haszno-labs/haszno-cli/releases/download/'
+const managed = '# Managed by haszno update enable\n'
 const stableVersion = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/
 
 export function newerStableVersion(current: string, latest: unknown): latest is string {
   if (typeof latest !== 'string' || !stableVersion.test(latest) || !stableVersion.test(current)) return false
   const installed = current.split('.').map(Number)
   const candidate = latest.split('.').map(Number)
+  if (candidate[0] !== installed[0] || (installed[0] === 0 && candidate[1] !== installed[1])) return false
   const firstChange = candidate.findIndex((part, i) => part !== installed[i])
   return firstChange !== -1 && candidate[firstChange] > installed[firstChange]
 }
@@ -25,7 +29,7 @@ function argument(path: string) {
 
 export function updateUnitFiles(node: string, cli: string) {
   return {
-    [unit + '.service']: `[Unit]
+    [unit + '.service']: `${managed}[Unit]
 Description=Haszno CLI frissítés
 
 [Service]
@@ -33,7 +37,7 @@ Type=oneshot
 ExecStart=:${argument(node)} ${argument(cli)} update run
 TimeoutStartSec=4min
 `,
-    [unit + '.timer']: `[Unit]
+    [unit + '.timer']: `${managed}[Unit]
 Description=Haszno CLI frissítés keresése
 
 [Timer]
@@ -73,16 +77,39 @@ function runNpm(prefix: string, args: string[], timeout: number) {
       '--userconfig=/dev/null', '--globalconfig=/dev/fd/0'], {
       cwd: homedir(), env: { HOME: homedir(), PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'],
     })
-  } catch {
-    throw new Error('Az npm frissítési művelet nem sikerült. A figyelő később újra ellenőrzi.')
+  } catch (error) {
+    const failure = error as { code?: string; status?: number }
+    const detail = failure.code === 'ETIMEDOUT' ? 'időtúllépés' : `kilépési kód: ${failure.status ?? 'ismeretlen'}`
+    throw new Error(`Az npm frissítési művelet nem sikerült (${detail}). A figyelő később újra ellenőrzi.`)
   }
 }
 
-export function checkForUpdate(version: string, run: (args: string[], timeout: number) => string) {
+export async function checkForUpdate(
+  version: string,
+  run: (args: string[], timeout: number) => string,
+  getDigest: (version: string) => Promise<string>,
+) {
   const latest: unknown = JSON.parse(run(['view', packageName + '@latest', 'version', '--json'], 40_000))
   if (!newerStableVersion(version, latest)) return null
-  run(['install', packageName + '@' + latest], 180_000)
-  return latest
+  const expected = (await getDigest(latest)).trim()
+  if (!/^[a-f0-9]{128}$/.test(expected)) throw new Error('Hiányzik a kézbesített kiadás érvényes SHA-512 ellenőrzőösszege.')
+  const stage = mkdtempSync(join(tmpdir(), 'haszno-cli-update-'))
+  try {
+    run(['pack', packageName + '@' + latest, '--pack-destination', stage], 60_000)
+    const archive = join(stage, `haszno-cli-${latest}.tgz`)
+    const actual = createHash('sha512').update(readFileSync(archive)).digest('hex')
+    if (actual !== expected) throw new Error('A letöltött csomag SHA-512 ellenőrzőösszege eltér a hivatalos kiadástól.')
+    run(['install', archive], 90_000)
+    return latest
+  } finally {
+    rmSync(stage, { recursive: true, force: true })
+  }
+}
+
+async function officialDigest(version: string) {
+  const response = await fetch(`${releaseBase}v${version}/npm-sha512.txt`, { signal: AbortSignal.timeout(15_000) })
+  if (!response.ok) throw new Error(`A GitHub-kiadás ellenőrzőösszege nem elérhető (HTTP ${response.status}); nincs telepítés.`)
+  return response.text()
 }
 
 function systemctl(...args: string[]) {
@@ -95,7 +122,7 @@ export function registerUpdateCommands(program: Command) {
     const { cli } = installedCli()
     // Reject an unusable systemd/npm setup before writing files.
     accessSync(realpathSync(join(dirname(process.execPath), 'npm')), constants.R_OK)
-    systemctl('show', '--property=Version', '--value')
+    execFileSync('systemctl', ['--user', 'show', '--property=Version'], { timeout: 15_000, stdio: 'ignore' })
     const config = process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
     const dir = join(config, 'systemd/user')
     mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -104,9 +131,16 @@ export function registerUpdateCommands(program: Command) {
       try {
         writeFileSync(file, value, { flag: 'wx', mode: 0o644 })
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || readFileSync(file, 'utf8') !== value) {
-          throw new Error(`Nem írom felül a meglévő systemd-fájlt: ${file}`)
-        }
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+        const existing = readFileSync(file, 'utf8')
+        if (existing === value) continue
+        if (!existing.startsWith(managed)) throw new Error(`Nem írom felül a meglévő systemd-fájlt: ${file}`)
+        const staging = mkdtempSync(join(dir, '.haszno-cli-update-'))
+        try {
+          const replacement = join(staging, name)
+          writeFileSync(replacement, value, { mode: 0o644 })
+          renameSync(replacement, file)
+        } finally { rmSync(staging, { recursive: true, force: true }) }
       }
     }
     systemctl('daemon-reload')
@@ -119,9 +153,9 @@ export function registerUpdateCommands(program: Command) {
   update.command('disable').description('Disable future automatic checks').action(() => {
     systemctl('disable', '--now', unit + '.timer')
   })
-  update.command('run', { hidden: true }).action(() => {
+  update.command('run', { hidden: true }).action(async () => {
     const { prefix, version } = installedCli()
-    const latest = checkForUpdate(version, (args, timeout) => runNpm(prefix, args, timeout))
-    console.log(latest ? `Haszno CLI frissítve: ${version} → ${latest}` : `Haszno CLI naprakész: ${version}`)
+    const latest = await checkForUpdate(version, (args, timeout) => runNpm(prefix, args, timeout), officialDigest)
+    console.log(latest ? `Haszno CLI frissítve: ${version} → ${latest}` : `Nincs kompatibilis újabb Haszno CLI-verzió (telepítve: ${version}).`)
   })
 }

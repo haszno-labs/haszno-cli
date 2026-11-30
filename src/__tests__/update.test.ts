@@ -1,29 +1,57 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
+import { existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { checkForUpdate, newerStableVersion, updateUnitFiles } from '../commands/update.js'
 
 describe('automatic CLI updates', () => {
-  it.each(['0.9.0', '0.8.1', '1.0.0', '0.10.0'])('accepts a newer stable release: %s', (latest) => {
-    expect(newerStableVersion('0.8.0', latest)).toBe(true)
+  it.each([['0.8.0', '0.8.1'], ['0.8.9', '0.8.10'], ['1.8.0', '1.10.0']])('accepts a newer compatible stable release: %s → %s', (current, latest) => {
+    expect(newerStableVersion(current, latest)).toBe(true)
   })
 
-  it.each(['0.8.0', '0.7.99', '0.9.0-beta.1', '0.9.0\n', '01.0.0', '--global', 'https://example.org/cli.tgz', null])('rejects non-upgrades and unsafe input: %s', (latest) => {
+  it.each(['0.8.0', '0.7.99', '0.9.0', '1.0.0', '0.8.1-beta.1', '0.8.1\n', '01.0.0', '--global', 'https://example.org/cli.tgz', null])('rejects non-upgrades and unsafe input: %s', (latest) => {
     expect(newerStableVersion('0.8.0', latest)).toBe(false)
   })
 
-  it('installs only the exact version selected from the stable registry tag', () => {
-    const npm = vi.fn().mockReturnValueOnce('"0.9.1"')
-    expect(checkForUpdate('0.8.0', npm)).toBe('0.9.1')
+  it('installs the exact downloaded archive only after it matches the release checksum', async () => {
+    const data = 'test archive bytes'
+    const digest = vi.fn(async () => createHash('sha512').update(data).digest('hex'))
+    let staging = ''
+    const npm = vi.fn((args: string[]) => {
+      if (args[0] === 'view') return '"0.8.1"'
+      if (args[0] === 'pack') {
+        staging = args[3]
+        writeFileSync(join(staging, 'haszno-cli-0.8.1.tgz'), data)
+      }
+      if (args[0] === 'install') expect(existsSync(args[1])).toBe(true)
+      return ''
+    })
+    expect(await checkForUpdate('0.8.0', npm, digest)).toBe('0.8.1')
     expect(npm).toHaveBeenNthCalledWith(1, ['view', '@haszno/cli@latest', 'version', '--json'], 40_000)
-    expect(npm).toHaveBeenNthCalledWith(2, ['install', '@haszno/cli@0.9.1'], 180_000)
+    expect(digest).toHaveBeenCalledWith('0.8.1')
+    expect(npm).toHaveBeenNthCalledWith(3, ['install', join(staging, 'haszno-cli-0.8.1.tgz')], 90_000)
+    expect(existsSync(staging)).toBe(false)
   })
 
-  it('does not install when up-to-date or when the registry request fails', () => {
+  it('does not install when the registry archive differs from the official checksum', async () => {
+    const npm = vi.fn((args: string[]) => {
+      if (args[0] === 'view') return '"0.8.1"'
+      if (args[0] === 'pack') writeFileSync(join(args[3], 'haszno-cli-0.8.1.tgz'), 'different bytes')
+      return ''
+    })
+    await expect(checkForUpdate('0.8.0', npm, async () => 'a'.repeat(128))).rejects.toThrow(/SHA-512/)
+    expect(npm).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not install when up-to-date or when the registry request fails', async () => {
     const npm = vi.fn().mockReturnValue('"0.8.0"')
-    expect(checkForUpdate('0.8.0', npm)).toBeNull()
+    const digest = vi.fn()
+    expect(await checkForUpdate('0.8.0', npm, digest)).toBeNull()
     expect(npm).toHaveBeenCalledOnce()
     npm.mockClear().mockImplementation(() => { throw new Error('offline') })
-    expect(() => checkForUpdate('0.8.0', npm)).toThrow('offline')
+    await expect(checkForUpdate('0.8.0', npm, digest)).rejects.toThrow('offline')
     expect(npm).toHaveBeenCalledOnce()
+    expect(digest).not.toHaveBeenCalled()
   })
 
   it('creates one persistent user timer with a bounded oneshot task and literal paths', () => {

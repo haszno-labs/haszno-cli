@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: [package.json]
 permissions:
-  contents: read
+  contents: write
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -17,14 +17,38 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: npm run build
-      - name: Publish to npm if the version is new
+      - name: Build one npm archive and publish if new
+        id: publish
         run: |
           NAME=$(node -p "require('./package.json').name")
           VER=$(node -p "require('./package.json').version")
+          ARCHIVE=$(npm pack --ignore-scripts --silent)
           if npm view "$NAME@$VER" version >/dev/null 2>&1; then
-            echo "$NAME@$VER is already on npm — skipping publish"
+            echo "$NAME@$VER is already on npm — checking its archive"
           else
-            npm publish --access public
+            npm publish "$ARCHIVE" --access public --ignore-scripts
           fi
+          EXPECTED=$(node -e 'const fs=require("node:fs");const hash=require("node:crypto").createHash("sha512"); console.log("sha512-"+hash.update(fs.readFileSync(process.argv[1])).digest("base64"));' "$ARCHIVE")
+          for attempt in 1 2 3 4 5; do
+            PUBLISHED=$(npm view "$NAME@$VER" dist.integrity --prefer-online --fetch-retries=0 || true)
+            [ "$PUBLISHED" = "$EXPECTED" ] && break
+            sleep 3
+          done
+          test "$PUBLISHED" = "$EXPECTED"
+          sha512sum "$ARCHIVE" | cut -d' ' -f1 > npm-sha512.txt
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Make the checksum available to the CLI watcher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.publish.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" npm-sha512.txt --target "$GITHUB_SHA" --title "$TAG" --notes "SHA-512 integrity for the published npm archive."
+          elif gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq npm-sha512.txt; then
+            gh release download "$TAG" --pattern npm-sha512.txt --dir ./published-checksum
+            cmp npm-sha512.txt ./published-checksum/npm-sha512.txt
+          else
+            gh release upload "$TAG" npm-sha512.txt
+          fi

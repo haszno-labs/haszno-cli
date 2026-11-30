@@ -28,7 +28,8 @@ npm install -g github:haszno-labs/haszno-cli
 
 Felhasználói npm-prefixbe globálisan telepített CLI-nél egyszer futtasd: `haszno update enable`.
 Egy felhasználói időzítő hatóránként ellenőrzi a nyilvános npm-nyilvántartást, kis véletlenített késleltetéssel.
-Csak újabb stabil `@haszno/cli` verziót telepít, sudo és npm telepítési szkriptek nélkül.
+Csak újabb, kompatibilis stabil `@haszno/cli` verziót telepít (0.x esetén csak javítókiadást), sudo és npm telepítési szkriptek nélkül.
+A letöltött csomagot telepítés előtt összeveti a Haszno CLI GitHub-kiadás SHA-512 ellenőrzőösszegével.
 Az MCP szervert, a Claude Code-ot és a szerkesztő háttérfigyelőjét nem frissíti és nem indítja újra.
 Állapot: `haszno update status`. Kikapcsolás: `haszno update disable`.
 Az időzítő a systemd felhasználói példányával együtt fut; a kimaradt ütemezett ellenőrzés a következő induláskor pótolható.

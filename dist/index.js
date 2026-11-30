@@ -6896,17 +6896,21 @@ function registerApiCommands(program2, clientOpts) {
 
 // src/commands/update.ts
 import { execFileSync } from "child_process";
-import { constants, accessSync, mkdirSync as mkdirSync4, readFileSync as readFileSync8, realpathSync, statSync as statSync2, writeFileSync as writeFileSync4 } from "fs";
-import { homedir as homedir3 } from "os";
+import { createHash } from "crypto";
+import { constants, accessSync, mkdirSync as mkdirSync4, mkdtempSync, readFileSync as readFileSync8, realpathSync, renameSync, rmSync, statSync as statSync2, writeFileSync as writeFileSync4 } from "fs";
+import { homedir as homedir3, tmpdir } from "os";
 import { dirname as dirname2, isAbsolute, join as join4 } from "path";
 var packageName = "@haszno/cli";
 var unit = "haszno-cli-update";
 var registry = "https://registry.npmjs.org/";
+var releaseBase = "https://github.com/haszno-labs/haszno-cli/releases/download/";
+var managed = "# Managed by haszno update enable\n";
 var stableVersion = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/;
 function newerStableVersion(current, latest) {
   if (typeof latest !== "string" || !stableVersion.test(latest) || !stableVersion.test(current)) return false;
   const installed = current.split(".").map(Number);
   const candidate = latest.split(".").map(Number);
+  if (candidate[0] !== installed[0] || installed[0] === 0 && candidate[1] !== installed[1]) return false;
   const firstChange = candidate.findIndex((part, i) => part !== installed[i]);
   return firstChange !== -1 && candidate[firstChange] > installed[firstChange];
 }
@@ -6916,7 +6920,7 @@ function argument(path) {
 }
 function updateUnitFiles(node, cli) {
   return {
-    [unit + ".service"]: `[Unit]
+    [unit + ".service"]: `${managed}[Unit]
 Description=Haszno CLI friss\xEDt\xE9s
 
 [Service]
@@ -6924,7 +6928,7 @@ Type=oneshot
 ExecStart=:${argument(node)} ${argument(cli)} update run
 TimeoutStartSec=4min
 `,
-    [unit + ".timer"]: `[Unit]
+    [unit + ".timer"]: `${managed}[Unit]
 Description=Haszno CLI friss\xEDt\xE9s keres\xE9se
 
 [Timer]
@@ -6979,15 +6983,33 @@ function runNpm(prefix, args, timeout) {
       timeout,
       stdio: ["ignore", "pipe", "pipe"]
     });
-  } catch {
-    throw new Error("Az npm friss\xEDt\xE9si m\u0171velet nem siker\xFClt. A figyel\u0151 k\xE9s\u0151bb \xFAjra ellen\u0151rzi.");
+  } catch (error) {
+    const failure = error;
+    const detail = failure.code === "ETIMEDOUT" ? "id\u0151t\xFAll\xE9p\xE9s" : `kil\xE9p\xE9si k\xF3d: ${failure.status ?? "ismeretlen"}`;
+    throw new Error(`Az npm friss\xEDt\xE9si m\u0171velet nem siker\xFClt (${detail}). A figyel\u0151 k\xE9s\u0151bb \xFAjra ellen\u0151rzi.`);
   }
 }
-function checkForUpdate(version, run2) {
+async function checkForUpdate(version, run2, getDigest) {
   const latest = JSON.parse(run2(["view", packageName + "@latest", "version", "--json"], 4e4));
   if (!newerStableVersion(version, latest)) return null;
-  run2(["install", packageName + "@" + latest], 18e4);
-  return latest;
+  const expected = (await getDigest(latest)).trim();
+  if (!/^[a-f0-9]{128}$/.test(expected)) throw new Error("Hi\xE1nyzik a k\xE9zbes\xEDtett kiad\xE1s \xE9rv\xE9nyes SHA-512 ellen\u0151rz\u0151\xF6sszege.");
+  const stage = mkdtempSync(join4(tmpdir(), "haszno-cli-update-"));
+  try {
+    run2(["pack", packageName + "@" + latest, "--pack-destination", stage], 6e4);
+    const archive = join4(stage, `haszno-cli-${latest}.tgz`);
+    const actual = createHash("sha512").update(readFileSync8(archive)).digest("hex");
+    if (actual !== expected) throw new Error("A let\xF6lt\xF6tt csomag SHA-512 ellen\u0151rz\u0151\xF6sszege elt\xE9r a hivatalos kiad\xE1st\xF3l.");
+    run2(["install", archive], 9e4);
+    return latest;
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+async function officialDigest(version) {
+  const response = await fetch(`${releaseBase}v${version}/npm-sha512.txt`, { signal: AbortSignal.timeout(15e3) });
+  if (!response.ok) throw new Error(`A GitHub-kiad\xE1s ellen\u0151rz\u0151\xF6sszege nem el\xE9rhet\u0151 (HTTP ${response.status}); nincs telep\xEDt\xE9s.`);
+  return response.text();
 }
 function systemctl(...args) {
   execFileSync("systemctl", ["--user", ...args], { timeout: 15e3, stdio: "inherit" });
@@ -6997,7 +7019,7 @@ function registerUpdateCommands(program2) {
   update.command("enable").description("Enable automatic stable updates").action(() => {
     const { cli } = installedCli();
     accessSync(realpathSync(join4(dirname2(process.execPath), "npm")), constants.R_OK);
-    systemctl("show", "--property=Version", "--value");
+    execFileSync("systemctl", ["--user", "show", "--property=Version"], { timeout: 15e3, stdio: "ignore" });
     const config = process.env.XDG_CONFIG_HOME || join4(homedir3(), ".config");
     const dir = join4(config, "systemd/user");
     mkdirSync4(dir, { recursive: true, mode: 448 });
@@ -7006,8 +7028,17 @@ function registerUpdateCommands(program2) {
       try {
         writeFileSync4(file, value, { flag: "wx", mode: 420 });
       } catch (error) {
-        if (error.code !== "EEXIST" || readFileSync8(file, "utf8") !== value) {
-          throw new Error(`Nem \xEDrom fel\xFCl a megl\xE9v\u0151 systemd-f\xE1jlt: ${file}`);
+        if (error.code !== "EEXIST") throw error;
+        const existing = readFileSync8(file, "utf8");
+        if (existing === value) continue;
+        if (!existing.startsWith(managed)) throw new Error(`Nem \xEDrom fel\xFCl a megl\xE9v\u0151 systemd-f\xE1jlt: ${file}`);
+        const staging = mkdtempSync(join4(dir, ".haszno-cli-update-"));
+        try {
+          const replacement = join4(staging, name);
+          writeFileSync4(replacement, value, { mode: 420 });
+          renameSync(replacement, file);
+        } finally {
+          rmSync(staging, { recursive: true, force: true });
         }
       }
     }
@@ -7021,10 +7052,10 @@ function registerUpdateCommands(program2) {
   update.command("disable").description("Disable future automatic checks").action(() => {
     systemctl("disable", "--now", unit + ".timer");
   });
-  update.command("run", { hidden: true }).action(() => {
+  update.command("run", { hidden: true }).action(async () => {
     const { prefix, version } = installedCli();
-    const latest = checkForUpdate(version, (args, timeout) => runNpm(prefix, args, timeout));
-    console.log(latest ? `Haszno CLI friss\xEDtve: ${version} \u2192 ${latest}` : `Haszno CLI naprak\xE9sz: ${version}`);
+    const latest = await checkForUpdate(version, (args, timeout) => runNpm(prefix, args, timeout), officialDigest);
+    console.log(latest ? `Haszno CLI friss\xEDtve: ${version} \u2192 ${latest}` : `Nincs kompatibilis \xFAjabb Haszno CLI-verzi\xF3 (telep\xEDtve: ${version}).`);
   });
 }
 
