@@ -109,6 +109,7 @@ haszno shop reservations
 | `haszno shop show <id>` | Show ad details |
 | `haszno shop price-hint` | Suggested price range for a category |
 | `haszno shop post` | Post a new ad (--title, --price, --image, --from-photos, …) |
+| `haszno supplier upload` | Preview or upload a supplier product to the Bazaar or your own Medusa webshop |
 | `haszno shop my` | List your own ads |
 | `haszno shop edit <id>` | Edit an ad |
 | `haszno shop pause <id>` | Pause an ad |
@@ -156,6 +157,56 @@ haszno shop reservations
 | `haszno logout` | Revoke token server-side and remove from local config |
 
 ---
+
+## Beszállítói termékfeltöltés agentből
+
+Szükséges: a saját éles Haszno-munkaterületed és egy `write` jogosultságú Haszno API-kulcs
+(`HASZNO_API_TOKEN` vagy a mentett `haszno login`). A jóváhagyott beszállítói jelentkezést
+a Haszno adminnak egyszer a fiókhoz kell kötnie. Az e-mail egyezése önmagában nem engedély.
+
+```bash
+# Ezek a parancsok csak validálnak; nem tesznek közzé semmit.
+haszno supplier upload --target bazaar --input @bazar.json --json
+haszno supplier upload --target webshop --input @webshop.json --json
+
+# Csak akkor add meg a --yes-t, ha jóváhagytad a megfelelő feltöltést.
+haszno supplier upload --target bazaar --input @bazar.json --yes --json
+haszno supplier upload --target webshop --input @webshop.json --yes --json
+```
+
+Az `--input` inline JSON-t és `-` bemenetet (stdin) is elfogad. Hálózati hiba után előbb
+ellenőrizd, hogy létrejött-e a hirdetés vagy piszkozat; az agent ne küldje újra automatikusan.
+
+- **Bazár:** aktív hirdetést tesz közzé a meglévő eladói beállításokkal és korlátokkal.
+  A valós kategóriákat a `haszno shop categories --json` mutatja. Példa `bazar.json`:
+
+  ```json
+  {
+    "category": "otthon_butor", "title": "Fehér asztali lámpa", "description": "Új, fehér asztali lámpa.",
+    "priceGross": 8990, "negotiable": false, "condition": "uj", "county": "Budapest", "city": "Budapest",
+    "images": [], "contactName": "A kapcsolattartó neve", "contactEmail": "supplier@example.com",
+    "showPhone": false, "resellable": false, "partnerCommissionPct": 0
+  }
+  ```
+
+- **Webshop:** a megadott saját Haszno–Medusa webshopba **piszkozatot** ment, nem teszi
+  vásárolhatóvá. A termék készletét és közzétételét külön kell beállítani. A pénznem `HUF`
+  vagy `EUR`; a `price` egész forintban vagy euróban értendő (pl. `24.90`, nem centben). Példa `webshop.json`:
+
+  ```json
+  {
+    "webshopSlug": "sajat-bolt", "sku": "LAMPA-001", "title": "Fehér asztali lámpa",
+    "description": "Új, fehér asztali lámpa.", "price": 8990, "currency": "HUF", "images": []
+  }
+  ```
+
+Termékfotó: `haszno supplier image ./lampa.jpg --yes --json`. A visszakapott
+`/api/shop/images/...` URL-t add a termék `images` tömbjéhez. Csak a saját fiók képei használhatók.
+
+A Haszno admin az elfogadott jelentkezést az adminvédett
+`PATCH /api/partners/applications/:id` hívással kötheti igazolt fiókhoz,
+`{"status":"elfogadva","accountUserId":123}` törzzsel. Az admin ellenőrzi a
+beszállító és a fiók kapcsolatát; a szerver külön ellenőrzi az e-mail egyezését is.
 
 ## Usage
 

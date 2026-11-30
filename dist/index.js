@@ -6894,6 +6894,29 @@ function registerApiCommands(program2, clientOpts) {
   }
 }
 
+// src/commands/supplier.ts
+import { Option } from "commander";
+function registerSupplierCommands(program2, http) {
+  const supplier = program2.command("supplier").description("Term\xE9kfelt\xF6lt\xE9s j\xF3v\xE1hagyott besz\xE1ll\xEDt\xF3i fi\xF3kkal");
+  supplier.command("upload").description("Baz\xE1r-hirdet\xE9s vagy saj\xE1t Medusa-webshop term\xE9ke; alapb\xF3l csak el\u0151n\xE9zet").addOption(new Option("--target <target>", "felt\xF6lt\xE9s c\xE9lja").choices(["bazaar", "webshop"]).makeOptionMandatory()).requiredOption("--input <json|@file|->", "term\xE9k JSON, f\xE1jl vagy szabv\xE1nyos bemenet").option("--yes", "Baz\xE1r-hirdet\xE9s k\xF6zz\xE9t\xE9tele vagy Medusa-piszkozat l\xE9trehoz\xE1sa").action(async ({ target: target2, input, yes }, command) => {
+    const product = readJsonArg(input, "--input");
+    const action = !yes ? "preview" : target2 === "bazaar" ? "publish" : "upload";
+    const result = await request(
+      "POST",
+      `/api/shop/supplier-upload/${target2}/${action}`,
+      yes ? { confirm: true, product } : product,
+      // A timeout may happen after the server has already saved the product. Never retry a write.
+      yes ? { ...http, maxRetries: 1 } : http
+    );
+    process.stdout.write(JSON.stringify(result, null, command.optsWithGlobals().json ? 0 : 2) + "\n");
+  });
+  supplier.command("image <file>").description("Term\xE9kfot\xF3 felt\xF6lt\xE9se a saj\xE1t Haszno-fi\xF3kba").option("--yes", "a f\xE1jl felt\xF6lt\xE9s\xE9nek j\xF3v\xE1hagy\xE1sa").action(async (file, { yes }, command) => {
+    if (!yes) throw new Error("A k\xE9p felt\xF6lt\xE9s\xE9hez add meg a --yes kapcsol\xF3t.");
+    const result = await uploadShopImage(file, http);
+    process.stdout.write(JSON.stringify(result, null, command.optsWithGlobals().json ? 0 : 2) + "\n");
+  });
+}
+
 // src/index.ts
 var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version("0.8.0").option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
@@ -6935,6 +6958,7 @@ registerBookingCommands(program, client);
 registerVaszonCommands(program, sharedOpts, "0.8.0");
 registerWebshopCommands(program, sharedOpts);
 registerApiCommands(program, sharedOpts);
+registerSupplierCommands(program, sharedOpts);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
 function commandPath(action) {
   const parts = [];
