@@ -7277,10 +7277,10 @@ async function cmdAdminDeployStatus(opts, json) {
 async function cmdAdminDeploy(opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
   const conn = requireAdminConn(opts, json);
   const ref = opts.ref ?? "main";
-  await requireYes(`deploy ind\xEDt\xE1sa (ref: ${ref})`, yes, json, _isTTY, _ask);
+  await requireYes(`release k\xE9r\xE9se (ref: ${ref}) \u2014 a k\xF6vetkez\u0151 5 percben a release-timer kiadja`, yes, json, _isTTY, _ask);
   const r = await adminFetch("POST", "/deploy", { ref }, conn, opts);
   assertOk(r, "POST", "/deploy");
-  printResult(r.json, json, "Deploy elind\xEDtva");
+  printResult(r.json, json, "Release-k\xE9r\xE9s r\xF6gz\xEDtve");
 }
 async function cmdAdminDeployPromote(deploymentId, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
   const conn = requireAdminConn(opts, json);
@@ -7374,10 +7374,10 @@ function registerAdminCommands(program2, clientOpts) {
   jobCmd.command("run <slug>").description("\xDCtemezett feladat futtat\xE1sa (--yes sz\xFCks\xE9ges)").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (slug, opts, cmd) => {
     await cmdAdminJobRun(slug, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd), !!opts.yes);
   });
-  const deployCmd = admin.command("deploy").description("Deploy kezel\xE9s").option("--ref <branch>", "git branch/ref (alap\xE9rtelmezett: main)").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+  const deployCmd = admin.command("deploy").description("Release k\xE9r\xE9se (a tulajdonos g\xE9p\xE9n fut\xF3 release-timer adja ki; csak release-adminnak, --yes sz\xFCks\xE9ges)").option("--ref <branch>", "csak main t\xE1mogatott").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminDeploy({ ...clientOpts, adminToken: opts.adminToken, ref: opts.ref }, isJsonMode13(cmd), !!opts.yes);
   });
-  deployCmd.command("status").description("Jelenlegi deploy \xE1llapot \xE9s el\u0151zm\xE9nyek").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
+  deployCmd.command("status").description("\xC9l\u0151 verzi\xF3, legut\xF3bbi deployok \xE9s release-k\xE9r\xE9sek").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminDeployStatus({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
   });
   deployCmd.command("promote <deploymentId>").description("Deploy el\u0151l\xE9ptet\xE9se (--yes sz\xFCks\xE9ges)").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (id, opts, cmd) => {

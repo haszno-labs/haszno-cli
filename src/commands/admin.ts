@@ -508,10 +508,10 @@ export async function cmdAdminDeploy(
 ): Promise<void> {
   const conn = requireAdminConn(opts, json)
   const ref = opts.ref ?? 'main'
-  await requireYes(`deploy indítása (ref: ${ref})`, yes, json, _isTTY, _ask)
+  await requireYes(`release kérése (ref: ${ref}) — a következő 5 percben a release-timer kiadja`, yes, json, _isTTY, _ask)
   const r = await adminFetch('POST', '/deploy', { ref }, conn, opts)
   assertOk(r, 'POST', '/deploy')
-  printResult(r.json, json, 'Deploy elindítva')
+  printResult(r.json, json, 'Release-kérés rögzítve')
 }
 
 export async function cmdAdminDeployPromote(
@@ -768,8 +768,8 @@ export function registerAdminCommands(
 
   const deployCmd = admin
     .command('deploy')
-    .description('Deploy kezelés')
-    .option('--ref <branch>', 'git branch/ref (alapértelmezett: main)')
+    .description('Release kérése (a tulajdonos gépén futó release-timer adja ki; csak release-adminnak, --yes szükséges)')
+    .option('--ref <branch>', 'csak main támogatott')
     .option('--yes', 'megerősítés megkerülése')
     .option('--admin-token <token>', 'admin token')
     .action(async (opts: { ref?: string; yes?: boolean; adminToken?: string }, cmd: Command) => {
@@ -778,7 +778,7 @@ export function registerAdminCommands(
 
   deployCmd
     .command('status')
-    .description('Jelenlegi deploy állapot és előzmények')
+    .description('Élő verzió, legutóbbi deployok és release-kérések')
     .option('--admin-token <token>', 'admin token')
     .action(async (opts: { adminToken?: string }, cmd: Command) => {
       await cmdAdminDeployStatus({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode(cmd))
