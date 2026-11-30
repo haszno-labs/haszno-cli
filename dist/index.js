@@ -7282,13 +7282,6 @@ async function cmdAdminDeploy(opts, json, yes, _isTTY = isTTY2, _ask = askConfir
   assertOk(r, "POST", "/deploy");
   printResult(r.json, json, "Release-k\xE9r\xE9s r\xF6gz\xEDtve");
 }
-async function cmdAdminDeployPromote(deploymentId, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
-  const conn = requireAdminConn(opts, json);
-  await requireYes(`deploy el\u0151l\xE9ptet\xE9se: ${deploymentId}`, yes, json, _isTTY, _ask);
-  const r = await adminFetch("POST", "/deploy/promote", { deploymentId }, conn, opts);
-  assertOk(r, "POST", "/deploy/promote");
-  printResult(r.json, json, "Deploy el\u0151l\xE9ptetve");
-}
 async function cmdAdminDeployRollback(deploymentId, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
   const conn = requireAdminConn(opts, json);
   await requireYes(`deploy vissza\xE1ll\xEDt\xE1sa: ${deploymentId}`, yes, json, _isTTY, _ask);
@@ -7379,9 +7372,6 @@ function registerAdminCommands(program2, clientOpts) {
   });
   deployCmd.command("status").description("\xC9l\u0151 verzi\xF3, legut\xF3bbi deployok \xE9s release-k\xE9r\xE9sek").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminDeployStatus({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
-  });
-  deployCmd.command("promote <deploymentId>").description("Deploy el\u0151l\xE9ptet\xE9se (--yes sz\xFCks\xE9ges)").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (id, opts, cmd) => {
-    await cmdAdminDeployPromote(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd), !!opts.yes);
   });
   deployCmd.command("rollback <deploymentId>").description("Deploy vissza\xE1ll\xEDt\xE1sa (--yes sz\xFCks\xE9ges)").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").option("--admin-token <token>", "admin token").action(async (id, opts, cmd) => {
     await cmdAdminDeployRollback(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd), !!opts.yes);

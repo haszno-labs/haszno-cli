@@ -39,7 +39,6 @@ import {
   cmdAdminJobRun,
   cmdAdminDeployStatus,
   cmdAdminDeploy,
-  cmdAdminDeployPromote,
   cmdAdminDeployRollback,
   cmdAdminRequest,
 } from '../commands/admin.js'
@@ -573,26 +572,6 @@ describe('cmdAdminDeploy', () => {
         () => false,
       ),
     )
-  })
-})
-
-// ── cmdAdminDeployPromote ─────────────────────────────────────────────────────
-
-describe('cmdAdminDeployPromote', () => {
-  it('calls POST /deploy/promote with deploymentId', async () => {
-    const fetchMock = mkFetch({ ok: true })
-    await captureStdout(() =>
-      cmdAdminDeployPromote(
-        'dep_123',
-        { adminToken: SAMPLE_TOKEN, _env: {}, _readConfig: () => ({}), _fetch: fetchMock },
-        false,
-        true,
-      ),
-    )
-    const call = (fetchMock as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit]
-    expect(call[0]).toContain('/deploy/promote')
-    expect(call[1].method).toBe('POST')
-    expect(JSON.parse(call[1].body as string)).toMatchObject({ deploymentId: 'dep_123' })
   })
 })
 

@@ -31,7 +31,6 @@
  *   haszno admin job run <slug>                  POST /jobs/:slug/run  (--yes required)
  *   haszno admin deploy status                   GET /deploy/status
  *   haszno admin deploy [--ref main]             POST /deploy  (--yes required)
- *   haszno admin deploy promote <id>             POST /deploy/promote  (--yes required)
  *   haszno admin deploy rollback <id>            POST /deploy/rollback  (--yes required)
  *   haszno admin request <METHOD> <path> [--data '<json>']
  *                                                 generic write (non-GET --yes required)
@@ -514,21 +513,6 @@ export async function cmdAdminDeploy(
   printResult(r.json, json, 'Release-kérés rögzítve')
 }
 
-export async function cmdAdminDeployPromote(
-  deploymentId: string,
-  opts: AdminCallOpts,
-  json: boolean,
-  yes: boolean,
-  _isTTY = isTTY,
-  _ask = askConfirm,
-): Promise<void> {
-  const conn = requireAdminConn(opts, json)
-  await requireYes(`deploy előléptetése: ${deploymentId}`, yes, json, _isTTY, _ask)
-  const r = await adminFetch('POST', '/deploy/promote', { deploymentId }, conn, opts)
-  assertOk(r, 'POST', '/deploy/promote')
-  printResult(r.json, json, 'Deploy előléptetve')
-}
-
 export async function cmdAdminDeployRollback(
   deploymentId: string,
   opts: AdminCallOpts,
@@ -782,15 +766,6 @@ export function registerAdminCommands(
     .option('--admin-token <token>', 'admin token')
     .action(async (opts: { adminToken?: string }, cmd: Command) => {
       await cmdAdminDeployStatus({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode(cmd))
-    })
-
-  deployCmd
-    .command('promote <deploymentId>')
-    .description('Deploy előléptetése (--yes szükséges)')
-    .option('--yes', 'megerősítés megkerülése')
-    .option('--admin-token <token>', 'admin token')
-    .action(async (id: string, opts: { yes?: boolean; adminToken?: string }, cmd: Command) => {
-      await cmdAdminDeployPromote(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode(cmd), !!opts.yes)
     })
 
   deployCmd
