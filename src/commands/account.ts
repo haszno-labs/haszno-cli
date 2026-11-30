@@ -34,7 +34,7 @@ import type { HasznoClient } from '../client/index.js'
 import { CONFIG_PATH, readConfigFile, readConfigObject, type HasznoConfig } from '../client/config.js'
 import { type HttpOptions } from '../client/http.js'
 import { cliLogin } from '../client/shop.js'
-import { checkDoctor } from '../client/doctor.js'
+import { checkDoctor, doctorPermissions } from '../client/doctor.js'
 import { exitCli, failCli } from '../client/cli-error.js'
 
 export { CONFIG_PATH, LEGACY_CONFIG_PATH, readConfigFile, type HasznoConfig } from '../client/config.js'
@@ -612,9 +612,26 @@ export function registerAccountCommands(
   account
     .command('doctor')
     .description('API-kapcsolat, hitelesítés, token hatókör és MCP ellenőrzése')
-    .action(async (_opts: Record<string, unknown>, cmd: Command) => {
-      const { isShop, ...checks } = await checkDoctor(httpOpts)
-      const { credentialMode, me, api, auth, mcp } = checks
+    .option('--redact', 'Fiók- és boltazonosítók kihagyása a megosztható diagnózisból')
+    .option('--deep', 'Az MCP-eszközlista ellenőrzése eszközök futtatása nélkül')
+    .action(async (opts: { redact?: boolean; deep?: boolean }, cmd: Command) => {
+      const { isShop, me: identity, ...checks } = await checkDoctor(httpOpts, opts)
+      const { credentialMode, api, auth, mcp, mcpTools } = checks
+      const me = opts.redact ? { tokenScope: identity.tokenScope } : identity
+      const permissions = doctorPermissions(isShop, auth)
+      const nextSteps: { code: string; message: string; command?: string }[] = []
+      if (api.status !== 'ok') nextSteps.push({
+        code: 'check_api', message: 'Az API állapotpróbája sikertelen. Ellenőrizd a címet és az elérhetőséget.', command: 'haszno account ping',
+      })
+      if (auth.status === 'missing' || auth.status === 'unauthenticated') nextSteps.push({
+        code: 'login', message: 'Nincs érvényes hitelesítés. Jelentkezz be újra.', command: 'haszno login',
+      })
+      else if (auth.status !== 'ok') nextSteps.push({
+        code: 'check_auth', message: 'A fiók azonosítása nem sikerült.', command: 'haszno account me',
+      })
+      if ([mcp, mcpTools].some(check => check && check.status !== 'ok' && check.status !== 'skipped')) nextSteps.push({
+        code: 'check_mcp', message: 'Az MCP-próba nem sikerült. Nézd meg a külön MCP-státuszt.',
+      })
 
       const groups = isShop
         ? ['products (read)', 'orders (read)', 'proposals list/propose', 'shop (scope-gated)', 'account me/doctor']
@@ -625,8 +642,12 @@ export function registerAccountCommands(
 
       const data = {
         ...checks,
+        me,
         availableCommandGroups: groups,
         blockedForShopToken: blocked,
+        redacted: Boolean(opts.redact),
+        diagnosis: { status: nextSteps.length ? 'action_required' : 'ok', nextSteps },
+        permissions,
       }
 
       if (getJsonFlag(cmd)) {
@@ -636,17 +657,28 @@ export function registerAccountCommands(
         const status = (check: typeof api) => check.httpStatus ? `${check.status} (HTTP ${check.httpStatus})` : check.status
         process.stdout.write(`API kapcsolat:   ${status(api)}\n`)
         process.stdout.write(`Hitelesítés:     ${status(auth)}\n`)
-        process.stdout.write(`MCP kapcsolat:   ${status(mcp)}\n`)
+        process.stdout.write(`MCP kézfogás:    ${status(mcp)}\n`)
+        if (mcpTools) {
+          const count = 'listedTools' in mcpTools ? ` – ${mcpTools.listedTools} eszköz az első oldalon${mcpTools.hasMore ? ', van további oldal' : ''}` : ''
+          process.stdout.write(`MCP eszközlista: ${status(mcpTools)}${count}\n`)
+        }
         if (me.name) process.stdout.write(`Felhasználó:     ${me.name}${me.shopName ? ` (${me.shopName})` : ''}\n`)
         if (me.tokenScope) process.stdout.write(`Token hatókör:   ${me.tokenScope}\n`)
-        process.stdout.write('\nElérhető parancscsoportok:\n')
-        for (const g of groups) process.stdout.write(`  ✓ haszno ${g}\n`)
-        if (blocked.length > 0) {
-          process.stdout.write('\nLetiltott (bolt-token korlátozás):\n')
-          for (const b of blocked) process.stdout.write(`  ✗ ${b}\n`)
+        const labels: Record<string, string> = {
+          public: 'Nyilvános',
+          verified_scope: 'A token hatóköre engedi',
+          requires_write_scope: 'Írási (write) token kell',
+          shop_token_restricted: 'Bolt-token nem elég: más hitelesítés kell',
+          identity_unverified: 'Nem ellenőrzött: nincs igazolt fiók',
+          scope_unverified: 'Nem ellenőrzött ezzel a hitelesítéssel',
         }
-        if (auth.status === 'missing' || auth.status === 'unauthenticated') {
-          process.stdout.write('\nTipp: futtasd a `haszno login` parancsot a hitelesítés megújításához.\n')
+        process.stdout.write('\nParancsjogosultságok (a hatókör alapján; nem futtattuk a parancsokat):\n')
+        for (const [reason, label] of Object.entries(labels)) {
+          const commands = permissions.filter(permission => permission.reason === reason).map(permission => permission.command)
+          if (commands.length) process.stdout.write(`  ${label}: ${commands.join(', ')}\n`)
+        }
+        for (const { message, command } of nextSteps) {
+          process.stdout.write(`\nTipp: ${message}${command ? ` → ${command}` : ''}\n`)
         }
       }
     })

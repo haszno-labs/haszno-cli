@@ -104,6 +104,11 @@ describe('account doctor', () => {
         api: { status: 'ok', httpStatus: 200 },
         auth: { status: 'missing', scope: null },
         mcp: { status: 'skipped' },
+        diagnosis: { status: 'action_required', nextSteps: [{ code: 'login', command: 'haszno login' }] },
+        permissions: expect.arrayContaining([
+          { command: 'shop search', status: 'allowed', reason: 'public' },
+          { command: 'shop my', status: 'unknown', reason: 'identity_unverified' },
+        ]),
       })
       expect(http).toHaveBeenCalledTimes(1)
       expect(http).toHaveBeenCalledWith('https://diagnostics.example/api/health', expect.objectContaining({ redirect: 'manual' }))
@@ -129,6 +134,12 @@ describe('account doctor', () => {
         apiOk: true, api: { status: 'ok' },
         auth: { status: 'ok', scope: 'read' },
         mcp: { status: 'forbidden', httpStatus: 403 },
+        permissions: expect.arrayContaining([
+          { command: 'shop my', status: 'allowed', reason: 'verified_scope' },
+          { command: 'shop edit', status: 'blocked', reason: 'requires_write_scope' },
+          { command: 'proposals propose', status: 'blocked', reason: 'requires_write_scope' },
+          { command: 'proposals approve', status: 'blocked', reason: 'shop_token_restricted' },
+        ]),
       })
       expect(output.text()).not.toContain('haszno_fixture_token')
       expect(http.mock.calls.map(([url, init]) => [url, init?.redirect])).toEqual([
@@ -139,6 +150,86 @@ describe('account doctor', () => {
     } finally {
       output.restore()
     }
+  })
+
+  async function doctorWith(responses: Response[], flags: string[]) {
+    const http = vi.fn<typeof fetch>()
+    for (const response of responses) http.mockResolvedValueOnce(response)
+    const program = new Command().option('--json').exitOverride()
+    registerAccountCommands(program, makeClient(), { httpOpts: {
+      baseUrl: 'https://diagnostics.example', apiKey: 'haszno_fixture_token', fetch: http,
+    } })
+    const output = captureOutput()
+    try {
+      await program.parseAsync(['account', 'doctor', ...flags], { from: 'user' })
+      return { text: output.text(), calls: http.mock.calls }
+    } finally {
+      output.restore()
+    }
+  }
+
+  const identity = { email: 'private@example.test', name: 'Private Name', shopName: 'Private Shop', shopId: 9384, tokenScope: 'write' }
+  const handshake = (version = '2025-03-26') => Response.json({ jsonrpc: '2.0', id: 1, result: { protocolVersion: version } },
+    { headers: { 'Mcp-Session-Id': 'private_session' } })
+
+  it('redacts identity and checks the first tools page without calling a tool', async () => {
+    const listing = { jsonrpc: '2.0', id: 2, result: { tools: [{ name: 'private-tool-name' }], nextCursor: 'private_cursor' } }
+    const { text, calls } = await doctorWith([
+      Response.json({ ok: true }), Response.json(identity), handshake(), new Response(null, { status: 202 }),
+      new Response(`event: message\ndata: ${JSON.stringify(listing)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }),
+    ], ['--json', '--redact', '--deep'])
+    const result = JSON.parse(text)
+    expect(result).toMatchObject({
+      apiOk: true, redacted: true, auth: { status: 'ok', scope: 'write' },
+      mcp: { status: 'ok' }, mcpTools: { status: 'ok', listedTools: 1, hasMore: true },
+      diagnosis: { status: 'ok', nextSteps: [] },
+      permissions: expect.arrayContaining([
+        { command: 'shop edit', status: 'allowed', reason: 'verified_scope' },
+        { command: 'proposals approve', status: 'blocked', reason: 'shop_token_restricted' },
+      ]),
+    })
+    expect(result.me).toEqual({ tokenScope: 'write' })
+    for (const value of ['private_session', 'private_cursor', 'private-tool-name', 'haszno_fixture_token', ...Object.values(identity).slice(0, 4)]) {
+      expect(text).not.toContain(String(value))
+    }
+    const mcpCalls = calls.filter(([url]) => String(url).endsWith('/api/mcp'))
+    expect(mcpCalls.map(([, init]) => JSON.parse(String(init?.body)).method)).toEqual(['initialize', 'notifications/initialized', 'tools/list'])
+    for (const [, init] of mcpCalls.slice(1)) {
+      expect(new Headers(init?.headers).get('mcp-session-id')).toBe('private_session')
+      expect(new Headers(init?.headers).get('mcp-protocol-version')).toBe('2025-03-26')
+    }
+  })
+
+  it('prints concise diagnostics with redaction and does not list tools by default', async () => {
+    const { text, calls } = await doctorWith([Response.json({ ok: true }), Response.json(identity), handshake()], ['--redact'])
+    expect(text).toContain('MCP kézfogás:    ok')
+    expect(text).toContain('shop edit')
+    expect(text).not.toMatch(/Private|scope-gated|MCP eszközlista/)
+    expect(calls).toHaveLength(3)
+  })
+
+  it('distinguishes failed tools discovery from a working handshake and does not trust tool errors', async () => {
+    const { text } = await doctorWith([
+      Response.json({ ok: true }), Response.json(identity), handshake(), new Response(null, { status: 202 }),
+      Response.json({ jsonrpc: '2.0', id: 2, error: { message: 'private server text' } }),
+    ], ['--json', '--deep'])
+    expect(JSON.parse(text)).toMatchObject({
+      mcp: { status: 'ok' }, mcpTools: { status: 'invalid_response' },
+      diagnosis: { status: 'action_required', nextSteps: [{ code: 'check_mcp' }] },
+    })
+    expect(text).not.toContain('private server text')
+  })
+
+  it('does not run deep MCP requests with expired authentication or an unsupported protocol', async () => {
+    const expired = await doctorWith([Response.json({ ok: true }), new Response(null, { status: 401 })], ['--json', '--deep'])
+    expect(JSON.parse(expired.text)).toMatchObject({
+      api: { status: 'ok' }, auth: { status: 'unauthenticated' }, mcpTools: { status: 'skipped' },
+      diagnosis: { nextSteps: [{ code: 'login', command: 'haszno login' }] },
+    })
+    expect(expired.calls).toHaveLength(2)
+    const unsupported = await doctorWith([Response.json({ ok: true }), Response.json(identity), handshake('2099-01-01')], ['--json', '--deep'])
+    expect(JSON.parse(unsupported.text).mcpTools.status).toBe('invalid_response')
+    expect(unsupported.calls).toHaveLength(3)
   })
 })
 
