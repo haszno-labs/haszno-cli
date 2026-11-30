@@ -22,6 +22,58 @@ import {
 // src/index.ts
 import { Command as Command2, CommanderError } from "commander";
 
+// package.json
+var package_default = {
+  name: "@haszno/cli",
+  version: "0.8.1",
+  description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
+  license: "MIT",
+  type: "module",
+  main: "./dist/index.js",
+  types: "./dist/index.d.ts",
+  bin: {
+    haszno: "dist/index.js"
+  },
+  exports: {
+    ".": {
+      import: {
+        types: "./dist/index.d.ts",
+        default: "./dist/index.js"
+      }
+    }
+  },
+  files: [
+    "dist",
+    "README.md",
+    "README.hu.md"
+  ],
+  scripts: {
+    build: "tsup",
+    dev: "tsup --watch",
+    typecheck: "tsc --noEmit",
+    test: "vitest run --passWithNoTests"
+  },
+  dependencies: {
+    commander: "^12.1.0"
+  },
+  devDependencies: {
+    "@types/node": "^22.20.5",
+    tsup: "^8.3.0",
+    typescript: "^5.5.4",
+    vitest: "^2.1.4"
+  },
+  engines: {
+    node: ">=20"
+  },
+  repository: {
+    type: "git",
+    url: "git+https://github.com/haszno-labs/haszno-cli.git"
+  },
+  publishConfig: {
+    access: "public"
+  }
+};
+
 // src/client/index.ts
 var ShopTokenNotSupportedError = class extends Error {
   isShopTokenNotSupported = true;
@@ -484,8 +536,8 @@ function writeCliError(err, { json = jsonMode(), code, human } = {}) {
   if (hint) process.stderr.write(`  \u2192 ${hint}
 `);
 }
-function failCli(err, exitCode = 1, options) {
-  writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options });
+function failCli(err, exitCode = 1, options2) {
+  writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options2 });
   exitCli(exitCode);
 }
 var CliExit = class extends Error {
@@ -6116,19 +6168,19 @@ var VaszonAgent = class {
       return Promise.reject({ code: -32601, message: "Method not found" });
     }
     const call = params["toolCall"];
-    const options = (Array.isArray(params["options"]) ? params["options"] : []).filter(
+    const options2 = (Array.isArray(params["options"]) ? params["options"] : []).filter(
       (o) => isRecord(o) && typeof o["optionId"] === "string" && typeof o["kind"] === "string"
     );
     const rawName = toolNameOf(call);
     const toolId = typeof call["toolCallId"] === "string" ? call["toolCallId"] : "";
     if (!isHasznoTool(rawName) || !toolId) {
-      const reject = options.find((o) => o.kind === "reject_once");
+      const reject = options2.find((o) => o.kind === "reject_once");
       return Promise.resolve(reject ? { outcome: { outcome: "selected", optionId: reject.optionId } } : { outcome: { outcome: "cancelled" } });
     }
     const input = isRecord(call["rawInput"]) ? call["rawInput"] : {};
     this.upsertTool(toolId, rawName, { input });
     return new Promise((resolve) => {
-      this.permissions.set(toolId, { options, resolve });
+      this.permissions.set(toolId, { options: options2, resolve });
       this.emit({ type: "permission", id: toolId, toolId, tool: displayToolName(rawName), input });
     });
   }
@@ -6894,8 +6946,251 @@ function registerApiCommands(program2, clientOpts) {
   }
 }
 
+// src/commands/update.ts
+import { execFileSync } from "child_process";
+import { createHash } from "crypto";
+import { constants, accessSync, mkdirSync as mkdirSync4, mkdtempSync, readFileSync as readFileSync8, realpathSync, renameSync, rmSync, statSync as statSync2, writeFileSync as writeFileSync4 } from "fs";
+import { homedir as homedir3, tmpdir } from "os";
+import { dirname as dirname2, isAbsolute, join as join4 } from "path";
+var packageName = "@haszno/cli";
+var unit = "haszno-cli-update";
+var registry = "https://registry.npmjs.org/";
+var releaseBase = "https://github.com/haszno-labs/haszno-cli/releases/download/";
+var managed = "# Managed by haszno update enable\n";
+var stableVersion = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/;
+function newerStableVersion(current, latest) {
+  if (typeof latest !== "string" || !stableVersion.test(latest) || !stableVersion.test(current)) return false;
+  const installed = current.split(".").map(Number);
+  const candidate = latest.split(".").map(Number);
+  if (candidate[0] !== installed[0] || installed[0] === 0 && candidate[1] !== installed[1]) return false;
+  const firstChange = candidate.findIndex((part, i) => part !== installed[i]);
+  return firstChange !== -1 && candidate[firstChange] > installed[firstChange];
+}
+function argument(path) {
+  if (!isAbsolute(path) || /[\x00-\x1f\x7f]/.test(path)) throw new Error("\xC9rv\xE9nytelen program\xFAtvonal.");
+  return '"' + path.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%") + '"';
+}
+function updateUnitFiles(node, cli) {
+  return {
+    [unit + ".service"]: `${managed}[Unit]
+Description=Haszno CLI friss\xEDt\xE9s
+
+[Service]
+Type=oneshot
+ExecStart=:${argument(node)} ${argument(cli)} update run
+TimeoutStartSec=4min
+`,
+    [unit + ".timer"]: `${managed}[Unit]
+Description=Haszno CLI friss\xEDt\xE9s keres\xE9se
+
+[Timer]
+OnStartupSec=2min
+OnCalendar=*-*-* 0/6:00:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
+`
+  };
+}
+function installedCli() {
+  const uid = process.getuid?.();
+  if (process.platform !== "linux" || !uid) throw new Error("Az automatikus friss\xEDt\xE9shez nem root Linux-felhaszn\xE1l\xF3 \xE9s systemd sz\xFCks\xE9ges.");
+  const cli = realpathSync(process.argv[1]);
+  const pkg = dirname2(dirname2(cli));
+  const prefix = dirname2(dirname2(dirname2(dirname2(pkg))));
+  if (cli !== join4(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync2(prefix).uid !== uid || statSync2(pkg).uid !== uid) {
+    throw new Error("A figyel\u0151 csak felhaszn\xE1l\xF3i npm-prefixbe glob\xE1lisan telep\xEDtett Haszno CLI-t friss\xEDt.");
+  }
+  accessSync(join4(prefix, "lib/node_modules/@haszno"), constants.W_OK);
+  const manifest = JSON.parse(readFileSync8(join4(pkg, "package.json"), "utf8"));
+  if (manifest.name !== packageName || typeof manifest.version !== "string" || !stableVersion.test(manifest.version)) {
+    throw new Error("Nem t\xE1mogatott Haszno CLI telep\xEDt\xE9s vagy verzi\xF3.");
+  }
+  return { cli, prefix, version: manifest.version };
+}
+function runNpm(prefix, args, timeout) {
+  const npm = realpathSync(join4(dirname2(process.execPath), "npm"));
+  try {
+    return execFileSync(process.execPath, [
+      npm,
+      ...args,
+      "--global",
+      "--prefix",
+      prefix,
+      "--registry",
+      registry,
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "--fetch-retries=0",
+      "--fetch-timeout=30000",
+      "--userconfig=/dev/null",
+      "--globalconfig=/dev/fd/0"
+    ], {
+      cwd: homedir3(),
+      env: { HOME: homedir3(), PATH: "/usr/bin:/bin" },
+      encoding: "utf8",
+      timeout,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+  } catch (error) {
+    const failure = error;
+    const detail = failure.code === "ETIMEDOUT" ? "id\u0151t\xFAll\xE9p\xE9s" : `kil\xE9p\xE9si k\xF3d: ${failure.status ?? "ismeretlen"}`;
+    throw new Error(`Az npm friss\xEDt\xE9si m\u0171velet nem siker\xFClt (${detail}). A figyel\u0151 k\xE9s\u0151bb \xFAjra ellen\u0151rzi.`);
+  }
+}
+async function checkForUpdate(version, run2, getDigest) {
+  const latest = JSON.parse(run2(["view", packageName + "@latest", "version", "--json"], 4e4));
+  if (!newerStableVersion(version, latest)) return null;
+  const expected = (await getDigest(latest)).trim();
+  if (!/^[a-f0-9]{128}$/.test(expected)) throw new Error("Hi\xE1nyzik a k\xE9zbes\xEDtett kiad\xE1s \xE9rv\xE9nyes SHA-512 ellen\u0151rz\u0151\xF6sszege.");
+  const stage = mkdtempSync(join4(tmpdir(), "haszno-cli-update-"));
+  try {
+    run2(["pack", packageName + "@" + latest, "--pack-destination", stage], 6e4);
+    const archive = join4(stage, `haszno-cli-${latest}.tgz`);
+    const actual = createHash("sha512").update(readFileSync8(archive)).digest("hex");
+    if (actual !== expected) throw new Error("A let\xF6lt\xF6tt csomag SHA-512 ellen\u0151rz\u0151\xF6sszege elt\xE9r a hivatalos kiad\xE1st\xF3l.");
+    run2(["install", archive], 9e4);
+    return latest;
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+async function officialDigest(version) {
+  const response = await fetch(`${releaseBase}v${version}/npm-sha512.txt`, { signal: AbortSignal.timeout(15e3) });
+  if (!response.ok) throw new Error(`A GitHub-kiad\xE1s ellen\u0151rz\u0151\xF6sszege nem el\xE9rhet\u0151 (HTTP ${response.status}); nincs telep\xEDt\xE9s.`);
+  return response.text();
+}
+function systemctl(...args) {
+  execFileSync("systemctl", ["--user", ...args], { timeout: 15e3, stdio: "inherit" });
+}
+function registerUpdateCommands(program2) {
+  const update = program2.command("update").description("Manage background Haszno CLI updates (Linux with systemd)");
+  update.command("enable").description("Enable automatic stable updates").action(() => {
+    const { cli } = installedCli();
+    accessSync(realpathSync(join4(dirname2(process.execPath), "npm")), constants.R_OK);
+    execFileSync("systemctl", ["--user", "show", "--property=Version"], { timeout: 15e3, stdio: "ignore" });
+    const config = process.env.XDG_CONFIG_HOME || join4(homedir3(), ".config");
+    const dir = join4(config, "systemd/user");
+    mkdirSync4(dir, { recursive: true, mode: 448 });
+    for (const [name, value] of Object.entries(updateUnitFiles(process.execPath, cli))) {
+      const file = join4(dir, name);
+      try {
+        writeFileSync4(file, value, { flag: "wx", mode: 420 });
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        const existing = readFileSync8(file, "utf8");
+        if (existing === value) continue;
+        if (!existing.startsWith(managed)) throw new Error(`Nem \xEDrom fel\xFCl a megl\xE9v\u0151 systemd-f\xE1jlt: ${file}`);
+        const staging = mkdtempSync(join4(dir, ".haszno-cli-update-"));
+        try {
+          const replacement = join4(staging, name);
+          writeFileSync4(replacement, value, { mode: 420 });
+          renameSync(replacement, file);
+        } finally {
+          rmSync(staging, { recursive: true, force: true });
+        }
+      }
+    }
+    systemctl("daemon-reload");
+    systemctl("enable", "--now", unit + ".timer");
+    console.log("A Haszno CLI automatikus friss\xEDt\xE9se bekapcsolva.");
+  });
+  update.command("status").description("Show the update timer").action(() => {
+    systemctl("show", "--property=LoadState,UnitFileState,ActiveState,LastTriggerUSec,NextElapseUSecRealtime", unit + ".timer");
+  });
+  update.command("disable").description("Disable future automatic checks").action(() => {
+    systemctl("disable", "--now", unit + ".timer");
+  });
+  update.command("run", { hidden: true }).action(async () => {
+    const { prefix, version } = installedCli();
+    const latest = await checkForUpdate(version, (args, timeout) => runNpm(prefix, args, timeout), officialDigest);
+    console.log(latest ? `Haszno CLI friss\xEDtve: ${version} \u2192 ${latest}` : `Nincs kompatibilis \xFAjabb Haszno CLI-verzi\xF3 (telep\xEDtve: ${version}).`);
+  });
+}
+
+// src/commands/help.ts
+var examples = [
+  { command: "haszno login", description: "Jelentkezz be a saj\xE1t Haszno-fi\xF3kodba." },
+  { command: "haszno products list --json", description: "List\xE1zd a saj\xE1t bolt term\xE9keit." },
+  { command: "haszno shop search ker\xE9kp\xE1r", description: "Keress a piact\xE9ri hirdet\xE9sek k\xF6z\xF6tt." },
+  { command: "haszno account doctor --json", description: "Ellen\u0151rizd az API-t, a hiteles\xEDt\xE9st \xE9s az MCP-kapcsolatot." },
+  { command: "haszno update status", description: "N\xE9zd meg a helyi h\xE1tt\xE9rfriss\xEDt\u0151 \xE1llapot\xE1t." }
+];
+var agentTips = [
+  "A parancsok \xE9s opci\xF3k felt\xE9rk\xE9pez\xE9s\xE9hez haszn\xE1ld a haszno help --json s\xFAg\xF3t, majd k\xE9rd le a kiv\xE1lasztott alparancsot.",
+  "Az API-s\xE9ma b\xF6ng\xE9sz\xE9s\xE9hez: haszno api ls --json; egy v\xE9gponthoz: haszno api describe <METHOD> <path> --json.",
+  "Kezdj olvas\xE1si hat\xF3k\xF6r\u0171 tokennel. \xCDr\xE1s vagy t\xF6rl\xE9s el\u0151tt k\xE9rj meger\u0151s\xEDt\xE9st, \xE9s ne napl\xF3zz tokent."
+];
+function visibleCommands(command) {
+  return command.createHelp().visibleCommands(command).filter((child) => command.commands.includes(child));
+}
+function options(command) {
+  return command.createHelp().visibleOptions(command).map((option) => ({
+    flags: option.flags,
+    description: option.description,
+    required: option.mandatory,
+    ...option.argChoices && { choices: option.argChoices }
+  }));
+}
+function registerHelpCommands(program2) {
+  program2.addHelpText("before", () => "Kezd\xE9shez: haszno help\nAgenteknek: haszno help --json\n");
+  program2.command("help [command...]").description("Gyors \xFAtmutat\xF3 \xE9s parancss\xFAg\xF3; agenteknek: --json").action((path, _opts, cmd) => {
+    const json = cmd.optsWithGlobals().json === true;
+    const canonical = [];
+    let target2 = program2;
+    for (const part of path) {
+      const next = visibleCommands(target2).find((child) => child.name() === part || child.aliases().includes(part));
+      if (!next) failCli("Ismeretlen parancs a s\xFAg\xF3ban. A parancslist\xE1hoz futtasd: haszno help", 2);
+      canonical.push(next.name());
+      target2 = next;
+    }
+    if (json) {
+      console.log(JSON.stringify({
+        schemaVersion: 1,
+        cliVersion: program2.version(),
+        path: canonical,
+        description: target2.description(),
+        usage: target2.createHelp().commandUsage(target2),
+        arguments: target2.registeredArguments.map((arg) => ({
+          name: arg.name(),
+          description: arg.description,
+          required: arg.required,
+          variadic: arg.variadic,
+          ...arg.argChoices && { choices: arg.argChoices }
+        })),
+        options: options(target2),
+        ...canonical.length === 0 ? { examples, agentTips } : { globalOptions: options(program2) },
+        commands: visibleCommands(target2).map((child) => ({
+          name: child.name(),
+          aliases: child.aliases(),
+          description: child.description(),
+          hasSubcommands: visibleCommands(child).length > 0
+        }))
+      }));
+      return;
+    }
+    if (canonical.length > 0) {
+      target2.outputHelp();
+      return;
+    }
+    console.log([
+      "Haszno CLI \u2014 gyors \xFAtmutat\xF3",
+      "",
+      ...examples.map(({ command, description }) => `  ${command}
+    ${description}`),
+      "",
+      "R\xE9szletes parancss\xFAg\xF3: haszno help products list",
+      "Agenteknek: haszno help --json vagy haszno help products list --json",
+      "Minden parancs: haszno --help"
+    ].join("\n"));
+  });
+}
+
 // src/index.ts
-var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version("0.8.0").option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
+var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -6932,9 +7227,11 @@ registerActionsCommands(program, client);
 registerShopCommands(program, shopClient);
 registerModulesCommands(program, client);
 registerBookingCommands(program, client);
-registerVaszonCommands(program, sharedOpts, "0.8.0");
+registerVaszonCommands(program, sharedOpts, package_default.version);
 registerWebshopCommands(program, sharedOpts);
 registerApiCommands(program, sharedOpts);
+registerUpdateCommands(program);
+registerHelpCommands(program);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
 function commandPath(action) {
   const parts = [];
@@ -6985,7 +7282,7 @@ async function run() {
     }
   }
   const name = target ?? parserTarget;
-  if (name) await reportCliInvocation(diagnostics, connection, name, result);
+  if (name && name !== "help") await reportCliInvocation(diagnostics, connection, name, result);
   if (forcedExit !== void 0) process.exit(forcedExit);
 }
 void run();
