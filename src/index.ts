@@ -17,6 +17,7 @@
  *   haszno vaszon                 (local bridge: the Vászon chat drives your own Claude Code)
  */
 import { Command, CommanderError } from 'commander'
+import manifest from '../package.json' with { type: 'json' }
 import { createClient } from './client/index.js'
 import { resolveConnection } from './client/config.js'
 import { CliExit, commandDiagnosticOutcome, configureCliErrors, configureCommandErrors, deferCliExit, writeCliError } from './client/cli-error.js'
@@ -50,7 +51,7 @@ import { createShopClient } from './client/shop.js'
 const program = new Command()
   .name('haszno')
   .description('Haszno dropshipping CLI')
-  .version('0.8.0')
+  .version(manifest.version)
   .option('--json', 'output machine-readable JSON')
   .option('--api-url <url>', 'Haszno API base URL (overrides HASZNO_API_URL)')
   .option('--api-key <key>', 'Haszno API key (overrides HASZNO_API_KEY)')
@@ -92,7 +93,7 @@ registerActionsCommands(program, client)
 registerShopCommands(program, shopClient)
 registerModulesCommands(program, client)
 registerBookingCommands(program, client)
-registerVaszonCommands(program, sharedOpts, '0.8.0')
+registerVaszonCommands(program, sharedOpts, manifest.version)
 registerWebshopCommands(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
 registerUpdateCommands(program)

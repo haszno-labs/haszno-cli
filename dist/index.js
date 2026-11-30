@@ -22,6 +22,58 @@ import {
 // src/index.ts
 import { Command as Command2, CommanderError } from "commander";
 
+// package.json
+var package_default = {
+  name: "@haszno/cli",
+  version: "0.8.1",
+  description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
+  license: "MIT",
+  type: "module",
+  main: "./dist/index.js",
+  types: "./dist/index.d.ts",
+  bin: {
+    haszno: "dist/index.js"
+  },
+  exports: {
+    ".": {
+      import: {
+        types: "./dist/index.d.ts",
+        default: "./dist/index.js"
+      }
+    }
+  },
+  files: [
+    "dist",
+    "README.md",
+    "README.hu.md"
+  ],
+  scripts: {
+    build: "tsup",
+    dev: "tsup --watch",
+    typecheck: "tsc --noEmit",
+    test: "vitest run --passWithNoTests"
+  },
+  dependencies: {
+    commander: "^12.1.0"
+  },
+  devDependencies: {
+    "@types/node": "^22.20.5",
+    tsup: "^8.3.0",
+    typescript: "^5.5.4",
+    vitest: "^2.1.4"
+  },
+  engines: {
+    node: ">=20"
+  },
+  repository: {
+    type: "git",
+    url: "git+https://github.com/haszno-labs/haszno-cli.git"
+  },
+  publishConfig: {
+    access: "public"
+  }
+};
+
 // src/client/index.ts
 var ShopTokenNotSupportedError = class extends Error {
   isShopTokenNotSupported = true;
@@ -7138,7 +7190,7 @@ function registerHelpCommands(program2) {
 }
 
 // src/index.ts
-var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version("0.8.0").option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
+var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -7175,7 +7227,7 @@ registerActionsCommands(program, client);
 registerShopCommands(program, shopClient);
 registerModulesCommands(program, client);
 registerBookingCommands(program, client);
-registerVaszonCommands(program, sharedOpts, "0.8.0");
+registerVaszonCommands(program, sharedOpts, package_default.version);
 registerWebshopCommands(program, sharedOpts);
 registerApiCommands(program, sharedOpts);
 registerUpdateCommands(program);
