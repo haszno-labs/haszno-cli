@@ -208,6 +208,13 @@ describe('account doctor', () => {
     expect(JSON.parse(text).strict.failed).toEqual(['mcpTools'])
   })
 
+  it('enables strict mode and the deep probe with --require mcpTools alone', async () => {
+    const { text } = await doctorWith(
+      [Response.json({ ok: true }), Response.json(identity), handshake('2099-01-01')], ['--json', '--require', 'mcpTools'], 1,
+    )
+    expect(JSON.parse(text).strict).toEqual({ required: ['mcpTools'], failed: ['mcpTools'] })
+  })
+
   it('rejects unknown required checks without making network calls', async () => {
     const { calls } = await doctorWith([], ['--strict', '--require', 'api,typo'], 2)
     expect(calls).toHaveLength(0)
