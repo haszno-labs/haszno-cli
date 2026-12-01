@@ -129,7 +129,10 @@ function createShopTokenClient(opts) {
       update: notSupported("products.update"),
       setListing: notSupported("products.setListing"),
       generateAiDescription: notSupported("products.generateAiDescription"),
-      applyPrices: notSupported("products.applyPrices")
+      applyPrices: notSupported("products.applyPrices"),
+      previewPrices: (body) => post("/api/agent/price-plans", body ?? {}, { ...o, retry: false }),
+      applyPricePlan: (id) => post(`/api/agent/price-plans/${encodeURIComponent(id)}/apply`, { confirm: true }, { ...o, retry: false }),
+      pricePlanStatus: (id) => get(`/api/agent/price-plans/${encodeURIComponent(id)}`, o)
     },
     stats: {
       get: notSupported("stats.get"),
@@ -269,7 +272,10 @@ function createLegacyClient(opts) {
       update: (id, body) => patch(`/api/products/${id}`, body, o),
       setListing: (id, body) => post(`/api/products/${id}/listing`, body, o),
       generateAiDescription: (id) => post(`/api/products/${id}/ai-description`, null, o),
-      applyPrices: (body) => post("/api/products/apply-prices", body ?? {}, o)
+      applyPrices: (body) => post("/api/products/apply-prices", body ?? {}, o),
+      previewPrices: notSupportedLegacy("products.previewPrices"),
+      applyPricePlan: notSupportedLegacy("products.applyPricePlan"),
+      pricePlanStatus: notSupportedLegacy("products.pricePlanStatus")
     },
     stats: {
       get: () => get("/api/stats", o),
@@ -501,6 +507,8 @@ function redact(value) {
   return value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, "[kitakarva]");
 }
 function apiHint(status, code) {
+  if (code === "price_plan_stale" || code === "price_plan_expired") return "K\xE9sz\xEDts \xFAj \xE1raz\xE1si el\u0151n\xE9zetet: haszno products price-plan";
+  if (code === "price_plan_not_found") return "Ellen\u0151rizd a m\u0171veletazonos\xEDt\xF3t \xE9s a kiv\xE1lasztott boltot.";
   if (status === 401 || code === "unauthenticated") return "Futtasd: haszno login";
   if (status === 403 || code === "forbidden") return "Ellen\u0151rizd a token hat\xF3k\xF6r\xE9t (read/write) \xE9s a bolt-token korl\xE1toz\xE1sait.";
   if (status === 404 || code === "not_found") return "Ellen\u0151rizd az azonos\xEDt\xF3t.";
@@ -508,14 +516,14 @@ function apiHint(status, code) {
   if (status === 422 || code === "unprocessable") return "Ellen\u0151rizd az \xE1rszintet: a javasolt \xE1r nem lehet az \xE1r-minimum alatt.";
   if (status === 429 || code === "rate_limited") return "T\xFAl sok k\xE9r\xE9s \u2014 v\xE1rj egy percet \xE9s pr\xF3b\xE1ld \xFAjra.";
 }
-function writeCliError(err, { json = jsonMode(), code, human } = {}) {
+function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint } = {}) {
   if (err instanceof CliExit) throw err;
   if (deferExit) observedFailure = invocationResult(1, err, code);
   const message = redact(err instanceof Error ? err.message : String(err)).trim();
   const api = err instanceof HasznoApiError ? err : void 0;
   const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
   const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
-  const hint = api && apiHint(api.status, apiCode);
+  const hint = (api && apiHint(api.status, apiCode)) ?? (fallbackHint && redact(fallbackHint));
   if (json) {
     process.stderr.write(JSON.stringify({
       error: message,
@@ -780,6 +788,31 @@ async function cmdImpact(client2, opts) {
 function handleError(err) {
   return failCli(err);
 }
+function pricePlanIds(raw) {
+  if (raw === void 0) return void 0;
+  const ids = raw.split(",").map((value) => value.trim());
+  if (ids.length > 200 || ids.some((id) => !/^[1-9]\d*$/.test(id) || Number(id) > 2147483647)) {
+    failCli("Adj meg legfeljebb 200 pozit\xEDv, vessz\u0151vel elv\xE1lasztott azonos\xEDt\xF3t.", 2);
+  }
+  return ids.map(Number);
+}
+function priceOperationId(id) {
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) failCli("\xC9rv\xE9nytelen \xE1raz\xE1si m\u0171veletazonos\xEDt\xF3.", 2);
+  return id;
+}
+function printPricePlan(plan, json) {
+  if (json) {
+    console.log(JSON.stringify(plan, null, 2));
+    return;
+  }
+  const status = { preview: "el\u0151n\xE9zet (az \xE1rak nem v\xE1ltoztak)", applied: "alkalmazva", expired: "lej\xE1rt" };
+  console.log(`Bolt: ${plan.shopId} \xB7 M\u0171velet: ${plan.operationId} \xB7 ${status[plan.status]}`);
+  console.log(`${plan.changes.length}/${plan.total} \xE1r v\xE1ltozik \xB7 El\u0151n\xE9zet \xE9rv\xE9nyes: ${plan.expiresAt}`);
+  for (const change of plan.changes) {
+    console.log(`  #${change.productId}: ${fmtFt(change.oldPriceGross)} \u2192 ${fmtFt(change.newPriceGross)}`);
+  }
+  if (plan.status === "preview") console.log(`J\xF3v\xE1hagy\xE1s ut\xE1n: haszno products price-apply ${plan.operationId} --yes`);
+}
 function registerProductsCommands(program2, client2) {
   const products = program2.command("products").description("Saj\xE1t bolt term\xE9kei \xE9s \xE1raz\xE1s");
   products.command("list").description("Term\xE9kek list\xE1ja marginnal \xE9s \xE1r\xE1llapottal").option("--all", "Minden term\xE9k, ne csak a list\xE1zottak").option("--losing", "Csak vesztes\xE9ges term\xE9kek (marzs < 0)").option("--over-market", "Csak a piaci minimum f\xF6l\xE9 \xE1r\xE1zott term\xE9kek").option("--cats <nevek>", 'Sz\u0171r\xE9s besz\xE1ll\xEDt\xF3n\xE9vre \u2014 vessz\u0151vel elv\xE1lasztott r\xE9szsztringek, pl. "auto,kert"').action(async (opts) => {
@@ -798,9 +831,27 @@ function registerProductsCommands(program2, client2) {
     const root = program2.opts();
     await cmdListing(client2, Number(id), { ...opts, json: root.json }).catch(handleError);
   });
-  products.command("apply-prices").description("Alkalmazza az AI \xE1ltal javasolt \xE1rakat [\xCDR\xC1S]").option("--ids <ids>", 'Csak ezekre a term\xE9k-ID-kra (vessz\u0151vel elv\xE1lasztva), pl. "12,34,56"').option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (opts) => {
+  products.command("apply-prices").description("Aj\xE1nlott \xE1rak alkalmaz\xE1sa hagyom\xE1nyos kulccsal; bolt-tokenhez: price-plan [\xCDR\xC1S]").option("--ids <ids>", 'Csak ezekre a term\xE9k-ID-kra (vessz\u0151vel elv\xE1lasztva), pl. "12,34,56"').option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (opts) => {
     const root = program2.opts();
     await cmdApplyPrices(client2, { ...opts, json: root.json }).catch(handleError);
+  });
+  products.command("price-plan").description("Pontos \xE1raz\xE1si el\u0151n\xE9zet (az \xE1rakat nem m\xF3dos\xEDtja)").option("--ids <ids>", "Term\xE9kazonos\xEDt\xF3k, vessz\u0151vel elv\xE1lasztva").option("--supplier <ids>", "List\xE1zott term\xE9kek sz\u0171r\xE9se besz\xE1ll\xEDt\xF3azonos\xEDt\xF3k szerint").action(async (opts) => {
+    if (opts.ids !== void 0 && opts.supplier !== void 0) failCli("A --ids \xE9s a --supplier nem haszn\xE1lhat\xF3 egy\xFCtt.", 2);
+    const body = { ids: pricePlanIds(opts.ids), supplier: pricePlanIds(opts.supplier) };
+    const plan = await client2.products.previewPrices(body).catch(handleError);
+    printPricePlan(plan, program2.opts().json);
+  });
+  products.command("price-apply <operationId>").description("Az el\u0151n\xE9zetben j\xF3v\xE1hagyott \xE1rak egyszeri alkalmaz\xE1sa [\xCDR\xC1S]").option("--yes", "A konkr\xE9t el\u0151n\xE9zet j\xF3v\xE1hagy\xE1sa").action(async (operationId, opts) => {
+    if (!opts.yes) failCli("N\xE9zd \xE1t az el\u0151n\xE9zetet, majd a j\xF3v\xE1hagy\xE1shoz add meg a --yes kapcsol\xF3t.", 2);
+    const id = priceOperationId(operationId);
+    const plan = await client2.products.applyPricePlan(id).catch((err) => failCli(err, 1, {
+      hint: `Ellen\u0151rizd a m\u0171velet \xE1llapot\xE1t: haszno products price-status ${id}`
+    }));
+    printPricePlan(plan, program2.opts().json);
+  });
+  products.command("price-status <operationId>").description("\xC1raz\xE1si m\u0171velet eredm\xE9nye, id\u0151t\xFAll\xE9p\xE9s ut\xE1n is").action(async (operationId) => {
+    const plan = await client2.products.pricePlanStatus(priceOperationId(operationId)).catch(handleError);
+    printPricePlan(plan, program2.opts().json);
   });
   products.command("describe <id>").description("AI term\xE9kle\xEDr\xE1s gener\xE1l\xE1sa [\xCDR\xC1S]").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (id, opts) => {
     const root = program2.opts();
