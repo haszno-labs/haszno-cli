@@ -116,6 +116,8 @@ function createClient(opts = {}) {
 }
 function createShopTokenClient(opts) {
   const o = opts;
+  const repos = "/api/agent/repos";
+  const repoWriteOpts = { ...o, maxRetries: 1 };
   return {
     health: {
       check: () => get("/api/health", o)
@@ -248,6 +250,27 @@ function createShopTokenClient(opts) {
       removeClosure: (id) => del(`/api/agent/booking/exceptions/${id}`, o),
       publish: (published) => post("/api/agent/booking/publish", { published }, o),
       listAppointments: (params) => get(`/api/agent/booking/appointments?from=${params.from}&to=${params.to}`, o)
+    },
+    repo: {
+      list: () => get(repos, o),
+      tree: (id, params) => {
+        const query = new URLSearchParams();
+        if (params?.ref !== void 0) query.set("ref", params.ref);
+        if (params?.path !== void 0) query.set("path", params.path);
+        return get(`${repos}/${id}/tree${query.size ? `?${query}` : ""}`, o);
+      },
+      file: (id, path, ref) => {
+        const query = new URLSearchParams({ path });
+        if (ref !== void 0) query.set("ref", ref);
+        return get(`${repos}/${id}/file?${query}`, o);
+      },
+      search: (id, query) => get(`${repos}/${id}/search?${new URLSearchParams({ q: query })}`, o),
+      runs: (id) => get(`${repos}/${id}/runs`, o),
+      changes: (id) => get(`${repos}/${id}/changes`, o),
+      change: (id, changeId2) => get(`${repos}/${id}/changes/${changeId2}`, o),
+      propose: (id, body) => post(`${repos}/${id}/changes`, body, repoWriteOpts),
+      commit: (id, changeId2, body) => post(`${repos}/${id}/changes/${changeId2}/commits`, body, repoWriteOpts),
+      comment: (id, changeId2, body) => post(`${repos}/${id}/changes/${changeId2}/comment`, body, repoWriteOpts)
     }
   };
 }
@@ -434,6 +457,18 @@ function createLegacyClient(opts) {
       removeClosure: notSupportedLegacy("booking.removeClosure"),
       publish: notSupportedLegacy("booking.publish"),
       listAppointments: notSupportedLegacy("booking.listAppointments")
+    },
+    repo: {
+      list: notSupportedLegacy("repo.list"),
+      tree: notSupportedLegacy("repo.tree"),
+      file: notSupportedLegacy("repo.file"),
+      search: notSupportedLegacy("repo.search"),
+      runs: notSupportedLegacy("repo.runs"),
+      changes: notSupportedLegacy("repo.changes"),
+      change: notSupportedLegacy("repo.change"),
+      propose: notSupportedLegacy("repo.propose"),
+      commit: notSupportedLegacy("repo.commit"),
+      comment: notSupportedLegacy("repo.comment")
     }
   };
 }
@@ -490,15 +525,18 @@ function configureCommandErrors(command, wantsJson) {
       if (wantsJson()) {
         writeCliError(message.replace(/^error:\s*/i, ""), { json: true, code: "invalid_input" });
       } else {
-        write(message);
+        write(redactGitHubTokens(message));
       }
     }
   });
   for (const child of command.commands) configureCommandErrors(child, wantsJson);
 }
+function redactGitHubTokens(value) {
+  return value.replace(/(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g, "[kitakarva]");
+}
 function redact(value) {
   for (const secret of redactions) value = value.replace(secret, "[kitakarva]");
-  return value.replace(/\bhaszno_(?:live|test|oa)_[A-Za-z0-9_-]+\b/g, "[kitakarva]");
+  return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa)_[A-Za-z0-9_-]+\b/g, "[kitakarva]"));
 }
 function apiHint(status, code) {
   if (status === 401 || code === "unauthenticated") return "Futtasd: haszno login";
@@ -581,12 +619,12 @@ function fmtDate(iso) {
 function padEnd(s, n) {
   return s.length >= n ? s.slice(0, n) : s + " ".repeat(n - s.length);
 }
-function printTable(headers, rows, widths) {
+function printTable(headers, rows2, widths) {
   const headerLine = headers.map((h, i) => padEnd(h, widths[i] ?? 8)).join(" \u2502 ");
   const divider = widths.map((w) => "\u2500".repeat(w)).join("\u2500\u253C\u2500");
   console.log(headerLine);
   console.log(divider);
-  for (const row of rows) {
+  for (const row of rows2) {
     console.log(row.map((cell, i) => padEnd(cell, widths[i] ?? 8)).join(" \u2502 "));
   }
 }
@@ -598,32 +636,32 @@ function statusLabel(p) {
 }
 async function askConfirm(question) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve(answer.trim().toLowerCase() === "y");
+      resolve2(answer.trim().toLowerCase() === "y");
     });
   });
 }
 async function cmdList(client2, opts) {
-  let rows = await client2.products.list({ all: opts.all });
-  if (opts.losing) rows = rows.filter((p) => p.current.marginPct < 0);
-  if (opts.overMarket) rows = rows.filter((p) => p.marketMinGross !== null && p.priceGross > p.marketMinGross);
+  let rows2 = await client2.products.list({ all: opts.all });
+  if (opts.losing) rows2 = rows2.filter((p) => p.current.marginPct < 0);
+  if (opts.overMarket) rows2 = rows2.filter((p) => p.marketMinGross !== null && p.priceGross > p.marketMinGross);
   if (opts.cats) {
     const cats = opts.cats.toLowerCase().split(",").map((c) => c.trim()).filter(Boolean);
-    rows = rows.filter((p) => cats.some((c) => p.supplierName.toLowerCase().includes(c)));
+    rows2 = rows2.filter((p) => cats.some((c) => p.supplierName.toLowerCase().includes(c)));
   }
   if (opts.json) {
-    console.log(JSON.stringify(rows, null, 2));
+    console.log(JSON.stringify(rows2, null, 2));
     return;
   }
-  if (rows.length === 0) {
+  if (rows2.length === 0) {
     console.log("Nincs tal\xE1lat.");
     return;
   }
   printTable(
     ["ID", "SKU", "Term\xE9k", "Beszer.", "\xC1r (Ft)", "Piac min", "Aj\xE1nlott", "Marzs", "St\xE1tusz"],
-    rows.map((p) => [
+    rows2.map((p) => [
       String(p.id),
       p.sku.slice(0, 18),
       p.name.slice(0, 30),
@@ -637,7 +675,7 @@ async function cmdList(client2, opts) {
     [5, 18, 30, 11, 11, 11, 11, 7, 12]
   );
   console.log(`
-${rows.length} term\xE9k`);
+${rows2.length} term\xE9k`);
 }
 async function cmdShow(client2, id, opts) {
   const products = await client2.products.list({ all: true });
@@ -847,14 +885,14 @@ function statusLabel2(s) {
       return s;
   }
 }
-function printProposalTable(rows) {
-  if (rows.length === 0) {
+function printProposalTable(rows2) {
+  if (rows2.length === 0) {
     process.stdout.write("Nincs tal\xE1lat.\n");
     return;
   }
   const idW = 6;
-  const skuW = Math.min(20, Math.max(4, ...rows.map((r) => (r.productSku ?? "\u2014").length)));
-  const nameW = Math.min(28, Math.max(6, ...rows.map((r) => (r.productName ?? "\u2014").length)));
+  const skuW = Math.min(20, Math.max(4, ...rows2.map((r) => (r.productSku ?? "\u2014").length)));
+  const nameW = Math.min(28, Math.max(6, ...rows2.map((r) => (r.productName ?? "\u2014").length)));
   const oldW = 12;
   const newW = 12;
   const srcW = 10;
@@ -869,7 +907,7 @@ function printProposalTable(rows) {
   }
   const header = padL2("ID", idW) + "  " + padR2("SKU", skuW) + "  " + padR2("Term\xE9k", nameW) + "  " + padL2("R\xE9gi \xE1r", oldW) + "  " + padL2("\xDAj \xE1r", newW) + "  " + padR2("Forr\xE1s", srcW) + "  " + padR2("\xC1llapot", statusW) + "  " + padR2("D\xE1tum", dateW);
   process.stdout.write(header + "\n" + "-".repeat(header.length) + "\n");
-  for (const r of rows) {
+  for (const r of rows2) {
     const line = padL2(String(r.id), idW) + "  " + padR2(r.productSku ?? "\u2014", skuW) + "  " + padR2(r.productName ?? "\u2014", nameW) + "  " + padL2(fmtPrice(r.oldPriceGross), oldW) + "  " + padL2(fmtPrice(r.proposedPriceGross), newW) + "  " + padR2(r.source, srcW) + "  " + padR2(statusLabel2(r.status), statusW) + "  " + padR2(fmtDate2(r.createdAt), dateW);
     process.stdout.write(line + "\n");
   }
@@ -898,18 +936,18 @@ function registerProposalsCommands(program2, client2) {
         2
       );
     }
-    let rows;
+    let rows2;
     try {
-      rows = await client2.proposals.list({ status: opts.status });
+      rows2 = await client2.proposals.list({ status: opts.status });
     } catch (err) {
       die(err instanceof Error ? err.message : String(err));
     }
     if (isJsonMode(cmd)) {
-      printJson(rows);
+      printJson(rows2);
     } else {
-      printProposalTable(rows);
+      printProposalTable(rows2);
       process.stdout.write(`
-\xD6sszesen: ${rows.length} javaslat
+\xD6sszesen: ${rows2.length} javaslat
 `);
     }
   });
@@ -1093,55 +1131,55 @@ function padR(s, w) {
 function padL(s, w) {
   return s.length >= w ? s.slice(0, w) : " ".repeat(w - s.length) + s;
 }
-function printRuleTable(rows) {
-  if (rows.length === 0) {
+function printRuleTable(rows2) {
+  if (rows2.length === 0) {
     process.stdout.write("Nincs szab\xE1ly.\n");
     return;
   }
   const idW = 4;
-  const nameW = Math.min(32, Math.max(4, ...rows.map((r) => r.name.length)));
-  const trigW = Math.min(20, Math.max(7, ...rows.map((r) => r.trigger.length)));
-  const tplW = Math.min(20, Math.max(8, ...rows.map((r) => (r.template ?? "\u2014").length)));
+  const nameW = Math.min(32, Math.max(4, ...rows2.map((r) => r.name.length)));
+  const trigW = Math.min(20, Math.max(7, ...rows2.map((r) => r.trigger.length)));
+  const tplW = Math.min(20, Math.max(8, ...rows2.map((r) => (r.template ?? "\u2014").length)));
   const condW = 6;
   const enW = 6;
   const dateW = 12;
   const header = padL("ID", idW) + "  " + padR("N\xE9v", nameW) + "  " + padR("Trigger", trigW) + "  " + padR("Sablon", tplW) + "  " + padL("Felt.", condW) + "  " + padR("Akt\xEDv", enW) + "  " + padR("L\xE9trehozva", dateW);
   process.stdout.write(header + "\n" + "-".repeat(header.length) + "\n");
-  for (const r of rows) {
+  for (const r of rows2) {
     const line = padL(String(r.id), idW) + "  " + padR(r.name, nameW) + "  " + padR(r.trigger, trigW) + "  " + padR(r.template ?? "\u2014", tplW) + "  " + padL(String(r.conditions.length), condW) + "  " + padR(fmtBool(r.enabled), enW) + "  " + padR(fmtDate3(r.createdAt), dateW);
     process.stdout.write(line + "\n");
   }
 }
-function printTemplateTable(rows) {
-  if (rows.length === 0) {
+function printTemplateTable(rows2) {
+  if (rows2.length === 0) {
     process.stdout.write("Nincs sablon.\n");
     return;
   }
-  const keyW = Math.min(24, Math.max(5, ...rows.map((r) => r.key.length)));
-  const nameW = Math.min(28, Math.max(4, ...rows.map((r) => r.name.length)));
-  const trigW = Math.min(20, Math.max(7, ...rows.map((r) => r.trigger.length)));
-  const descW = Math.min(40, Math.max(5, ...rows.map((r) => r.description.length)));
+  const keyW = Math.min(24, Math.max(5, ...rows2.map((r) => r.key.length)));
+  const nameW = Math.min(28, Math.max(4, ...rows2.map((r) => r.name.length)));
+  const trigW = Math.min(20, Math.max(7, ...rows2.map((r) => r.trigger.length)));
+  const descW = Math.min(40, Math.max(5, ...rows2.map((r) => r.description.length)));
   const header = padR("Kulcs", keyW) + "  " + padR("N\xE9v", nameW) + "  " + padR("Trigger", trigW) + "  " + padR("Le\xEDr\xE1s", descW);
   process.stdout.write(header + "\n" + "-".repeat(header.length) + "\n");
-  for (const r of rows) {
+  for (const r of rows2) {
     const line = padR(r.key, keyW) + "  " + padR(r.name, nameW) + "  " + padR(r.trigger, trigW) + "  " + padR(r.description, descW);
     process.stdout.write(line + "\n");
   }
 }
-function printRunTable(rows) {
-  if (rows.length === 0) {
+function printRunTable(rows2) {
+  if (rows2.length === 0) {
     process.stdout.write("Nincs fut\xE1snapl\xF3-bejegyz\xE9s.\n");
     return;
   }
   const idW = 6;
-  const ruleW = Math.min(24, Math.max(7, ...rows.map((r) => (r.ruleName ?? "\u2014").length)));
-  const trigW = Math.min(20, Math.max(7, ...rows.map((r) => r.trigger.length)));
+  const ruleW = Math.min(24, Math.max(7, ...rows2.map((r) => (r.ruleName ?? "\u2014").length)));
+  const trigW = Math.min(20, Math.max(7, ...rows2.map((r) => r.trigger.length)));
   const pidW = 8;
-  const sumW = Math.min(40, Math.max(8, ...rows.map((r) => r.summary.length)));
+  const sumW = Math.min(40, Math.max(8, ...rows2.map((r) => r.summary.length)));
   const dateW = 20;
   const header = padL("ID", idW) + "  " + padR("Szab\xE1ly", ruleW) + "  " + padR("Trigger", trigW) + "  " + padL("TerID", pidW) + "  " + padR("\xD6sszefoglal\xF3", sumW) + "  " + padR("Id\u0151pont", dateW);
   process.stdout.write(header + "\n" + "-".repeat(header.length) + "\n");
-  for (const r of rows) {
+  for (const r of rows2) {
     const line = padL(String(r.id), idW) + "  " + padR(r.ruleName ?? "\u2014", ruleW) + "  " + padR(r.trigger, trigW) + "  " + padL(r.productId != null ? String(r.productId) : "\u2014", pidW) + "  " + padR(r.summary, sumW) + "  " + padR(new Date(r.at).toLocaleString("hu-HU"), dateW);
     process.stdout.write(line + "\n");
   }
@@ -1161,36 +1199,36 @@ function registerRulesCommands(program2, client2) {
     if (opts.enabled && opts.disabled) {
       die2("Az --enabled \xE9s --disabled kapcsol\xF3k kiz\xE1rj\xE1k egym\xE1st.", 2);
     }
-    let rows;
+    let rows2;
     try {
-      rows = await client2.rules.list();
+      rows2 = await client2.rules.list();
     } catch (err) {
       die2(err instanceof Error ? err.message : String(err));
     }
-    if (opts.enabled) rows = rows.filter((r) => r.enabled);
-    if (opts.disabled) rows = rows.filter((r) => !r.enabled);
+    if (opts.enabled) rows2 = rows2.filter((r) => r.enabled);
+    if (opts.disabled) rows2 = rows2.filter((r) => !r.enabled);
     if (isJsonMode2(cmd)) {
-      printJson2(rows);
+      printJson2(rows2);
     } else {
-      printRuleTable(rows);
+      printRuleTable(rows2);
       process.stdout.write(`
-\xD6sszesen: ${rows.length} szab\xE1ly
+\xD6sszesen: ${rows2.length} szab\xE1ly
 `);
     }
   });
   rules.command("templates").description("Be\xE9p\xEDtett sablonok list\xE1z\xE1sa").action(async (_opts, cmd) => {
-    let rows;
+    let rows2;
     try {
-      rows = await client2.rules.listTemplates();
+      rows2 = await client2.rules.listTemplates();
     } catch (err) {
       die2(err instanceof Error ? err.message : String(err));
     }
     if (isJsonMode2(cmd)) {
-      printJson2(rows);
+      printJson2(rows2);
     } else {
-      printTemplateTable(rows);
+      printTemplateTable(rows2);
       process.stdout.write(`
-\xD6sszesen: ${rows.length} sablon
+\xD6sszesen: ${rows2.length} sablon
 `);
     }
   });
@@ -1426,18 +1464,18 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     if (!Number.isInteger(limit) || limit <= 0) {
       die2(`\xC9rv\xE9nytelen limit: "${opts.limit}"`, 2);
     }
-    let rows;
+    let rows2;
     try {
-      rows = await client2.rules.listRuns({ limit });
+      rows2 = await client2.rules.listRuns({ limit });
     } catch (err) {
       die2(err instanceof Error ? err.message : String(err));
     }
     if (isJsonMode2(cmd)) {
-      printJson2(rows);
+      printJson2(rows2);
     } else {
-      printRunTable(rows);
+      printRunTable(rows2);
       process.stdout.write(`
-\xD6sszesen: ${rows.length} bejegyz\xE9s
+\xD6sszesen: ${rows2.length} bejegyz\xE9s
 `);
     }
   });
@@ -1536,7 +1574,7 @@ function printOrdersTable(orders) {
     return;
   }
   const header = ["ID", "K\xFCls\u0151 ID", "Vev\u0151", "\xC1llapot", "\xD6sszeg", "D\xE1tum"];
-  const rows = orders.map((o) => [
+  const rows2 = orders.map((o) => [
     String(o.id),
     o.externalId,
     o.customerName,
@@ -1544,13 +1582,13 @@ function printOrdersTable(orders) {
     fmt(o.totalGross),
     new Date(o.createdAt).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" })
   ]);
-  const all = [header, ...rows];
+  const all = [header, ...rows2];
   const widths = header.map((_, ci) => Math.max(...all.map((r) => r[ci].length)));
-  const sep = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => c.padEnd(widths[i])).join(" | ");
   console.log(fmtRow(header));
-  console.log(sep);
-  for (const row of rows) console.log(fmtRow(row));
+  console.log(sep2);
+  for (const row of rows2) console.log(fmtRow(row));
 }
 function printOrderDetail(o) {
   console.log(`
@@ -1582,10 +1620,10 @@ async function interactiveConfirm(question) {
   if (!process.stdin.isTTY) return false;
   const { createInterface: createInterface6 } = await import("readline");
   const rl = createInterface6({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [i/n] `, (answer) => {
       rl.close();
-      resolve(answer.trim().toLowerCase() === "i");
+      resolve2(answer.trim().toLowerCase() === "i");
     });
   });
 }
@@ -1694,23 +1732,23 @@ function isJson(rootProgram) {
   return rootProgram.opts().json === true;
 }
 function confirm(question) {
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const rl = readline2.createInterface({ input: process.stdin, output: process.stderr });
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve(answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "igen");
+      resolve2(answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "igen");
     });
   });
 }
-function printTable2(headers, rows) {
+function printTable2(headers, rows2) {
   const widths = headers.map(
-    (h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length))
+    (h, i) => Math.max(h.length, ...rows2.map((r) => (r[i] ?? "").length))
   );
-  const sep = widths.map((w) => "-".repeat(w)).join("  ");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("  ");
   const line = (cols) => cols.map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ");
   console.log(line(headers));
-  console.log(sep);
-  for (const row of rows) {
+  console.log(sep2);
+  for (const row of rows2) {
     console.log(line(row));
   }
 }
@@ -1777,7 +1815,7 @@ Haszno AI term\xE9k\xF6tlet lista  |  referencia: ${recs.anchor}  |  r\xE9gi\xF3
       console.log("Nincs a felt\xE9teleknek megfelel\u0151 term\xE9k\xF6tlet.");
       return;
     }
-    const rows = items.map((it, i) => [
+    const rows2 = items.map((it, i) => [
       String(i + 1),
       it.sku,
       it.name.length > 36 ? it.name.slice(0, 33) + "..." : it.name,
@@ -1789,7 +1827,7 @@ Haszno AI term\xE9k\xF6tlet lista  |  referencia: ${recs.anchor}  |  r\xE9gi\xF3
     ]);
     printTable2(
       ["#", "SKU", "Term\xE9k", "Besz\xE1ll\xEDt\xF3", "K\xE9szlet", "Jav.\xE1r (brutt\xF3)", "Fedezet%", "Trend"],
-      rows
+      rows2
     );
     console.log();
   });
@@ -1855,10 +1893,10 @@ async function readContent(filePath) {
 }
 async function askConfirm2(question) {
   const rl = createInterface2({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (ans) => {
       rl.close();
-      resolve(ans.trim().toLowerCase() === "y");
+      resolve2(ans.trim().toLowerCase() === "y");
     });
   });
 }
@@ -1882,12 +1920,12 @@ function printFeedImportResult(result, json) {
     console.log(JSON.stringify(result));
     return;
   }
-  const rows = [
+  const rows2 = [
     ["L\xE9trehozva", String(result.created)],
     ["Friss\xEDtve", String(result.updated)],
     ["\xD6sszesen", String(result.total)]
   ];
-  for (const [label, value] of rows) {
+  for (const [label, value] of rows2) {
     console.log(`${label.padEnd(12)} ${value}`);
   }
 }
@@ -1896,11 +1934,11 @@ function printMarketImportResult(result, json) {
     console.log(JSON.stringify(result));
     return;
   }
-  const rows = [
+  const rows2 = [
     ["Egyeztetett", String(result.matched)],
     ["\xD6sszesen", String(result.total)]
   ];
-  for (const [label, value] of rows) {
+  for (const [label, value] of rows2) {
     console.log(`${label.padEnd(12)} ${value}`);
   }
 }
@@ -2388,9 +2426,9 @@ function getJsonFlag(cmd) {
 function printJson3(data) {
   process.stdout.write(JSON.stringify(data, null, 2) + "\n");
 }
-function printKv(rows) {
-  const maxLen = Math.max(...rows.map(([k]) => k.length));
-  for (const [k, v] of rows) {
+function printKv(rows2) {
+  const maxLen = Math.max(...rows2.map(([k]) => k.length));
+  for (const [k, v] of rows2) {
     process.stdout.write(`  ${k.padEnd(maxLen)}  ${v}
 `);
   }
@@ -2401,36 +2439,36 @@ function handleError2(err) {
 async function askConfirm3(message) {
   if (!process.stdin.isTTY) return false;
   const rl = createInterface3({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${message} [y/N] `, (ans) => {
       rl.close();
-      resolve(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
+      resolve2(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
     });
   });
 }
 async function askInput(message) {
   const rl = createInterface3({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(message, (ans) => {
       rl.close();
-      resolve(ans.trim());
+      resolve2(ans.trim());
     });
   });
 }
 async function readPasswordNoEcho(prompt) {
   if (!process.stdin.isTTY) {
     const rl = createInterface3({ input: process.stdin });
-    return new Promise((resolve) => {
+    return new Promise((resolve2) => {
       rl.once("line", (line) => {
         rl.close();
-        resolve(line.trim());
+        resolve2(line.trim());
       });
     });
   }
   process.stderr.write(prompt);
   process.stdin.setRawMode(true);
   process.stdin.resume();
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const chars = [];
     const onData = (buf) => {
       const ch = buf.toString();
@@ -2439,7 +2477,7 @@ async function readPasswordNoEcho(prompt) {
         process.stdin.pause();
         process.stdin.removeListener("data", onData);
         process.stderr.write("\n");
-        resolve(chars.join(""));
+        resolve2(chars.join(""));
       } else if (ch === "") {
         process.stdin.setRawMode(false);
         process.stdin.pause();
@@ -2790,15 +2828,15 @@ Token elmentve: ${configPath}
         printJson3(me);
       } else {
         process.stdout.write("Azonos\xEDt\xE1s:\n");
-        const rows = [
+        const rows2 = [
           ["Felhaszn\xE1l\xF3:", me.name],
           ["E-mail:", me.email],
           ["Bolt:", me.shopName],
           ["ShopID:", me.shopId],
           ["Szerepk\xF6r:", me.role]
         ];
-        if (me.tokenScope) rows.push(["Token hat\xF3k\xF6r:", me.tokenScope]);
-        printKv(rows);
+        if (me.tokenScope) rows2.push(["Token hat\xF3k\xF6r:", me.tokenScope]);
+        printKv(rows2);
       }
     } catch (err) {
       handleError2(err);
@@ -2955,18 +2993,18 @@ function connStatusLabel(s) {
       return s;
   }
 }
-function printTable3(headers, rows) {
-  if (rows.length === 0) {
+function printTable3(headers, rows2) {
+  if (rows2.length === 0) {
     console.log("Nincs tal\xE1lat.");
     return;
   }
-  const all = [headers, ...rows];
+  const all = [headers, ...rows2];
   const widths = headers.map((_, ci) => Math.max(...all.map((r) => (r[ci] ?? "").length)));
-  const sep = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => (c ?? "").padEnd(widths[i])).join(" | ");
   console.log(fmtRow(headers));
-  console.log(sep);
-  for (const row of rows) console.log(fmtRow(row));
+  console.log(sep2);
+  for (const row of rows2) console.log(fmtRow(row));
 }
 function printCatalogueTable(items) {
   printTable3(
@@ -3153,20 +3191,20 @@ function printInvitesTable(invites) {
     return;
   }
   const headers = ["K\xF3d", "Sz\xE1ll\xEDt\xF3 ID", "Lej\xE1r", "Elfogadta", "Visszavonva"];
-  const rows = invites.map((inv) => [
+  const rows2 = invites.map((inv) => [
     inv.code,
     String(inv.supplierId),
     new Date(inv.expiresAt).toLocaleString("hu-HU", { timeZone: "Europe/Budapest" }),
     inv.acceptedBy ?? "-",
     inv.revokedAt ? "igen" : "-"
   ]);
-  const all = [headers, ...rows];
+  const all = [headers, ...rows2];
   const widths = headers.map((_, ci) => Math.max(...all.map((r) => r[ci].length)));
-  const sep = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => c.padEnd(widths[i])).join(" | ");
   console.log(fmtRow(headers));
-  console.log(sep);
-  for (const row of rows) console.log(fmtRow(row));
+  console.log(sep2);
+  for (const row of rows2) console.log(fmtRow(row));
 }
 function registerPeersCommands(program2, client2) {
   const peers = program2.command("peers").description("P2P partner megh\xEDv\xF3k kezel\xE9se");
@@ -3529,10 +3567,10 @@ function die4(msg, code = 1) {
   return failCli(msg, code);
 }
 async function readStdin() {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     const chunks = [];
     process.stdin.on("data", (chunk) => chunks.push(chunk));
-    process.stdin.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
+    process.stdin.on("end", () => resolve2(Buffer.concat(chunks).toString("utf-8")));
     process.stdin.on("error", reject);
   });
 }
@@ -3648,8 +3686,8 @@ function actionDesc(a) {
 function padEnd2(s, n) {
   return s.length >= n ? s.slice(0, n) : s + " ".repeat(n - s.length);
 }
-function printActionsTable(rows) {
-  if (rows.length === 0) {
+function printActionsTable(rows2) {
+  if (rows2.length === 0) {
     process.stdout.write("Nincs tal\xE1lat.\n");
     return;
   }
@@ -3661,14 +3699,14 @@ function printActionsTable(rows) {
   const dateW = 16;
   const header = "ID".padStart(idW) + "  " + padEnd2("T\xEDpus", typeW) + "  " + padEnd2("C\xE9l", targetW) + "  " + padEnd2("\xC1llapot", statusW) + "  " + padEnd2("Auto", autoW) + "  " + padEnd2("L\xE9trehozva", dateW);
   process.stdout.write(header + "\n" + "\u2500".repeat(header.length) + "\n");
-  for (const r of rows) {
+  for (const r of rows2) {
     const targetName = r.target?.name ?? actionDesc(r.action);
     const autoStr = r.autoApproved ? "  \u2713" : "";
     const line = String(r.id).padStart(idW) + "  " + padEnd2(r.action.type, typeW) + "  " + padEnd2(targetName, targetW) + "  " + padEnd2(statusLabel3(r.status), statusW) + "  " + padEnd2(autoStr, autoW) + "  " + padEnd2(fmtDate4(r.createdAt), dateW);
     process.stdout.write(line + "\n");
   }
   process.stdout.write(`
-\xD6sszesen: ${rows.length} m\u0171velet
+\xD6sszesen: ${rows2.length} m\u0171velet
 `);
 }
 function printActionDetail(action) {
@@ -3723,9 +3761,9 @@ function registerActionsCommands(program2, client2) {
     if (isNaN(limit) || limit < 1 || limit > 200) {
       die5("A --limit \xE9rt\xE9knek 1 \xE9s 200 k\xF6z\xE9 kell esnie", 2);
     }
-    let rows;
+    let rows2;
     try {
-      rows = await client2.manager.listActions({
+      rows2 = await client2.manager.listActions({
         status: opts.status,
         limit
       });
@@ -3733,9 +3771,9 @@ function registerActionsCommands(program2, client2) {
       die5(err instanceof Error ? err.message : String(err));
     }
     if (isJsonMode9(cmd)) {
-      printJson6(rows);
+      printJson6(rows2);
     } else {
-      printActionsTable(rows);
+      printActionsTable(rows2);
     }
   });
   actions.command("propose").description(
@@ -3882,10 +3920,10 @@ function printReservation(r) {
 async function askConfirm4(message) {
   if (!process.stdin.isTTY) return false;
   const rl = createInterface4({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${message} [y/N] `, (ans) => {
       rl.close();
-      resolve(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
+      resolve2(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
     });
   });
 }
@@ -4797,7 +4835,7 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
   });
   shop.command("post-bulk <forr\xE1s>").description("T\xF6meges hirdet\xE9sfelad\xE1s CSV f\xE1jlb\xF3l vagy k\xF6nyvt\xE1rb\xF3l").option("--from-photos", "K\xF6nyvt\xE1r m\xF3d: alk\xF6nyvt\xE1rank\xE9nt egy hirdet\xE9s, AI-javaslat k\xE9pekb\u0151l").option("--dry-run", "Csak el\u0151n\xE9zet, nem ad fel").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa (k\xF6telez\u0151 az \xE9les felt\xF6lt\xE9shez)").action(async (source, opts, cmd) => {
     try {
-      let rows = [];
+      let rows2 = [];
       let isDirectory = false;
       try {
         isDirectory = statSync(source).isDirectory();
@@ -4822,7 +4860,7 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
           failCli("Nincs alk\xF6nyvt\xE1r a megadott k\xF6nyvt\xE1rban.\n", 2);
           return;
         }
-        rows = entries.map((e) => ({
+        rows2 = entries.map((e) => ({
           title: e,
           category: "",
           condition: "hasznalt",
@@ -4847,7 +4885,7 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
           return;
         }
         const headers = lines[0].split(",").map((h) => h.trim().replace(/^"|"$/g, "").toLowerCase().replace(/-/g, "_"));
-        rows = lines.slice(1).map((line) => {
+        rows2 = lines.slice(1).map((line) => {
           const values = line.split(",").map((v) => v.trim().replace(/^"|"$/g, ""));
           const obj = {};
           headers.forEach((h, i) => {
@@ -4857,11 +4895,11 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
         });
       }
       process.stdout.write(`
-El\u0151n\xE9zet \u2014 ${rows.length} hirdet\xE9s:
+El\u0151n\xE9zet \u2014 ${rows2.length} hirdet\xE9s:
 `);
       process.stdout.write("  #   C\xEDm".padEnd(45) + "  Kateg\xF3ria  \xC1r\n");
       process.stdout.write("  " + "-".repeat(60) + "\n");
-      rows.forEach((r, i) => {
+      rows2.forEach((r, i) => {
         const price = r.price ? fmt3(parseInt(r.price, 10)) : "\u2014";
         process.stdout.write(`  ${String(i + 1).padStart(3)}  ${r.title.slice(0, 36).padEnd(36)}  ${(r.category || "\u2014").padEnd(10)}  ${price}
 `);
@@ -4872,7 +4910,7 @@ El\u0151n\xE9zet \u2014 ${rows.length} hirdet\xE9s:
       }
       if (!opts.yes) {
         const ok = await askConfirm4(`
-Feladod mind a ${rows.length} hirdet\xE9st?`);
+Feladod mind a ${rows2.length} hirdet\xE9st?`);
         if (!ok) {
           process.stdout.write("Megszak\xEDtva.\n");
           exitCli(0);
@@ -4880,7 +4918,7 @@ Feladod mind a ${rows.length} hirdet\xE9st?`);
         }
       }
       let posted = 0;
-      for (const row of rows) {
+      for (const row of rows2) {
         try {
           if (opts.fromPhotos || isDirectory) {
             const dirPath = row.images ?? "";
@@ -4956,14 +4994,14 @@ Feladod mind a ${rows.length} hirdet\xE9st?`);
           process.stdout.write(`  \u2717 Hiba (${row.title}): ${msg}
 `);
           process.stdout.write(`
-Meg\xE1ll\xE1s az els\u0151 hib\xE1n\xE1l. Feladva: ${posted}/${rows.length}
+Meg\xE1ll\xE1s az els\u0151 hib\xE1n\xE1l. Feladva: ${posted}/${rows2.length}
 `);
           exitCli(1, err);
           return;
         }
       }
       process.stdout.write(`
-K\xE9sz. Feladva: ${posted}/${rows.length} hirdet\xE9s.
+K\xE9sz. Feladva: ${posted}/${rows2.length} hirdet\xE9s.
 `);
     } catch (err) {
       handleError2(err);
@@ -5190,18 +5228,18 @@ function isJsonMode10(cmd) {
 }
 function printPricesTable(modules) {
   const headers = ["Modul", "Havi \xE1r (HUF)", "Sz\xE1ml\xE1zott"];
-  const rows = modules.map((m) => [
+  const rows2 = modules.map((m) => [
     m.moduleId,
     m.priceHuf === 0 ? "ingyenes" : m.priceHuf.toLocaleString("hu-HU"),
     m.billable ? "igen" : "nem"
   ]);
-  const all = [headers, ...rows];
+  const all = [headers, ...rows2];
   const widths = headers.map((_, ci) => Math.max(...all.map((r) => (r[ci] ?? "").length)));
-  const sep = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => (c ?? "").padEnd(widths[i])).join(" | ");
   console.log(fmtRow(headers));
-  console.log(sep);
-  for (const row of rows) console.log(fmtRow(row));
+  console.log(sep2);
+  for (const row of rows2) console.log(fmtRow(row));
 }
 function printSubscriptionsTable(subs) {
   if (subs.length === 0) {
@@ -5210,14 +5248,14 @@ function printSubscriptionsTable(subs) {
   }
   const headers = ["Modul", "\xC1llapot", "Aktiv\xE1lva", "Lej\xE1r"];
   const fmt4 = (d) => d ? new Date(d).toLocaleDateString("hu-HU", { timeZone: "Europe/Budapest" }) : "-";
-  const rows = subs.map((s) => [s.moduleId, s.status, fmt4(s.activatedAt), fmt4(s.expiresAt)]);
-  const all = [headers, ...rows];
+  const rows2 = subs.map((s) => [s.moduleId, s.status, fmt4(s.activatedAt), fmt4(s.expiresAt)]);
+  const all = [headers, ...rows2];
   const widths = headers.map((_, ci) => Math.max(...all.map((r) => (r[ci] ?? "").length)));
-  const sep = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => (c ?? "").padEnd(widths[i])).join(" | ");
   console.log(fmtRow(headers));
-  console.log(sep);
-  for (const row of rows) console.log(fmtRow(row));
+  console.log(sep2);
+  for (const row of rows2) console.log(fmtRow(row));
 }
 function registerModulesCommands(program2, client2) {
   const modules = program2.command("modules").description("Workspace modulok kezel\xE9se");
@@ -5831,6 +5869,173 @@ ${fmtResource(result)}
   });
 }
 
+// src/commands/repo.ts
+import { execFileSync } from "child_process";
+import { lstatSync, readFileSync as readFileSync5, realpathSync } from "fs";
+import { join as join2, relative, resolve, sep } from "path";
+var maxFiles = 50;
+var maxFileBytes = 1e6;
+var maxChangeBytes = 5e6;
+var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+function git(args, cwd = process.cwd()) {
+  try {
+    return utf8.decode(execFileSync("git", ["--no-optional-locks", ...args], { cwd, stdio: ["ignore", "pipe", "pipe"] }));
+  } catch {
+    throw new Error("A Git-m\xF3dos\xEDt\xE1sok beolvas\xE1sa sikertelen. Futtasd a parancsot egy HEAD committal rendelkez\u0151 Git-munkaf\xE1ban.");
+  }
+}
+function sourcesFromGit() {
+  const root = realpathSync(git(["rev-parse", "--show-toplevel"]).replace(/\r?\n$/, ""));
+  const diff = git([
+    "diff",
+    "--name-status",
+    "-z",
+    "--no-renames",
+    "--no-ext-diff",
+    "--no-relative",
+    "--ignore-submodules=none",
+    "HEAD",
+    "--"
+  ], root).split("\0");
+  const files = /* @__PURE__ */ new Map();
+  for (let i = 0; i + 1 < diff.length; i += 2) {
+    const [status, path] = [diff[i], diff[i + 1]];
+    files.set(path, status === "D" ? { path } : { path, localPath: join2(root, path) });
+  }
+  for (const path of git(["ls-files", "--others", "--exclude-standard", "-z"], root).split("\0").filter(Boolean)) {
+    files.set(path, { path, localPath: join2(root, path) });
+  }
+  return [...files.values()];
+}
+function explicitSource(spec) {
+  const separator = spec.indexOf(":", /^[A-Za-z]:[\\/]/.test(spec) ? 2 : 0);
+  const localPath = separator < 0 ? spec : spec.slice(0, separator);
+  const path = separator < 0 ? relative(process.cwd(), resolve(localPath)).split(sep).join("/") : spec.slice(separator + 1);
+  if (!localPath) throw new Error("A --file kapcsol\xF3hoz adj meg egy helyi f\xE1jl\xFAtvonalat.");
+  return { path, localPath };
+}
+function assertWritablePath(path) {
+  if (path.length > 400 || path !== path.trim() || /[\\\0]/.test(path) || path.split("/").some((part) => part === "" || part === "." || part === "..")) {
+    throw new Error(`\xC9rv\xE9nytelen rep\xF3\xFAtvonal: ${path}. Ha sz\xFCks\xE9ges, add meg a c\xE9l\xFAtvonalat a --file kapcsol\xF3n\xE1l.`);
+  }
+  if (/^\.git(?:\/|$)|^\.github\/workflows\/|(^|\/)\.env(?:\..*)?$/.test(path)) {
+    throw new Error(`Ezt a f\xE1jlt az agent nem m\xF3dos\xEDthatja: ${path}`);
+  }
+}
+function readContent2(localPath, fromGit) {
+  const stat = lstatSync(localPath);
+  if (!stat.isFile() || fromGit && realpathSync(localPath) !== localPath) {
+    throw new Error(`Csak k\xF6z\xF6ns\xE9ges f\xE1jl k\xFCldhet\u0151: ${localPath}`);
+  }
+  if (stat.size > maxFileBytes) throw new Error(`A f\xE1jl m\xE9rete meghaladja az 1 MB-ot: ${localPath}`);
+  return readFileSync5(localPath);
+}
+function collectFiles(options2) {
+  try {
+    if (options2.fromGit && (options2.file?.length || options2.delete?.length)) {
+      throw new Error("A --from-git \xF6n\xE1ll\xF3an haszn\xE1lhat\xF3. A --file \xE9s a --delete egy\xFCtt is megadhat\xF3.");
+    }
+    const sources = options2.fromGit ? sourcesFromGit() : [
+      ...(options2.file ?? []).map(explicitSource),
+      ...(options2.delete ?? []).map((path) => ({ path }))
+    ];
+    if (sources.length === 0) throw new Error("Adj meg legal\xE1bb egy m\xF3dos\xEDt\xE1st a --file, a --delete vagy a --from-git kapcsol\xF3val.");
+    if (sources.length > maxFiles) throw new Error("Legfeljebb 50 f\xE1jl m\xF3dos\xEDthat\xF3 egyszerre.");
+    if (new Set(sources.map((source) => source.path)).size !== sources.length) {
+      throw new Error("Egy rep\xF3\xFAtvonal csak egyszer szerepelhet.");
+    }
+    let totalBytes = 0;
+    return sources.map(({ path, localPath }) => {
+      assertWritablePath(path);
+      if (localPath === void 0) return { path, delete: true };
+      const bytes = readContent2(localPath, options2.fromGit === true);
+      if (bytes.length > maxFileBytes) throw new Error(`A f\xE1jl m\xE9rete meghaladja az 1 MB-ot: ${localPath}`);
+      totalBytes += bytes.length;
+      if (totalBytes > maxChangeBytes) throw new Error("A m\xF3dos\xEDt\xE1sok egy\xFCttes m\xE9rete meghaladja az 5 MB-ot.");
+      let content;
+      try {
+        content = utf8.decode(bytes);
+      } catch {
+        throw new Error(`A f\xE1jlnak UTF-8 sz\xF6vegnek kell lennie: ${localPath}`);
+      }
+      if (content.includes("\0")) throw new Error(`A f\xE1jlnak UTF-8 sz\xF6vegnek kell lennie: ${localPath}`);
+      if (redactGitHubTokens(content) !== content) throw new Error(`A f\xE1jl GitHub-tokent tartalmaz: ${localPath}`);
+      return { path, content };
+    });
+  } catch (error) {
+    const fsError = error;
+    if (fsError.syscall) failCli(`A helyi f\xE1jl nem olvashat\xF3: ${fsError.path ?? ""}`, 2);
+    failCli(error, 2);
+  }
+}
+function withFiles(command) {
+  const append = (value, values = []) => [...values, value];
+  return command.option("--file <helyiF\xE1jl[:rep\xF3\xFAtvonal]>", "F\xE1jl hozz\xE1ad\xE1sa vagy friss\xEDt\xE9se (ism\xE9telhet\u0151, alapb\xF3l az aktu\xE1lis mapp\xE1hoz viszony\xEDtott \xFAtvonallal)", append).option("--delete <rep\xF3\xFAtvonal>", "F\xE1jl t\xF6rl\xE9se (ism\xE9telhet\u0151)", append).option("--from-git", "A HEAD-hez k\xE9pest m\xF3dosult, t\xF6r\xF6lt \xE9s \xFAj f\xE1jlok a Git-munkaf\xE1b\xF3l (a rep\xF3 gy\xF6ker\xE9hez viszony\xEDtva)");
+}
+function parseId(value, label) {
+  const id = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) failCli(`\xC9rv\xE9nytelen ${label}.`, 2);
+  return id;
+}
+var repoId = (value) => parseId(value, "rep\xF3azonos\xEDt\xF3");
+var changeId = (value) => parseId(value, "m\xF3dos\xEDt\xE1sazonos\xEDt\xF3");
+function rows(lines, empty) {
+  return (lines.length ? lines.join("\n") : empty) + "\n";
+}
+function formatChange(change) {
+  const status = { open: "nyitott", merged: "egyes\xEDtve", closed: "lez\xE1rva" }[change.status];
+  return `#${change.id}  ${change.title} (PR #${change.prNumber}, ${status})
+  ${change.branch} \u2192 ${change.baseBranch}  ${change.prUrl}
+`;
+}
+async function show(cmd, result, format) {
+  try {
+    const value = await result;
+    const output = cmd.optsWithGlobals().json ? JSON.stringify(value, null, 2) + "\n" : format(value);
+    process.stdout.write(redactGitHubTokens(output));
+  } catch (error) {
+    handleError2(error);
+  }
+}
+function registerRepoCommands(program2, client2) {
+  const repo = program2.command("repo").description("GitHub-rep\xF3k b\xF6ng\xE9sz\xE9se \xE9s pull requestek nyit\xE1sa haszno/ el\u0151tag\xFA \xE1gakon. A PR-t ember egyes\xEDti a GitHubon.");
+  repo.command("list").description("A bolthoz kapcsolt rep\xF3k list\xE1ja").action((_options, cmd) => show(cmd, client2.repo.list(), (result) => {
+    const listing = result.githubConnected ? rows(result.repos.map((r) => `#${r.id}  ${r.fullName}  ${r.defaultBranch}${r.mergeDeploys ? "  (egyes\xEDt\xE9skor \xE9les\xEDt)" : ""}`), "Nincs kapcsolt rep\xF3.") : "A GitHub-fi\xF3k nincs csatlakoztatva.\n";
+    return listing + result.policy + "\n";
+  }));
+  repo.command("tree <repoId>").description("F\xE1jlok \xE9s mapp\xE1k list\xE1ja").option("--ref <\xE1g-vagy-commit>", "\xC1g, c\xEDmke vagy commit").option("--path <\xFAtvonal>", "Mappa el\xE9r\xE9si \xFAtja a rep\xF3ban").action((id, options2, cmd) => show(cmd, client2.repo.tree(repoId(id), options2), (result) => rows(result.entries.map((entry) => entry.type === "dir" ? entry.path + "/" : entry.path), "Nincs tal\xE1lat.") + (result.truncated ? "A f\xE1jllista csonkolva van.\n" : "")));
+  repo.command("cat <repoId> <path>").description("F\xE1jl tartalm\xE1nak ki\xEDr\xE1sa").option("--ref <\xE1g-vagy-commit>", "\xC1g, c\xEDmke vagy commit").action((id, path, options2, cmd) => show(cmd, client2.repo.file(repoId(id), path, options2.ref), (result) => {
+    if (result.truncated) process.stderr.write("A f\xE1jl tartalma csonkolva van.\n");
+    return result.content;
+  }));
+  repo.command("search <repoId> <query>").description("Keres\xE9s a rep\xF3 k\xF3dj\xE1ban").action((id, query, _options, cmd) => show(cmd, client2.repo.search(repoId(id), query), (result) => rows(result.items.map((item) => `${item.path}  ${item.htmlUrl}`), "Nincs tal\xE1lat.")));
+  repo.command("runs <repoId>").description("GitHub Actions-fut\xE1sok list\xE1ja").action((id, _options, cmd) => show(cmd, client2.repo.runs(repoId(id)), (result) => rows(result.runs.map((run2) => `#${run2.id}  ${run2.name}  ${run2.branch}  ${run2.conclusion ?? run2.status}  ${run2.htmlUrl}`), "Nincs fut\xE1s.")));
+  repo.command("changes <repoId>").description("Az agent m\xF3dos\xEDt\xE1sainak list\xE1ja").action((id, _options, cmd) => show(cmd, client2.repo.changes(repoId(id)), (result) => result.changes.map(formatChange).join("") || "Nincs m\xF3dos\xEDt\xE1s.\n"));
+  repo.command("change <repoId> <changeId>").description("M\xF3dos\xEDt\xE1s r\xE9szletei, ellen\u0151rz\xE9sei, f\xE1jljai \xE9s hozz\xE1sz\xF3l\xE1sai").action((id, change, _options, cmd) => show(cmd, client2.repo.change(repoId(id), changeId(change)), (result) => [
+    formatChange(result),
+    "\nEllen\u0151rz\xE9sek\n",
+    rows(result.checks.map((check) => `  ${check.name}  ${check.conclusion ?? check.status}`), "  Nincs ellen\u0151rz\xE9s."),
+    "\nF\xE1jlok\n",
+    rows(result.files.map((file) => `  ${file.path}  ${file.status}  +${file.additions} \u2212${file.deletions}`), "  Nincs f\xE1jl."),
+    "\nHozz\xE1sz\xF3l\xE1sok\n",
+    rows(result.comments.map((comment) => `  ${comment.author} (${comment.createdAt})
+  ${comment.body}`), "  Nincs hozz\xE1sz\xF3l\xE1s.")
+  ].join("")));
+  withFiles(repo.command("propose <repoId>").description("\xDAj pull request nyit\xE1sa haszno/ el\u0151tag\xFA \xE1gon").requiredOption("--title <c\xEDm>", "A pull request c\xEDme").option("--body <le\xEDr\xE1s>", "A pull request le\xEDr\xE1sa", "").option("--branch <ut\xF3tag>", "Az \xFAj \xE1g nev\xE9nek ut\xF3tagja (az el\u0151tagot az API adja hozz\xE1)").option("--base <\xE1g>", "C\xE9l\xE1g (alapb\xF3l a rep\xF3 alap\xE9rtelmezett \xE1ga)").option("--draft", "V\xE1zlatk\xE9nt nyitja meg a pull requestet", false)).action((id, options2, cmd) => show(cmd, client2.repo.propose(repoId(id), {
+    title: options2.title,
+    body: options2.body,
+    branch: options2.branch,
+    baseBranch: options2.base,
+    draft: options2.draft,
+    files: collectFiles(options2)
+  }), formatChange));
+  withFiles(repo.command("commit <repoId> <changeId>").description("\xDAj commit hozz\xE1ad\xE1sa a m\xF3dos\xEDt\xE1s haszno/ el\u0151tag\xFA \xE1g\xE1hoz").requiredOption("--message <\xFCzenet>", "A commit \xFCzenete")).action((id, change, options2, cmd) => show(cmd, client2.repo.commit(repoId(id), changeId(change), {
+    message: options2.message,
+    files: collectFiles(options2)
+  }), formatChange));
+  repo.command("comment <repoId> <changeId>").description("Hozz\xE1sz\xF3l\xE1s a m\xF3dos\xEDt\xE1s pull requestj\xE9hez").requiredOption("--body <sz\xF6veg>", "A hozz\xE1sz\xF3l\xE1s sz\xF6vege").action((id, change, options2, cmd) => show(cmd, client2.repo.comment(repoId(id), changeId(change), { body: options2.body }), () => "Hozz\xE1sz\xF3l\xE1s elk\xFCldve.\n"));
+}
+
 // src/commands/restaurant.ts
 function registerRestaurantCommands(program2, options2) {
   program2.command("restaurant").description("Saj\xE1t \xE9tterem a Haszno rendszer\xE9ben").command("site").description("A saj\xE1t \xE9tterem rendel\xE9si \xE9s adminc\xEDme, k\xF6zz\xE9t\xE9teli \xE1llapota \xE9s \xE9tlapja").action(async (_options, cmd) => {
@@ -5848,9 +6053,9 @@ function registerRestaurantCommands(program2, options2) {
 // src/commands/vaszon.ts
 import { spawn as spawn2 } from "child_process";
 import { randomBytes as randomBytes2 } from "crypto";
-import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync5, writeFileSync as writeFileSync2 } from "fs";
+import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync6, writeFileSync as writeFileSync2 } from "fs";
 import { homedir } from "os";
-import { join as join2 } from "path";
+import { join as join3 } from "path";
 
 // src/bridge/acp.ts
 import { spawn } from "child_process";
@@ -5909,8 +6114,8 @@ var AcpConnection = class {
   request(method, params) {
     if (this.closed) return Promise.reject({ code: -32099, message: "Az adapter le\xE1llt." });
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+    return new Promise((resolve2, reject) => {
+      this.pending.set(id, { resolve: resolve2, reject });
       this.transport.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
     });
   }
@@ -6193,8 +6398,8 @@ var VaszonAgent = class {
     }
     const input = isRecord(call["rawInput"]) ? call["rawInput"] : {};
     this.upsertTool(toolId, rawName, { input });
-    return new Promise((resolve) => {
-      this.permissions.set(toolId, { options: options2, resolve });
+    return new Promise((resolve2) => {
+      this.permissions.set(toolId, { options: options2, resolve: resolve2 });
       this.emit({ type: "permission", id: toolId, toolId, tool: displayToolName(rawName), input });
     });
   }
@@ -6261,28 +6466,28 @@ function isLoopbackHost(host, port) {
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 function readJson(req) {
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        resolve(null);
+        resolve2(null);
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
     req.on("end", () => {
-      if (size === 0) return resolve({});
+      if (size === 0) return resolve2({});
       try {
         const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        resolve(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null);
+        resolve2(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null);
       } catch {
-        resolve(null);
+        resolve2(null);
       }
     });
-    req.on("error", () => resolve(null));
+    req.on("error", () => resolve2(null));
   });
 }
 function createBridgeServer(opts) {
@@ -6380,9 +6585,9 @@ data: ${JSON.stringify(data)}
 
 // src/commands/vaszon.ts
 var DEFAULT_BRIDGE_PORT = 47600;
-var BRIDGE_DIR = join2(homedir(), ".config", "haszno");
-var PAIRING_PATH = join2(BRIDGE_DIR, "vaszon-bridge.json");
-var WORKDIR = join2(BRIDGE_DIR, "vaszon-workdir");
+var BRIDGE_DIR = join3(homedir(), ".config", "haszno");
+var PAIRING_PATH = join3(BRIDGE_DIR, "vaszon-bridge.json");
+var WORKDIR = join3(BRIDGE_DIR, "vaszon-workdir");
 var VASZON_SYSTEM_PROMPT = `You are the Haszno canvas agent (V\xE1szon-AI), running as the shop owner's own Claude Code. You help the shop owner manage their shop by calling the Haszno tools.
 
 Who you talk to: a webshop owner managing their shop through the V\xE1szon canvas page on haszno.com.
@@ -6432,14 +6637,14 @@ function allowedOriginsFor(baseUrl, extra = []) {
 function loadOrCreatePairingToken(path = PAIRING_PATH) {
   try {
     if (existsSync(path)) {
-      const parsed = JSON.parse(readFileSync5(path, "utf8"));
+      const parsed = JSON.parse(readFileSync6(path, "utf8"));
       const token2 = parsed?.token;
       if (typeof token2 === "string" && /^[a-f0-9]{48}$/.test(token2)) return token2;
     }
   } catch {
   }
   const token = randomBytes2(24).toString("hex");
-  mkdirSync2(join2(path, ".."), { recursive: true });
+  mkdirSync2(join3(path, ".."), { recursive: true });
   writeFileSync2(path, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
   return token;
 }
@@ -6508,11 +6713,11 @@ function registerVaszonCommands(program2, sharedOpts2, version) {
 `);
     });
     try {
-      await new Promise((resolve, reject) => {
+      await new Promise((resolve2, reject) => {
         server.once("error", reject);
         server.listen(port, "127.0.0.1", () => {
           server.removeListener("error", reject);
-          resolve();
+          resolve2();
         });
       });
     } catch (err) {
@@ -6547,7 +6752,7 @@ Le\xE1ll\xEDt\xE1s: Ctrl+C
 }
 
 // src/commands/webshop.ts
-import { readFileSync as readFileSync6 } from "fs";
+import { readFileSync as readFileSync7 } from "fs";
 function isJsonMode11(cmd) {
   let p = cmd;
   while (p) {
@@ -6557,7 +6762,7 @@ function isJsonMode11(cmd) {
   return false;
 }
 function readJsonArg(value, label) {
-  const raw = value === "-" ? readFileSync6(0, "utf8") : value.startsWith("@") ? readFileSync6(value.slice(1), "utf8") : value;
+  const raw = value === "-" ? readFileSync7(0, "utf8") : value.startsWith("@") ? readFileSync7(value.slice(1), "utf8") : value;
   try {
     return JSON.parse(raw);
   } catch {
@@ -6652,17 +6857,17 @@ function registerWebshopCommands(program2, opts, call) {
 }
 
 // src/commands/api.ts
-import { readFileSync as readFileSync7, writeFileSync as writeFileSync3, mkdirSync as mkdirSync3, existsSync as existsSync2 } from "fs";
+import { readFileSync as readFileSync8, writeFileSync as writeFileSync3, mkdirSync as mkdirSync3, existsSync as existsSync2 } from "fs";
 import { homedir as homedir2 } from "os";
-import { join as join3 } from "path";
+import { join as join4 } from "path";
 import readline3 from "readline";
-var CACHE_DIR = join3(homedir2(), ".config", "haszno", "cache");
-var CACHE_FILE = join3(CACHE_DIR, "openapi.json");
+var CACHE_DIR = join4(homedir2(), ".config", "haszno", "cache");
+var CACHE_FILE = join4(CACHE_DIR, "openapi.json");
 var CACHE_TTL_MS = 10 * 60 * 1e3;
 function readCache() {
   try {
     if (!existsSync2(CACHE_FILE)) return null;
-    const raw = readFileSync7(CACHE_FILE, "utf-8");
+    const raw = readFileSync8(CACHE_FILE, "utf-8");
     return JSON.parse(raw);
   } catch {
     return null;
@@ -6770,10 +6975,10 @@ function isJsonMode12(cmd) {
 }
 async function askConfirm5(question) {
   const rl = readline3.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve(answer.trim().toLowerCase() === "y");
+      resolve2(answer.trim().toLowerCase() === "y");
     });
   });
 }
@@ -6911,7 +7116,7 @@ async function cmdApiCall(method, path, opts) {
     let raw = opts.data;
     if (raw.startsWith("@")) {
       try {
-        raw = readFileSync7(raw.slice(1), "utf-8");
+        raw = readFileSync8(raw.slice(1), "utf-8");
       } catch (err) {
         failCli(`Nem lehet olvasni a f\xE1jlt: ${raw.slice(1)}`, 1, { json: opts.json, code: "invalid_input" });
       }
@@ -6961,11 +7166,11 @@ function registerApiCommands(program2, clientOpts) {
 }
 
 // src/commands/update.ts
-import { execFileSync } from "child_process";
+import { execFileSync as execFileSync2 } from "child_process";
 import { createHash } from "crypto";
-import { constants, accessSync, mkdirSync as mkdirSync4, mkdtempSync, readFileSync as readFileSync8, realpathSync, renameSync, rmSync, statSync as statSync2, writeFileSync as writeFileSync4 } from "fs";
+import { constants, accessSync, mkdirSync as mkdirSync4, mkdtempSync, readFileSync as readFileSync9, realpathSync as realpathSync2, renameSync, rmSync, statSync as statSync2, writeFileSync as writeFileSync4 } from "fs";
 import { homedir as homedir3, tmpdir } from "os";
-import { dirname as dirname2, isAbsolute, join as join4 } from "path";
+import { dirname as dirname2, isAbsolute, join as join5 } from "path";
 var packageName = "@haszno/cli";
 var unit = "haszno-cli-update";
 var registry = "https://registry.npmjs.org/";
@@ -7011,23 +7216,23 @@ WantedBy=timers.target
 function installedCli() {
   const uid = process.getuid?.();
   if (process.platform !== "linux" || !uid) throw new Error("Az automatikus friss\xEDt\xE9shez nem root Linux-felhaszn\xE1l\xF3 \xE9s systemd sz\xFCks\xE9ges.");
-  const cli = realpathSync(process.argv[1]);
+  const cli = realpathSync2(process.argv[1]);
   const pkg = dirname2(dirname2(cli));
   const prefix = dirname2(dirname2(dirname2(dirname2(pkg))));
-  if (cli !== join4(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync2(prefix).uid !== uid || statSync2(pkg).uid !== uid) {
+  if (cli !== join5(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync2(prefix).uid !== uid || statSync2(pkg).uid !== uid) {
     throw new Error("A figyel\u0151 csak felhaszn\xE1l\xF3i npm-prefixbe glob\xE1lisan telep\xEDtett Haszno CLI-t friss\xEDt.");
   }
-  accessSync(join4(prefix, "lib/node_modules/@haszno"), constants.W_OK);
-  const manifest = JSON.parse(readFileSync8(join4(pkg, "package.json"), "utf8"));
+  accessSync(join5(prefix, "lib/node_modules/@haszno"), constants.W_OK);
+  const manifest = JSON.parse(readFileSync9(join5(pkg, "package.json"), "utf8"));
   if (manifest.name !== packageName || typeof manifest.version !== "string" || !stableVersion.test(manifest.version)) {
     throw new Error("Nem t\xE1mogatott Haszno CLI telep\xEDt\xE9s vagy verzi\xF3.");
   }
   return { cli, prefix, version: manifest.version };
 }
 function runNpm(prefix, args, timeout) {
-  const npm = realpathSync(join4(dirname2(process.execPath), "npm"));
+  const npm = realpathSync2(join5(dirname2(process.execPath), "npm"));
   try {
-    return execFileSync(process.execPath, [
+    return execFileSync2(process.execPath, [
       npm,
       ...args,
       "--global",
@@ -7060,11 +7265,11 @@ async function checkForUpdate(version, run2, getDigest) {
   if (!newerStableVersion(version, latest)) return null;
   const expected = (await getDigest(latest)).trim();
   if (!/^[a-f0-9]{128}$/.test(expected)) throw new Error("Hi\xE1nyzik a k\xE9zbes\xEDtett kiad\xE1s \xE9rv\xE9nyes SHA-512 ellen\u0151rz\u0151\xF6sszege.");
-  const stage = mkdtempSync(join4(tmpdir(), "haszno-cli-update-"));
+  const stage = mkdtempSync(join5(tmpdir(), "haszno-cli-update-"));
   try {
     run2(["pack", packageName + "@" + latest, "--pack-destination", stage], 6e4);
-    const archive = join4(stage, `haszno-cli-${latest}.tgz`);
-    const actual = createHash("sha512").update(readFileSync8(archive)).digest("hex");
+    const archive = join5(stage, `haszno-cli-${latest}.tgz`);
+    const actual = createHash("sha512").update(readFileSync9(archive)).digest("hex");
     if (actual !== expected) throw new Error("A let\xF6lt\xF6tt csomag SHA-512 ellen\u0151rz\u0151\xF6sszege elt\xE9r a hivatalos kiad\xE1st\xF3l.");
     run2(["install", archive], 9e4);
     return latest;
@@ -7078,29 +7283,29 @@ async function officialDigest(version) {
   return response.text();
 }
 function systemctl(...args) {
-  execFileSync("systemctl", ["--user", ...args], { timeout: 15e3, stdio: "inherit" });
+  execFileSync2("systemctl", ["--user", ...args], { timeout: 15e3, stdio: "inherit" });
 }
 function registerUpdateCommands(program2) {
   const update = program2.command("update").description("Manage background Haszno CLI updates (Linux with systemd)");
   update.command("enable").description("Enable automatic stable updates").action(() => {
     const { cli } = installedCli();
-    accessSync(realpathSync(join4(dirname2(process.execPath), "npm")), constants.R_OK);
-    execFileSync("systemctl", ["--user", "show", "--property=Version"], { timeout: 15e3, stdio: "ignore" });
-    const config = process.env.XDG_CONFIG_HOME || join4(homedir3(), ".config");
-    const dir = join4(config, "systemd/user");
+    accessSync(realpathSync2(join5(dirname2(process.execPath), "npm")), constants.R_OK);
+    execFileSync2("systemctl", ["--user", "show", "--property=Version"], { timeout: 15e3, stdio: "ignore" });
+    const config = process.env.XDG_CONFIG_HOME || join5(homedir3(), ".config");
+    const dir = join5(config, "systemd/user");
     mkdirSync4(dir, { recursive: true, mode: 448 });
     for (const [name, value] of Object.entries(updateUnitFiles(process.execPath, cli))) {
-      const file = join4(dir, name);
+      const file = join5(dir, name);
       try {
         writeFileSync4(file, value, { flag: "wx", mode: 420 });
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
-        const existing = readFileSync8(file, "utf8");
+        const existing = readFileSync9(file, "utf8");
         if (existing === value) continue;
         if (!existing.startsWith(managed)) throw new Error(`Nem \xEDrom fel\xFCl a megl\xE9v\u0151 systemd-f\xE1jlt: ${file}`);
-        const staging = mkdtempSync(join4(dir, ".haszno-cli-update-"));
+        const staging = mkdtempSync(join5(dir, ".haszno-cli-update-"));
         try {
-          const replacement = join4(staging, name);
+          const replacement = join5(staging, name);
           writeFileSync4(replacement, value, { mode: 420 });
           renameSync(replacement, file);
         } finally {
@@ -7241,6 +7446,7 @@ registerActionsCommands(program, client);
 registerShopCommands(program, shopClient);
 registerModulesCommands(program, client);
 registerBookingCommands(program, client);
+registerRepoCommands(program, client);
 registerRestaurantCommands(program, sharedOpts);
 registerVaszonCommands(program, sharedOpts, package_default.version);
 registerWebshopCommands(program, sharedOpts);

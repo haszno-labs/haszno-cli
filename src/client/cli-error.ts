@@ -22,16 +22,20 @@ export function configureCommandErrors(command: Command, wantsJson: () => boolea
       if (wantsJson()) {
         writeCliError(message.replace(/^error:\s*/i, ''), { json: true, code: 'invalid_input' })
       } else {
-        write(message)
+        write(redactGitHubTokens(message))
       }
     },
   })
   for (const child of command.commands) configureCommandErrors(child, wantsJson)
 }
 
+export function redactGitHubTokens(value: string): string {
+  return value.replace(/(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g, '[kitakarva]')
+}
+
 function redact(value: string): string {
   for (const secret of redactions) value = value.replace(secret, '[kitakarva]')
-  return value.replace(/\bhaszno_(?:live|test|oa)_[A-Za-z0-9_-]+\b/g, '[kitakarva]')
+  return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa)_[A-Za-z0-9_-]+\b/g, '[kitakarva]'))
 }
 
 interface ErrorOptions {

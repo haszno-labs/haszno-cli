@@ -696,3 +696,91 @@ export interface BookingAppointment {
   notes?: string | null
   createdAt: string
 }
+
+// Wire types for /api/agent/repos.
+export interface CodeRepo {
+  id: number
+  fullName: string
+  role: 'storefront' | 'backend' | 'other'
+  defaultBranch: string
+  mergeDeploys: boolean
+  note: string
+  htmlUrl: string
+  createdAt: string
+}
+
+export interface ReposOverview {
+  githubConnected: boolean
+  githubLogin: string | null
+  repos: CodeRepo[]
+  policy: string
+}
+
+export interface RepoTree {
+  ref: string
+  truncated: boolean
+  entries: { path: string; type: 'file' | 'dir'; size: number | null }[]
+}
+
+export interface RepoFile {
+  path: string
+  ref: string
+  sha: string
+  size: number
+  content: string
+  truncated: boolean
+}
+
+export interface RepoSearchResult {
+  items: { path: string; htmlUrl: string }[]
+  total: number
+}
+
+export interface RepoRuns {
+  runs: {
+    id: number
+    name: string
+    branch: string
+    status: string
+    conclusion: string | null
+    htmlUrl: string
+    createdAt: string
+  }[]
+}
+
+export interface RepoChange {
+  id: number
+  repoId: number
+  branch: string
+  baseBranch: string
+  prNumber: number
+  prUrl: string
+  title: string
+  status: 'open' | 'merged' | 'closed'
+  createdAt: string
+  updatedAt: string
+}
+
+export interface RepoChangeDetail extends RepoChange {
+  mergeable: boolean | null
+  checks: { name: string; status: string; conclusion: string | null }[]
+  comments: { author: string; body: string; createdAt: string }[]
+  files: { path: string; status: string; additions: number; deletions: number }[]
+}
+
+export type RepoFileChange = { path: string; content: string } | { path: string; delete: true }
+
+export interface ProposeRepoChangeInput {
+  title: string
+  body?: string
+  branch?: string
+  baseBranch?: string
+  commitMessage?: string
+  draft?: boolean
+  files: RepoFileChange[]
+}
+
+export interface AddRepoCommitInput {
+  message: string
+  files: RepoFileChange[]
+}
