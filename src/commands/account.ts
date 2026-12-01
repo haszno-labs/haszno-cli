@@ -614,9 +614,26 @@ export function registerAccountCommands(
     .description('API-kapcsolat, hitelesítés, token hatókör és MCP ellenőrzése')
     .option('--redact', 'Fiók- és boltazonosítók kihagyása a megosztható diagnózisból')
     .option('--deep', 'Az MCP-eszközlista ellenőrzése eszközök futtatása nélkül')
-    .action(async (opts: { redact?: boolean; deep?: boolean }, cmd: Command) => {
-      const { isShop, me: identity, ...checks } = await checkDoctor(httpOpts, opts)
+    .option('--strict', 'Kilépés 1-es kóddal, ha valamelyik kötelező ellenőrzés sikertelen')
+    .option('--require <checks>', 'Vesszővel elválasztott kötelező ellenőrzések: api,auth,mcp,mcpTools (bekapcsolja a strict módot)')
+    .action(async (opts: { redact?: boolean; deep?: boolean; strict?: boolean; require?: string }, cmd: Command) => {
+      const possible = ['api', 'auth', 'mcp', 'mcpTools'] as const
+      type RequiredCheck = typeof possible[number]
+      const required: RequiredCheck[] = opts.strict ? ['api', 'auth', 'mcp', ...(opts.deep ? ['mcpTools'] as const : [])] : []
+      if (opts.require !== undefined) {
+        required.length = 0
+        for (const raw of opts.require.split(',')) {
+          const check = possible.find(value => value === raw.trim())
+          if (!check) failCli('A --require értékei: api,auth,mcp,mcpTools.', 2, { json: getJsonFlag(cmd) })
+          if (!required.includes(check)) required.push(check)
+        }
+      }
+      const { isShop, me: identity, ...checks } = await checkDoctor(httpOpts, {
+        ...opts,
+        deep: opts.deep || required.includes('mcpTools'),
+      })
       const { credentialMode, api, auth, mcp, mcpTools } = checks
+      const failed = required.filter(check => checks[check]?.status !== 'ok')
       const me = opts.redact ? { tokenScope: identity.tokenScope } : identity
       const permissions = doctorPermissions(isShop, auth)
       const nextSteps: { code: string; message: string; command?: string }[] = []
@@ -635,6 +652,9 @@ export function registerAccountCommands(
       else if ([mcp, mcpTools].some(check => check && check.status !== 'ok' && check.status !== 'skipped')) nextSteps.push({
         code: 'check_mcp', message: 'Az MCP-próba nem sikerült. Nézd meg a külön MCP-státuszt.',
       })
+      if (mcp.status === 'skipped' && auth.status === 'ok' && (failed.includes('mcp') || failed.includes('mcpTools'))) {
+        nextSteps.push({ code: 'use_shop_token', message: 'Az MCP ellenőrzéséhez bolt-token szükséges.' })
+      }
 
       // Legacy coarse-grained fields; permissions is the scope-aware replacement.
       const groups = isShop
@@ -652,6 +672,7 @@ export function registerAccountCommands(
         redacted: Boolean(opts.redact),
         diagnosis: { status: nextSteps.length ? 'action_required' : 'ok', nextSteps },
         permissions,
+        ...(required.length > 0 && { strict: { required, failed } }),
       }
 
       if (getJsonFlag(cmd)) {
@@ -684,7 +705,10 @@ export function registerAccountCommands(
         for (const { message, command } of nextSteps) {
           process.stdout.write(`\nTipp: ${message}${command ? ` → ${command}` : ''}\n`)
         }
+        if (failed.length) process.stdout.write(`\nSikertelen kötelező ellenőrzések: ${failed.join(', ')}\n`)
       }
+      // Let piped stdout drain before the process exits.
+      if (failed.length) process.exitCode = 1
     })
 
   // version ──────────────────────────────────────────────────────────────────

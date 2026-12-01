@@ -436,6 +436,9 @@ haszno account me --json
 
 `doctor` reports its checks as data (including HTTP status when available); it does not use an unsuccessful individual check as the command's exit code.
 
+For CI, use `haszno account doctor --strict --require api,auth,mcp --json`.
+Strict mode exits with code 1 if any required check does not return `ok` (including skipped checks), while still writing the full report to stdout. Without `--require`, strict mode requires API, auth and MCP, plus the tool list with `--deep`. Use `--require api` to enforce only API health, or include `mcpTools` to require and run the tool-list probe. Invalid check names exit with code 2.
+
 #### Haszno Manager — napi jelentés és agent-műveletek
 
 > **Requires a shop token** (`haszno_…`): these commands call the agent API (`/api/agent/*`) and do not work with a legacy API key — create a shop token at `/app/api-kulcsok` in the Haszno web app.

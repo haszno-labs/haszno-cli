@@ -202,6 +202,7 @@ A `haszno account doctor --json` külön mutatja az API elérhetőségét (`api.
 
 - `haszno account doctor --redact --json`: a megosztható kimenet nem tartalmazza a nevet, e-mail-címet, boltnevet vagy boltazonosítót.
 - `haszno account doctor --deep`: sikeres MCP-kézfogás után ellenőrzi az eszközlista első oldalát. Nem futtat eszközt, és nem végez üzleti írási műveletet.
+- `haszno account doctor --strict --require api,auth,mcp --json`: automatizáláshoz. A teljes jelentést kiírja, de 1-es kóddal lép ki, ha egy kötelező próba nem `ok` (a kihagyott próba is számít). A `--require` nélkül az API, a hitelesítés és az MCP kötelező, `--deep` mellett az eszközlista is. A `--require mcpTools` magától bekapcsolja az eszközlista próbáját.
 
 A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitás miatt maradnak; a konkrét token hatóköre szerinti döntéshez a `permissions` mezőt használd.
 
