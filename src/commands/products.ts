@@ -17,6 +17,7 @@ import { failCli, writeCliError } from '../client/cli-error.js'
 import readline from 'node:readline'
 import type { Command } from 'commander'
 import type { HasznoClient, Product } from '../client/index.js'
+import type { RecommendedPricePlan } from '../client/types.js'
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
 
@@ -331,6 +332,31 @@ function handleError(err: unknown): never {
   return failCli(err)
 }
 
+function pricePlanIds(raw?: string): number[] | undefined {
+  if (raw === undefined) return undefined
+  const ids = raw.split(',').map(value => value.trim())
+  if (ids.length > 200 || ids.some(id => !/^[1-9]\d*$/.test(id) || Number(id) > 2_147_483_647)) {
+    failCli('Adj meg legfeljebb 200 pozitív, vesszővel elválasztott azonosítót.', 2)
+  }
+  return ids.map(Number)
+}
+
+function priceOperationId(id: string) {
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) failCli('Érvénytelen árazási műveletazonosító.', 2)
+  return id
+}
+
+function printPricePlan(plan: RecommendedPricePlan, json?: boolean) {
+  if (json) { console.log(JSON.stringify(plan, null, 2)); return }
+  const status = { preview: 'előnézet (az árak nem változtak)', applied: 'alkalmazva', expired: 'lejárt' }
+  console.log(`Bolt: ${plan.shopId} · Művelet: ${plan.operationId} · ${status[plan.status]}`)
+  console.log(`${plan.changes.length}/${plan.total} ár változik · Előnézet érvényes: ${plan.expiresAt}`)
+  for (const change of plan.changes) {
+    console.log(`  #${change.productId}: ${fmtFt(change.oldPriceGross)} → ${fmtFt(change.newPriceGross)}`)
+  }
+  if (plan.status === 'preview') console.log(`Jóváhagyás után: haszno products price-apply ${plan.operationId} --yes`)
+}
+
 export function registerProductsCommands(program: Command, client: HasznoClient): void {
   const products = program
     .command('products')
@@ -386,12 +412,42 @@ export function registerProductsCommands(program: Command, client: HasznoClient)
   // ── apply-prices ──────────────────────────────────────────────────────────
   products
     .command('apply-prices')
-    .description('Alkalmazza az AI által javasolt árakat [ÍRÁS]')
+    .description('Ajánlott árak alkalmazása hagyományos kulccsal; bolt-tokenhez: price-plan [ÍRÁS]')
     .option('--ids <ids>', 'Csak ezekre a termék-ID-kra (vesszővel elválasztva), pl. "12,34,56"')
     .option('--yes', 'Megerősítés kihagyása')
     .action(async (opts: { ids?: string; yes?: boolean }) => {
       const root = program.opts<{ json?: boolean }>()
       await cmdApplyPrices(client, { ...opts, json: root.json }).catch(handleError)
+    })
+
+  products.command('price-plan')
+    .description('Pontos árazási előnézet (az árakat nem módosítja)')
+    .option('--ids <ids>', 'Termékazonosítók, vesszővel elválasztva')
+    .option('--supplier <ids>', 'Listázott termékek szűrése beszállítóazonosítók szerint')
+    .action(async (opts: { ids?: string; supplier?: string }) => {
+      if (opts.ids !== undefined && opts.supplier !== undefined) failCli('A --ids és a --supplier nem használható együtt.', 2)
+      const body = { ids: pricePlanIds(opts.ids), supplier: pricePlanIds(opts.supplier) }
+      const plan = await client.products.previewPrices(body).catch(handleError)
+      printPricePlan(plan, program.opts().json)
+    })
+
+  products.command('price-apply <operationId>')
+    .description('Az előnézetben jóváhagyott árak egyszeri alkalmazása [ÍRÁS]')
+    .option('--yes', 'A konkrét előnézet jóváhagyása')
+    .action(async (operationId: string, opts: { yes?: boolean }) => {
+      if (!opts.yes) failCli('Nézd át az előnézetet, majd a jóváhagyáshoz add meg a --yes kapcsolót.', 2)
+      const id = priceOperationId(operationId)
+      const plan = await client.products.applyPricePlan(id).catch(err => failCli(err, 1, {
+        hint: `Ellenőrizd a művelet állapotát: haszno products price-status ${id}`,
+      }))
+      printPricePlan(plan, program.opts().json)
+    })
+
+  products.command('price-status <operationId>')
+    .description('Árazási művelet eredménye, időtúllépés után is')
+    .action(async (operationId: string) => {
+      const plan = await client.products.pricePlanStatus(priceOperationId(operationId)).catch(handleError)
+      printPricePlan(plan, program.opts().json)
     })
 
   // ── describe ──────────────────────────────────────────────────────────────

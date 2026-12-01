@@ -263,6 +263,16 @@ export interface MarketImportResult {
   total: number
 }
 
+export interface RecommendedPricePlan {
+  operationId: string
+  shopId: number
+  status: 'preview' | 'applied' | 'expired'
+  expiresAt: string
+  appliedAt: string | null
+  total: number
+  changes: { productId: number; oldPriceGross: number; newPriceGross: number }[]
+}
+
 export interface ApplyPricesResult {
   changed: number
   total: number
