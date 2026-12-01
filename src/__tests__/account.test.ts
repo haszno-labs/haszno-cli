@@ -161,13 +161,15 @@ describe('account doctor', () => {
       baseUrl: 'https://diagnostics.example', apiKey, fetch: http,
     } })
     const output = captureOutput()
+    const previousExitCode = process.exitCode
     try {
       const exit = mockExit()
       try {
         const run = program.parseAsync(['account', 'doctor', ...flags], { from: 'user' })
-        if (expectedExit === undefined) {
+        if (expectedExit !== 2) {
           await run
           expect(exit).not.toHaveBeenCalled()
+          expect(process.exitCode).toBe(expectedExit ?? previousExitCode)
         } else {
           await expect(run).rejects.toThrow('process.exit called')
           expect(exit).toHaveBeenCalledWith(expectedExit)
@@ -177,6 +179,7 @@ describe('account doctor', () => {
       }
       return { text: output.text(), calls: http.mock.calls }
     } finally {
+      process.exitCode = previousExitCode
       output.restore()
     }
   }

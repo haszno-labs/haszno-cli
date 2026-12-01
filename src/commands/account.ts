@@ -707,7 +707,8 @@ export function registerAccountCommands(
         }
         if (failed.length) process.stdout.write(`\nSikertelen kötelező ellenőrzések: ${failed.join(', ')}\n`)
       }
-      if (failed.length) exitCli(1)
+      // Let piped stdout drain before the process exits.
+      if (failed.length) process.exitCode = 1
     })
 
   // version ──────────────────────────────────────────────────────────────────

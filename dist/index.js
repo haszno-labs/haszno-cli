@@ -2978,7 +2978,7 @@ Tipp: ${message}${command ? ` \u2192 ${command}` : ""}
 Sikertelen k\xF6telez\u0151 ellen\u0151rz\xE9sek: ${failed.join(", ")}
 `);
     }
-    if (failed.length) exitCli(1);
+    if (failed.length) process.exitCode = 1;
   });
   account.command("version").description("CLI verzio es API kapcsolat ellenorzese / CLI version + connectivity check").action(async (_opts, cmd) => {
     let cliVersion = "0.1.0";
