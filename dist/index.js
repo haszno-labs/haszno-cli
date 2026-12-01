@@ -6771,6 +6771,59 @@ import { readFileSync as readFileSync7, writeFileSync as writeFileSync3, mkdirSy
 import { homedir as homedir2 } from "os";
 import { join as join3 } from "path";
 import readline3 from "readline";
+
+// src/commands/capabilities.ts
+import { InvalidArgumentError as InvalidArgumentError2 } from "commander";
+import { stripVTControlCharacters } from "util";
+function terminalText(value) {
+  return typeof value === "string" ? stripVTControlCharacters(value).replace(/[\p{Cc}\p{Cf}]/gu, "") : "";
+}
+function registerCapabilityCommands(program2, httpOpts) {
+  program2.command("capabilities").description("Haszno k\xE9pess\xE9gek keres\xE9se feladat alapj\xE1n").command("search <query>").description("Javasolt MCP-eszk\xF6z, CLI-parancs, sz\xFCks\xE9ges jogosults\xE1g \xE9s kock\xE1zat").option("--limit <n>", "Tal\xE1latok sz\xE1ma (1\u20135, alap\xE9rtelmezett: 3)", (value) => {
+    if (!/^[1-5]$/.test(value)) throw new InvalidArgumentError2("A limit 1 \xE9s 5 k\xF6z\xF6tti eg\xE9sz sz\xE1m.");
+    return Number(value);
+  }).action(async (query, opts, cmd) => {
+    const json = cmd.optsWithGlobals().json === true;
+    const q = query.trim();
+    if (!q || q.length > 160) return failCli("A keres\xE9s 1\u2013160 karakter lehet.", 2, { json });
+    const params = new URLSearchParams({ q });
+    if (opts.limit !== void 0) params.set("limit", String(opts.limit));
+    try {
+      const result = await get(`/api/agent/capabilities?${params}`, httpOpts);
+      if (result?.schemaVersion !== 1 || !Array.isArray(result.matches)) {
+        return failCli("A szerver nem adott t\xE1mogatott k\xE9pess\xE9gjegyz\xE9ket.", 1, { json, code: "capabilities_unavailable" });
+      }
+      if (json) {
+        process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+      } else {
+        if (result.fallback) process.stdout.write(terminalText(result.fallback) + "\n");
+        for (const match of result.matches) {
+          if (!match || typeof match !== "object") continue;
+          const access = match.access === "blocked" ? "tiltott \u2014 \xEDr\xE1si (write) token sz\xFCks\xE9ges" : match.access !== "allowed" ? "ismeretlen hozz\xE1f\xE9r\xE9s" : match.risk === "confirm" ? "j\xF3v\xE1hagy\xE1s sz\xFCks\xE9ges" : match.risk === "read" ? "olvashat\xF3" : "ellen\u0151rizd a kock\xE1zatot a futtat\xE1s el\u0151tt";
+          process.stdout.write(`${terminalText(match.title) || terminalText(match.id) || "N\xE9vtelen k\xE9pess\xE9g"} \u2014 ${access}
+`);
+          if (match.mcp) process.stdout.write(`  MCP: ${terminalText(match.mcp)}
+`);
+          if (match.cli) process.stdout.write(`  CLI: ${terminalText(match.cli)}
+`);
+          if (match.guidance) process.stdout.write(`  ${terminalText(match.guidance)}
+`);
+        }
+      }
+    } catch (error) {
+      if (error instanceof HasznoApiError && error.status === 404) {
+        return failCli(
+          "A szerver m\xE9g nem k\xEDn\xE1l k\xE9pess\xE9gkeres\u0151t. Tartal\xE9k: haszno api ls <query>.",
+          1,
+          { json, code: "capabilities_unavailable" }
+        );
+      }
+      return failCli(error, 1, { json });
+    }
+  });
+}
+
+// src/commands/api.ts
 var CACHE_DIR = join3(homedir2(), ".config", "haszno", "cache");
 var CACHE_FILE = join3(CACHE_DIR, "openapi.json");
 var CACHE_TTL_MS = 10 * 60 * 1e3;
@@ -7058,6 +7111,7 @@ function isRawJson(_result) {
   return false;
 }
 function registerApiCommands(program2, clientOpts) {
+  registerCapabilityCommands(program2, clientOpts);
   const api = program2.command("api").description("Haszno API \u2014 runtime OpenAPI-alap\xFA generikus h\xEDv\xE1sok");
   api.command("ls [query]").description("List\xE1zza az el\xE9rhet\u0151 API v\xE9gpontokat (forr\xE1s: /api/openapi.json)").option("--tag <tag>", "sz\u0171r\xE9s tag alapj\xE1n").option("--risk <szint>", "sz\u0171r\xE9s kock\xE1zati szint alapj\xE1n: read|write|confirm|blocked").option("--refresh", "gyors\xEDt\xF3t\xE1r megker\xFCl\xE9se, friss let\xF6lt\xE9s").action(async (query, opts, cmd) => {
     await cmdApiLs(query, { ...opts, json: isJsonMode12(cmd), ...clientOpts });
