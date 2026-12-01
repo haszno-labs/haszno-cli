@@ -120,7 +120,7 @@ function assertOk(
   method: string,
   path: string,
 ): void {
-  if (r.status === 200 || r.status === 201 || r.status === 204) return
+  if (r.status >= 200 && r.status < 300) return
   const apiMsg = r.json && typeof r.json === 'object' && r.json !== null
     ? (r.json as Record<string, unknown>)['error'] ?? (r.json as Record<string, unknown>)['message']
     : undefined

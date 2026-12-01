@@ -545,15 +545,22 @@ describe('cmdAdminDeployStatus', () => {
 // ── cmdAdminDeploy ────────────────────────────────────────────────────────────
 
 describe('cmdAdminDeploy', () => {
-  it('calls POST /deploy with ref body and --yes', async () => {
-    const fetchMock = mkFetch({ id: 'dep_1', state: 'queued' })
-    await captureStdout(() =>
-      cmdAdminDeploy(
-        { adminToken: SAMPLE_TOKEN, _env: {}, _readConfig: () => ({}), ref: 'main', _fetch: fetchMock },
-        false,
-        true,
-      ),
-    )
+  it('accepts a queued release request returned as HTTP 202', async () => {
+    const queued = { requestId: 'dep_1', status: 'pending' }
+    const fetchMock = mkFetch(queued, 202)
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('unexpected CLI exit') })
+    try {
+      const output = await captureStdout(() =>
+        cmdAdminDeploy(
+          { adminToken: SAMPLE_TOKEN, _env: {}, _readConfig: () => ({}), ref: 'main', _fetch: fetchMock },
+          true,
+          true,
+        ),
+      )
+      expect(JSON.parse(output)).toEqual(queued)
+    } finally {
+      exit.mockRestore()
+    }
     const call = (fetchMock as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit]
     expect(call[0]).toContain('/deploy')
     expect(call[0]).not.toContain('/deploy/status')
