@@ -2888,6 +2888,7 @@ Token elmentve: ${configPath}
       }
     }
     const { isShop, me: identity, ...checks } = await checkDoctor(httpOpts, {
+      ...opts,
       deep: opts.deep || required.includes("mcpTools")
     });
     const { credentialMode, api, auth, mcp, mcpTools } = checks;

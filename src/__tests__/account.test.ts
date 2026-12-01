@@ -153,12 +153,12 @@ describe('account doctor', () => {
     }
   })
 
-  async function doctorWith(responses: Response[], flags: string[], expectedExit?: number) {
+  async function doctorWith(responses: Response[], flags: string[], expectedExit?: number, apiKey = 'haszno_fixture_token') {
     const http = vi.fn<typeof fetch>()
     for (const response of responses) http.mockResolvedValueOnce(response)
     const program = new Command().option('--json').exitOverride()
     registerAccountCommands(program, makeClient(), { httpOpts: {
-      baseUrl: 'https://diagnostics.example', apiKey: 'haszno_fixture_token', fetch: http,
+      baseUrl: 'https://diagnostics.example', apiKey, fetch: http,
     } })
     const output = captureOutput()
     try {
@@ -199,6 +199,16 @@ describe('account doctor', () => {
       [Response.json({ ok: true }), new Response(null, { status: 401 })], ['--json', '--strict', '--require', 'api'],
     )
     expect(JSON.parse(text).strict).toEqual({ required: ['api'], failed: [] })
+  })
+
+  it('explains why strict MCP verification fails for an authenticated legacy key', async () => {
+    const { text } = await doctorWith(
+      [Response.json({ ok: true }), Response.json(identity)], ['--json', '--require', 'mcp'], 1, 'legacy-fixture-key',
+    )
+    expect(JSON.parse(text)).toMatchObject({
+      mcp: { status: 'skipped' }, strict: { failed: ['mcp'] },
+      diagnosis: { status: 'action_required', nextSteps: [{ code: 'use_shop_token' }] },
+    })
   })
 
   it('fails strict deep mode if the tool list cannot be checked', async () => {
