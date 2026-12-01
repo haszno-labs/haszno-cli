@@ -24,6 +24,22 @@ npx haszno-install
 npm install -g github:haszno-labs/haszno-cli
 ```
 
+### Automatic CLI updates (Linux with systemd)
+
+For a global npm installation in a user-owned prefix, run `haszno update enable` once.
+A single user timer checks the public npm registry every six hours, with a short delay to spread network traffic.
+It installs only newer compatible stable `@haszno/cli` versions (patch releases on 0.x), without sudo or npm lifecycle scripts.
+Before installation, the downloaded archive must match the SHA-512 checksum on the corresponding Haszno CLI GitHub release.
+It does not update or restart the MCP server, Claude Code, or the editor listener.
+Use `haszno update status` to inspect the timer and `haszno update disable` to stop future checks.
+The timer runs while your systemd user manager is running; a missed scheduled check can run when it next starts.
+
+## Help for people and agents
+
+- `haszno help` — quick start; `haszno --help` — all commands.
+- `haszno help products list` — detailed help for a nested command.
+- `haszno help --json` — versioned, offline command discovery. Pass a command path, e.g. `haszno help products list --json`, to see its arguments, options and child commands.
+
 ## Authentication — two modes
 
 The CLI selects its mode automatically based on the credential you provide.
@@ -157,6 +173,56 @@ haszno shop reservations
 
 ---
 
+## Beszállítói termékfeltöltés agentből
+
+Szükséges: a saját éles Haszno-munkaterületed és egy `write` jogosultságú Haszno API-kulcs
+(`HASZNO_API_TOKEN` vagy a mentett `haszno login`). A jóváhagyott beszállítói jelentkezést
+a Haszno adminnak egyszer a fiókhoz kell kötnie. Az e-mail egyezése önmagában nem engedély.
+
+```bash
+# Ezek a parancsok csak validálnak; nem tesznek közzé semmit.
+haszno supplier upload --target bazaar --input @bazar.json --json
+haszno supplier upload --target webshop --input @webshop.json --json
+
+# Csak akkor add meg a --yes-t, ha jóváhagytad a megfelelő feltöltést.
+haszno supplier upload --target bazaar --input @bazar.json --yes --json
+haszno supplier upload --target webshop --input @webshop.json --yes --json
+```
+
+Az `--input` inline JSON-t és `-` bemenetet (stdin) is elfogad. Hálózati hiba után előbb
+ellenőrizd, hogy létrejött-e a hirdetés vagy piszkozat; az agent ne küldje újra automatikusan.
+
+- **Bazár:** aktív hirdetést tesz közzé a meglévő eladói beállításokkal és korlátokkal.
+  A valós kategóriákat a `haszno shop categories --json` mutatja. Példa `bazar.json`:
+
+  ```json
+  {
+    "category": "otthon_butor", "title": "Fehér asztali lámpa", "description": "Új, fehér asztali lámpa.",
+    "priceGross": 8990, "negotiable": false, "condition": "uj", "county": "Budapest", "city": "Budapest",
+    "images": [], "contactName": "A kapcsolattartó neve", "contactEmail": "supplier@example.com",
+    "showPhone": false, "resellable": false, "partnerCommissionPct": 0
+  }
+  ```
+
+- **Webshop:** a megadott saját Haszno–Medusa webshopba **piszkozatot** ment, nem teszi
+  vásárolhatóvá. A termék készletét és közzétételét külön kell beállítani. A pénznem `HUF`
+  vagy `EUR`; a `price` egész forintban vagy euróban értendő (pl. `24.90`, nem centben). Példa `webshop.json`:
+
+  ```json
+  {
+    "webshopSlug": "sajat-bolt", "sku": "LAMPA-001", "title": "Fehér asztali lámpa",
+    "description": "Új, fehér asztali lámpa.", "price": 8990, "currency": "HUF", "images": []
+  }
+  ```
+
+Termékfotó: `haszno supplier image ./lampa.jpg --yes --json`. A visszakapott
+`/api/shop/images/...` URL-t add a termék `images` tömbjéhez. Csak a saját fiók képei használhatók.
+
+A Haszno admin az elfogadott jelentkezést az adminvédett
+`PATCH /api/partners/applications/:id` hívással kötheti igazolt fiókhoz,
+`{"status":"elfogadva","accountUserId":123}` törzzsel. Az admin ellenőrzi a
+beszállító és a fiók kapcsolatát; a szerver külön ellenőrzi az e-mail egyezését is.
+
 ## Usage
 
 ```bash
@@ -263,6 +329,10 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno booking appointments --from --to` | shop token | List appointments in a date range |
 
 ---
+
+## Restaurant site
+
+`haszno restaurant site --json` reads the authenticated shop's restaurant, its publication status, ordering and admin URLs, and menu through the Haszno MCP server. It needs a shop token and does not write data. The ordering URL is `null` until the site is published. Without a Munchi integration, the listing URL is also `null`; a listing URL does not confirm that Munchi has published it.
 
 ## Webshop editor — pages, widgets, brand
 

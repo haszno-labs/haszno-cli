@@ -24,6 +24,22 @@ npx haszno-install
 npm install -g github:haszno-labs/haszno-cli
 ```
 
+### Automatikus CLI-frissítés (Linux, systemd)
+
+Felhasználói npm-prefixbe globálisan telepített CLI-nél egyszer futtasd: `haszno update enable`.
+Egy felhasználói időzítő hatóránként ellenőrzi a nyilvános npm-nyilvántartást, kis véletlenített késleltetéssel.
+Csak újabb, kompatibilis stabil `@haszno/cli` verziót telepít (0.x esetén csak javítókiadást), sudo és npm telepítési szkriptek nélkül.
+A letöltött csomagot telepítés előtt összeveti a Haszno CLI GitHub-kiadás SHA-512 ellenőrzőösszegével.
+Az MCP szervert, a Claude Code-ot és a szerkesztő háttérfigyelőjét nem frissíti és nem indítja újra.
+Állapot: `haszno update status`. Kikapcsolás: `haszno update disable`.
+Az időzítő a systemd felhasználói példányával együtt fut; a kimaradt ütemezett ellenőrzés a következő induláskor pótolható.
+
+## Súgó felhasználóknak és agenteknek
+
+- `haszno help` — gyors kezdés; `haszno --help` — az összes parancs.
+- `haszno help products list` — részletes súgó egy alparancshoz.
+- `haszno help --json` — verziózott, offline parancslista. Például a `haszno help products list --json` az alparancs argumentumait, opcióit és további alparancsait adja vissza.
+
 ## Hitelesítés — kétféle mód
 
 A CLI automatikusan választja ki a módot a megadott credential alapján.
@@ -182,7 +198,12 @@ haszno products list --json | jq '.[] | .name'
 | `--api-url <url>` | API URL felülírása (env: `HASZNO_API_URL`) |
 | `--api-key <key>` | API kulcs felülírása (env: `HASZNO_API_KEY` vagy `HASZNO_API_TOKEN`) |
 
-A `haszno account doctor --json` külön mutatja az API elérhetőségét (`api.status`), a hitelesítés eredményét és a token hatókörét (`auth`), valamint a hosztolt MCP kézfogását (`mcp.status`). MCP-próba csak ellenőrzött bolt-tokennel fut, és nem hív eszközt. A korábbi `apiOk` mező továbbra is az azonosítás sikerét jelzi.
+A `haszno account doctor --json` külön mutatja az API elérhetőségét (`api.status`), a hitelesítés eredményét és a token hatókörét (`auth`), valamint a hosztolt MCP kézfogását (`mcp.status`). A `diagnosis.nextSteps` futtatható következő lépést javasol, ahol ez lehetséges. A `permissions` a token hatóköre alapján külön mutatja a parancsok és parancscsoportok jogosultságát; nem futtatja a parancsokat, és nem vizsgálja egy adott erőforrás tulajdonjogát. A korábbi `apiOk` mező továbbra is az azonosítás sikerét jelzi.
+
+- `haszno account doctor --redact --json`: a megosztható kimenet nem tartalmazza a nevet, e-mail-címet, boltnevet vagy boltazonosítót.
+- `haszno account doctor --deep`: sikeres MCP-kézfogás után ellenőrzi az eszközlista első oldalát. Nem futtat eszközt, és nem végez üzleti írási műveletet.
+
+A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitás miatt maradnak; a konkrét token hatóköre szerinti döntéshez a `permissions` mezőt használd.
 
 `--json` esetén a parancshibák az stderr-re kerülnek `error` és `code` mezővel, HTTP-hibánál az elérhető `status`, `requestId` és `hint` mezőkkel. A kilépési kódok változatlanok.
 
@@ -252,6 +273,10 @@ A konfigurációs fájlt a CLI csak akkor olvassa be, ha sem jelző, sem környe
 A fájl `chmod 600` jogosultsággal íródik — csak a te felhasználód olvashatja.
 
 ---
+
+## Étteremoldal
+
+A `haszno restaurant site --json` a Haszno MCP-n keresztül olvassa ki a bejelentkezett bolt saját éttermét, a közzététel állapotát, a rendelési és admincímet, valamint az étlapot. Bolt-token kell hozzá, adatot nem módosít. A rendelési cím közzétételig `null`. Munchi-integráció nélkül a listázás címe is `null`; a megadott cím önmagában nem jelenti, hogy a listázás már él.
 
 ## Webshop-szerkesztő — oldalak, widgetek, márka
 

@@ -34,6 +34,8 @@ export interface HttpOptions {
   retryDelayMs?: number
   /** max retry attempts */
   maxRetries?: number
+  /** Set to false for writes where a timeout does not prove that nothing was saved. */
+  retry?: false
   /** request timeout ms */
   timeoutMs?: number
   /** config-file reader; defaults to ~/.config/haszno/config.json (override in tests) */
@@ -72,7 +74,7 @@ export async function request<T>(
   const url = `${conn.baseUrl}${path}`
   const fetchFn = opts.fetch ?? fetch
 
-  const maxRetries = opts.maxRetries ?? 3
+  const maxRetries = opts.retry === false ? 1 : (opts.maxRetries ?? 3)
   const retryDelayMs = opts.retryDelayMs ?? 500
   const timeoutMs = opts.timeoutMs ?? 30_000
 
