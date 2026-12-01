@@ -10,7 +10,7 @@ import {
   put,
   request,
   setCurrentCommandPath
-} from "./chunk-U6YS466B.js";
+} from "./chunk-UNW2DYTP.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -21,6 +21,58 @@ import {
 
 // src/index.ts
 import { Command as Command2, CommanderError } from "commander";
+
+// package.json
+var package_default = {
+  name: "@haszno/cli",
+  version: "0.8.1",
+  description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
+  license: "MIT",
+  type: "module",
+  main: "./dist/index.js",
+  types: "./dist/index.d.ts",
+  bin: {
+    haszno: "dist/index.js"
+  },
+  exports: {
+    ".": {
+      import: {
+        types: "./dist/index.d.ts",
+        default: "./dist/index.js"
+      }
+    }
+  },
+  files: [
+    "dist",
+    "README.md",
+    "README.hu.md"
+  ],
+  scripts: {
+    build: "tsup",
+    dev: "tsup --watch",
+    typecheck: "tsc --noEmit",
+    test: "vitest run --passWithNoTests"
+  },
+  dependencies: {
+    commander: "^12.1.0"
+  },
+  devDependencies: {
+    "@types/node": "^22.20.5",
+    tsup: "^8.3.0",
+    typescript: "^5.5.4",
+    vitest: "^2.1.4"
+  },
+  engines: {
+    node: ">=20"
+  },
+  repository: {
+    type: "git",
+    url: "git+https://github.com/haszno-labs/haszno-cli.git"
+  },
+  publishConfig: {
+    access: "public"
+  }
+};
 
 // src/client/index.ts
 var ShopTokenNotSupportedError = class extends Error {
@@ -484,8 +536,8 @@ function writeCliError(err, { json = jsonMode(), code, human } = {}) {
   if (hint) process.stderr.write(`  \u2192 ${hint}
 `);
 }
-function failCli(err, exitCode = 1, options) {
-  writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options });
+function failCli(err, exitCode = 1, options2) {
+  writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options2 });
   exitCli(exitCode);
 }
 var CliExit = class extends Error {
@@ -2257,7 +2309,8 @@ async function callMcpTool(name, args, opts = {}) {
 }
 
 // src/client/doctor.ts
-async function checkDoctor(opts) {
+var MCP_VERSION = "2025-03-26";
+async function checkDoctor(opts, { deep = false } = {}) {
   const conn = resolveConnection(opts, process.env, opts.readConfig);
   const isShop = isShopToken(conn.apiKey);
   const credentialMode = isShop ? "shop-token (Bearer)" : conn.apiKey ? "api-key (x-api-key)" : conn.basicAuth ? "Basic" : "nincs hiteles\xEDt\xE9s";
@@ -2301,23 +2354,94 @@ async function checkDoctor(opts) {
     }) : Promise.resolve({ status: "missing" })
   ]);
   let mcp = { status: "skipped" };
+  let mcpTools = deep ? { status: "skipped" } : void 0;
   if (isShop && authCheck.status === "ok") {
-    mcp = await probe("/api/mcp", {
+    const rpcHeaders = { ...headers, Accept: "application/json, text/event-stream", "Content-Type": "application/json" };
+    let protocolVersion;
+    let sessionId = null;
+    const sessionHeaders = () => ({
+      ...rpcHeaders,
+      ...protocolVersion && /^\d{4}-\d{2}-\d{2}$/.test(protocolVersion) ? { "MCP-Protocol-Version": protocolVersion } : {},
+      ...sessionId ? { "Mcp-Session-Id": sessionId } : {}
+    });
+    const rpc = (message, read) => probe("/api/mcp", {
       method: "POST",
-      headers: { ...headers, Accept: "application/json, text/event-stream", "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
-        protocolVersion: "2025-03-26",
-        capabilities: {},
-        clientInfo: { name: "haszno-cli-doctor", version: "1" }
-      } })
-    }, async (response) => {
+      headers: sessionHeaders(),
+      body: JSON.stringify({ jsonrpc: "2.0", ...message })
+    }, read);
+    mcp = await rpc({ id: 1, method: "initialize", params: {
+      protocolVersion: MCP_VERSION,
+      capabilities: {},
+      clientInfo: { name: "haszno-cli-doctor", version: "1" }
+    } }, async (response) => {
       const answer = parseRpcBody(await response.text());
-      return answer?.jsonrpc === "2.0" && answer.id === 1 && !answer.error && typeof answer.result?.protocolVersion === "string";
+      const version = answer?.result?.protocolVersion;
+      if (answer?.jsonrpc !== "2.0" || answer.id !== 1 || answer.error || typeof version !== "string") return false;
+      protocolVersion = version;
+      sessionId = response.headers.get("Mcp-Session-Id");
+      return true;
+    });
+    if (deep && mcp.status === "ok") {
+      if (protocolVersion !== MCP_VERSION) {
+        mcpTools = { status: "unsupported_protocol" };
+      } else {
+        const ready = await rpc({ method: "notifications/initialized" }, async (response) => {
+          void response.body?.cancel().catch(() => {
+          });
+          return response.status === 202;
+        });
+        if (ready.status !== "ok") {
+          mcpTools = ready;
+        } else {
+          let listedTools = 0;
+          let hasMore = false;
+          const list = await rpc({ id: 2, method: "tools/list" }, async (response) => {
+            const answer = parseRpcBody(await response.text());
+            const tools = answer?.result?.tools;
+            if (answer?.jsonrpc !== "2.0" || answer.id !== 2 || answer.error || !Array.isArray(tools) || !tools.every((tool) => typeof tool?.name === "string" && tool.name.length > 0)) return false;
+            listedTools = tools.length;
+            hasMore = typeof answer.result?.nextCursor === "string";
+            return true;
+          });
+          mcpTools = list.status === "ok" ? { ...list, listedTools, hasMore } : list;
+        }
+      }
+    }
+    if (sessionId) await probe("/api/mcp", { method: "DELETE", headers: sessionHeaders() }, async (response) => {
+      void response.body?.cancel().catch(() => {
+      });
+      return true;
     });
   }
   const apiOk = authCheck.status === "ok";
   const apiError = apiOk ? null : authCheck.status === "missing" ? "Nincs bejelentkezve" : authCheck.httpStatus ? `HTTP ${authCheck.httpStatus} (${authCheck.status})` : authCheck.status;
-  return { isShop, credentialMode, apiOk, apiError, me, api, auth: { ...authCheck, scope: me.tokenScope ?? null }, mcp };
+  return {
+    isShop,
+    credentialMode,
+    apiOk,
+    apiError,
+    me,
+    api,
+    auth: { ...authCheck, scope: me.tokenScope ?? null },
+    mcp,
+    ...mcpTools && { mcpTools }
+  };
+}
+function doctorPermissions(isShop, auth) {
+  const read = ["products list", "orders list", "proposals list", "shop my"];
+  const write = ["proposals propose", "shop post", "shop edit", "shop pause", "shop activate", "shop sold", "shop renew", "shop delete"];
+  const restricted = ["proposals approve", "proposals reject", "proposals rollback", "rules", "feeds", "account settings", "import"];
+  function capabilities(commands, access) {
+    const reason = access === "restricted" && isShop ? "shop_token_restricted" : auth.status !== "ok" ? "identity_unverified" : !isShop || auth.scope !== "read" && auth.scope !== "write" ? "scope_unverified" : access === "write" && auth.scope !== "write" ? "requires_write_scope" : "verified_scope";
+    const status = reason === "verified_scope" ? "allowed" : reason === "shop_token_restricted" || reason === "requires_write_scope" ? "blocked" : "unknown";
+    return commands.map((command) => ({ command, status, reason }));
+  }
+  return [
+    { command: "shop search", status: "allowed", reason: "public" },
+    ...capabilities(read, "read"),
+    ...capabilities(write, "write"),
+    ...capabilities(restricted, "restricted")
+  ];
 }
 
 // src/commands/account.ts
@@ -2461,7 +2585,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-QISVOT6B.js");
+        const { post: httpPost } = await import("./http-TZQEYX4H.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -2549,12 +2673,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-QM7YIT3B.js");
-    const { isShopToken: isShopToken2 } = await import("./http-QISVOT6B.js");
+    const { isShopToken: isShopToken2 } = await import("./http-TZQEYX4H.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-QISVOT6B.js");
+        const { get: httpGet } = await import("./http-TZQEYX4H.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson3(me);
@@ -2732,7 +2856,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-QISVOT6B.js");
+      const { get: httpGet } = await import("./http-TZQEYX4H.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(me);
@@ -2752,15 +2876,45 @@ Token elmentve: ${configPath}
       handleError2(err);
     }
   });
-  account.command("doctor").description("API-kapcsolat, hiteles\xEDt\xE9s, token hat\xF3k\xF6r \xE9s MCP ellen\u0151rz\xE9se").action(async (_opts, cmd) => {
-    const { isShop, ...checks } = await checkDoctor(httpOpts);
-    const { credentialMode, me, api, auth, mcp } = checks;
+  account.command("doctor").description("API-kapcsolat, hiteles\xEDt\xE9s, token hat\xF3k\xF6r \xE9s MCP ellen\u0151rz\xE9se").option("--redact", "Fi\xF3k- \xE9s boltazonos\xEDt\xF3k kihagy\xE1sa a megoszthat\xF3 diagn\xF3zisb\xF3l").option("--deep", "Az MCP-eszk\xF6zlista ellen\u0151rz\xE9se eszk\xF6z\xF6k futtat\xE1sa n\xE9lk\xFCl").action(async (opts, cmd) => {
+    const { isShop, me: identity, ...checks } = await checkDoctor(httpOpts, opts);
+    const { credentialMode, api, auth, mcp, mcpTools } = checks;
+    const me = opts.redact ? { tokenScope: identity.tokenScope } : identity;
+    const permissions = doctorPermissions(isShop, auth);
+    const nextSteps = [];
+    if (api.status !== "ok") nextSteps.push({
+      code: "check_api",
+      message: "Az API \xE1llapotpr\xF3b\xE1ja sikertelen. Ellen\u0151rizd a c\xEDmet \xE9s az el\xE9rhet\u0151s\xE9get.",
+      command: "haszno account ping"
+    });
+    if (auth.status === "missing" || auth.status === "unauthenticated") nextSteps.push({
+      code: "login",
+      message: "Nincs \xE9rv\xE9nyes hiteles\xEDt\xE9s. Jelentkezz be \xFAjra.",
+      command: "haszno login"
+    });
+    else if (auth.status !== "ok") nextSteps.push({
+      code: "check_auth",
+      message: "A fi\xF3k azonos\xEDt\xE1sa nem siker\xFClt.",
+      command: "haszno account me"
+    });
+    if (mcpTools?.status === "unsupported_protocol") nextSteps.push({
+      code: "update_cli",
+      message: "Az MCP-szerver m\xE1s protokollverzi\xF3t haszn\xE1l. Ellen\u0151rizd, van-e frissebb Haszno CLI."
+    });
+    else if ([mcp, mcpTools].some((check) => check && check.status !== "ok" && check.status !== "skipped")) nextSteps.push({
+      code: "check_mcp",
+      message: "Az MCP-pr\xF3ba nem siker\xFClt. N\xE9zd meg a k\xFCl\xF6n MCP-st\xE1tuszt."
+    });
     const groups = isShop ? ["products (read)", "orders (read)", "proposals list/propose", "shop (scope-gated)", "account me/doctor"] : ["products", "orders", "proposals (all)", "shop", "account", "rules", "feeds", "settings", "catalogue"];
     const blocked = isShop ? ["proposals approve/reject/rollback", "rules", "feeds", "settings", "import-list", "billing"] : [];
     const data = {
       ...checks,
+      me,
       availableCommandGroups: groups,
-      blockedForShopToken: blocked
+      blockedForShopToken: blocked,
+      redacted: Boolean(opts.redact),
+      diagnosis: { status: nextSteps.length ? "action_required" : "ok", nextSteps },
+      permissions
     };
     if (getJsonFlag(cmd)) {
       printJson3(data);
@@ -2772,22 +2926,35 @@ Token elmentve: ${configPath}
 `);
       process.stdout.write(`Hiteles\xEDt\xE9s:     ${status(auth)}
 `);
-      process.stdout.write(`MCP kapcsolat:   ${status(mcp)}
+      process.stdout.write(`MCP k\xE9zfog\xE1s:    ${status(mcp)}
 `);
+      if (mcpTools) {
+        const count = "listedTools" in mcpTools ? ` \u2013 ${mcpTools.listedTools} eszk\xF6z az els\u0151 oldalon${mcpTools.hasMore ? ", van tov\xE1bbi oldal" : ""}` : "";
+        process.stdout.write(`MCP eszk\xF6zlista: ${status(mcpTools)}${count}
+`);
+      }
       if (me.name) process.stdout.write(`Felhaszn\xE1l\xF3:     ${me.name}${me.shopName ? ` (${me.shopName})` : ""}
 `);
       if (me.tokenScope) process.stdout.write(`Token hat\xF3k\xF6r:   ${me.tokenScope}
 `);
-      process.stdout.write("\nEl\xE9rhet\u0151 parancscsoportok:\n");
-      for (const g of groups) process.stdout.write(`  \u2713 haszno ${g}
-`);
-      if (blocked.length > 0) {
-        process.stdout.write("\nLetiltott (bolt-token korl\xE1toz\xE1s):\n");
-        for (const b of blocked) process.stdout.write(`  \u2717 ${b}
+      const labels = {
+        public: "Nyilv\xE1nos",
+        verified_scope: "A token hat\xF3k\xF6re engedi",
+        requires_write_scope: "\xCDr\xE1si (write) token kell",
+        shop_token_restricted: "Bolt-token nem el\xE9g: m\xE1s hiteles\xEDt\xE9s kell",
+        identity_unverified: "Nem ellen\u0151rz\xF6tt: nincs igazolt fi\xF3k",
+        scope_unverified: "Nem ellen\u0151rz\xF6tt ezzel a hiteles\xEDt\xE9ssel"
+      };
+      process.stdout.write("\nParancsjogosults\xE1gok (a hat\xF3k\xF6r alapj\xE1n; nem futtattuk a parancsokat):\n");
+      for (const [reason, label] of Object.entries(labels)) {
+        const commands = permissions.filter((permission) => permission.reason === reason).map((permission) => permission.command);
+        if (commands.length) process.stdout.write(`  ${label}: ${commands.join(", ")}
 `);
       }
-      if (auth.status === "missing" || auth.status === "unauthenticated") {
-        process.stdout.write("\nTipp: futtasd a `haszno login` parancsot a hiteles\xEDt\xE9s meg\xFAj\xEDt\xE1s\xE1hoz.\n");
+      for (const { message, command } of nextSteps) {
+        process.stdout.write(`
+Tipp: ${message}${command ? ` \u2192 ${command}` : ""}
+`);
       }
     }
   });
@@ -2818,7 +2985,7 @@ Token elmentve: ${configPath}
   const tokens = program2.command("tokens").description("API tokenek kezel\xE9se");
   tokens.command("list").description("Akt\xEDv API tokenek list\xE1ja (session-alap\xFA hiteles\xEDt\xE9s sz\xFCks\xE9ges)").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-QISVOT6B.js");
+      const { get: httpGet } = await import("./http-TZQEYX4H.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(items);
@@ -2846,7 +3013,7 @@ Token elmentve: ${configPath}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-QISVOT6B.js");
+      const { del: httpDel } = await import("./http-TZQEYX4H.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson3(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -5779,6 +5946,20 @@ ${fmtResource(result)}
   });
 }
 
+// src/commands/restaurant.ts
+function registerRestaurantCommands(program2, options2) {
+  program2.command("restaurant").description("Saj\xE1t \xE9tterem a Haszno rendszer\xE9ben").command("site").description("A saj\xE1t \xE9tterem rendel\xE9si \xE9s adminc\xEDme, k\xF6zz\xE9t\xE9teli \xE1llapota \xE9s \xE9tlapja").action(async (_options, cmd) => {
+    const json = cmd.optsWithGlobals().json === true;
+    try {
+      const answer = JSON.parse(await callMcpTool("haszno_restaurant_get_site", {}, options2));
+      process.stdout.write(JSON.stringify(answer, null, json ? 0 : 2) + "\n");
+    } catch (error) {
+      writeCliError(error instanceof SyntaxError ? new Error("A Haszno MCP nem \xE9rv\xE9nyes JSON-adatot adott vissza.") : error, { json });
+      process.exitCode = 1;
+    }
+  });
+}
+
 // src/commands/vaszon.ts
 import { spawn as spawn2 } from "child_process";
 import { randomBytes as randomBytes2 } from "crypto";
@@ -6116,19 +6297,19 @@ var VaszonAgent = class {
       return Promise.reject({ code: -32601, message: "Method not found" });
     }
     const call = params["toolCall"];
-    const options = (Array.isArray(params["options"]) ? params["options"] : []).filter(
+    const options2 = (Array.isArray(params["options"]) ? params["options"] : []).filter(
       (o) => isRecord(o) && typeof o["optionId"] === "string" && typeof o["kind"] === "string"
     );
     const rawName = toolNameOf(call);
     const toolId = typeof call["toolCallId"] === "string" ? call["toolCallId"] : "";
     if (!isHasznoTool(rawName) || !toolId) {
-      const reject = options.find((o) => o.kind === "reject_once");
+      const reject = options2.find((o) => o.kind === "reject_once");
       return Promise.resolve(reject ? { outcome: { outcome: "selected", optionId: reject.optionId } } : { outcome: { outcome: "cancelled" } });
     }
     const input = isRecord(call["rawInput"]) ? call["rawInput"] : {};
     this.upsertTool(toolId, rawName, { input });
     return new Promise((resolve) => {
-      this.permissions.set(toolId, { options, resolve });
+      this.permissions.set(toolId, { options: options2, resolve });
       this.emit({ type: "permission", id: toolId, toolId, tool: displayToolName(rawName), input });
     });
   }
@@ -6894,8 +7075,278 @@ function registerApiCommands(program2, clientOpts) {
   }
 }
 
+// src/commands/supplier.ts
+import { Option } from "commander";
+function registerSupplierCommands(program2, http) {
+  const supplier = program2.command("supplier").description("Term\xE9kfelt\xF6lt\xE9s j\xF3v\xE1hagyott besz\xE1ll\xEDt\xF3i fi\xF3kkal");
+  supplier.command("upload").description("Baz\xE1r-hirdet\xE9s vagy saj\xE1t Medusa-webshop term\xE9ke; alapb\xF3l csak el\u0151n\xE9zet").addOption(new Option("--target <target>", "felt\xF6lt\xE9s c\xE9lja").choices(["bazaar", "webshop"]).makeOptionMandatory()).requiredOption("--input <json|@file|->", "term\xE9k JSON, f\xE1jl vagy szabv\xE1nyos bemenet").option("--yes", "Baz\xE1r-hirdet\xE9s k\xF6zz\xE9t\xE9tele vagy Medusa-piszkozat l\xE9trehoz\xE1sa").action(async ({ target: target2, input, yes }, command) => {
+    const product = readJsonArg(input, "--input");
+    const action = !yes ? "preview" : target2 === "bazaar" ? "publish" : "upload";
+    const result = await request(
+      "POST",
+      `/api/shop/supplier-upload/${target2}/${action}`,
+      yes ? { confirm: true, product } : product,
+      // A timeout may happen after the server has already saved the product. Never retry a write.
+      yes ? { ...http, retry: false } : http
+    );
+    process.stdout.write(JSON.stringify(result, null, command.optsWithGlobals().json ? 0 : 2) + "\n");
+  });
+  supplier.command("image <file>").description("Term\xE9kfot\xF3 felt\xF6lt\xE9se a saj\xE1t Haszno-fi\xF3kba").option("--yes", "a f\xE1jl felt\xF6lt\xE9s\xE9nek j\xF3v\xE1hagy\xE1sa").action(async (file, { yes }, command) => {
+    if (!yes) failCli(
+      "A k\xE9p felt\xF6lt\xE9s\xE9hez add meg a --yes kapcsol\xF3t.",
+      2,
+      { json: Boolean(command.optsWithGlobals().json), code: "confirmation_required" }
+    );
+    const result = await uploadShopImage(file, http);
+    process.stdout.write(JSON.stringify(result, null, command.optsWithGlobals().json ? 0 : 2) + "\n");
+  });
+}
+
+// src/commands/update.ts
+import { execFileSync } from "child_process";
+import { createHash } from "crypto";
+import { constants, accessSync, mkdirSync as mkdirSync4, mkdtempSync, readFileSync as readFileSync8, realpathSync, renameSync, rmSync, statSync as statSync2, writeFileSync as writeFileSync4 } from "fs";
+import { homedir as homedir3, tmpdir } from "os";
+import { dirname as dirname2, isAbsolute, join as join4 } from "path";
+var packageName = "@haszno/cli";
+var unit = "haszno-cli-update";
+var registry = "https://registry.npmjs.org/";
+var releaseBase = "https://github.com/haszno-labs/haszno-cli/releases/download/";
+var managed = "# Managed by haszno update enable\n";
+var stableVersion = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/;
+function newerStableVersion(current, latest) {
+  if (typeof latest !== "string" || !stableVersion.test(latest) || !stableVersion.test(current)) return false;
+  const installed = current.split(".").map(Number);
+  const candidate = latest.split(".").map(Number);
+  if (candidate[0] !== installed[0] || installed[0] === 0 && candidate[1] !== installed[1]) return false;
+  const firstChange = candidate.findIndex((part, i) => part !== installed[i]);
+  return firstChange !== -1 && candidate[firstChange] > installed[firstChange];
+}
+function argument(path) {
+  if (!isAbsolute(path) || /[\x00-\x1f\x7f]/.test(path)) throw new Error("\xC9rv\xE9nytelen program\xFAtvonal.");
+  return '"' + path.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%") + '"';
+}
+function updateUnitFiles(node, cli) {
+  return {
+    [unit + ".service"]: `${managed}[Unit]
+Description=Haszno CLI friss\xEDt\xE9s
+
+[Service]
+Type=oneshot
+ExecStart=:${argument(node)} ${argument(cli)} update run
+TimeoutStartSec=4min
+`,
+    [unit + ".timer"]: `${managed}[Unit]
+Description=Haszno CLI friss\xEDt\xE9s keres\xE9se
+
+[Timer]
+OnStartupSec=2min
+OnCalendar=*-*-* 0/6:00:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
+`
+  };
+}
+function installedCli() {
+  const uid = process.getuid?.();
+  if (process.platform !== "linux" || !uid) throw new Error("Az automatikus friss\xEDt\xE9shez nem root Linux-felhaszn\xE1l\xF3 \xE9s systemd sz\xFCks\xE9ges.");
+  const cli = realpathSync(process.argv[1]);
+  const pkg = dirname2(dirname2(cli));
+  const prefix = dirname2(dirname2(dirname2(dirname2(pkg))));
+  if (cli !== join4(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync2(prefix).uid !== uid || statSync2(pkg).uid !== uid) {
+    throw new Error("A figyel\u0151 csak felhaszn\xE1l\xF3i npm-prefixbe glob\xE1lisan telep\xEDtett Haszno CLI-t friss\xEDt.");
+  }
+  accessSync(join4(prefix, "lib/node_modules/@haszno"), constants.W_OK);
+  const manifest = JSON.parse(readFileSync8(join4(pkg, "package.json"), "utf8"));
+  if (manifest.name !== packageName || typeof manifest.version !== "string" || !stableVersion.test(manifest.version)) {
+    throw new Error("Nem t\xE1mogatott Haszno CLI telep\xEDt\xE9s vagy verzi\xF3.");
+  }
+  return { cli, prefix, version: manifest.version };
+}
+function runNpm(prefix, args, timeout) {
+  const npm = realpathSync(join4(dirname2(process.execPath), "npm"));
+  try {
+    return execFileSync(process.execPath, [
+      npm,
+      ...args,
+      "--global",
+      "--prefix",
+      prefix,
+      "--registry",
+      registry,
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "--fetch-retries=0",
+      "--fetch-timeout=30000",
+      "--userconfig=/dev/null",
+      "--globalconfig=/dev/fd/0"
+    ], {
+      cwd: homedir3(),
+      env: { HOME: homedir3(), PATH: "/usr/bin:/bin" },
+      encoding: "utf8",
+      timeout,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+  } catch (error) {
+    const failure = error;
+    const detail = failure.code === "ETIMEDOUT" ? "id\u0151t\xFAll\xE9p\xE9s" : `kil\xE9p\xE9si k\xF3d: ${failure.status ?? "ismeretlen"}`;
+    throw new Error(`Az npm friss\xEDt\xE9si m\u0171velet nem siker\xFClt (${detail}). A figyel\u0151 k\xE9s\u0151bb \xFAjra ellen\u0151rzi.`);
+  }
+}
+async function checkForUpdate(version, run2, getDigest) {
+  const latest = JSON.parse(run2(["view", packageName + "@latest", "version", "--json"], 4e4));
+  if (!newerStableVersion(version, latest)) return null;
+  const expected = (await getDigest(latest)).trim();
+  if (!/^[a-f0-9]{128}$/.test(expected)) throw new Error("Hi\xE1nyzik a k\xE9zbes\xEDtett kiad\xE1s \xE9rv\xE9nyes SHA-512 ellen\u0151rz\u0151\xF6sszege.");
+  const stage = mkdtempSync(join4(tmpdir(), "haszno-cli-update-"));
+  try {
+    run2(["pack", packageName + "@" + latest, "--pack-destination", stage], 6e4);
+    const archive = join4(stage, `haszno-cli-${latest}.tgz`);
+    const actual = createHash("sha512").update(readFileSync8(archive)).digest("hex");
+    if (actual !== expected) throw new Error("A let\xF6lt\xF6tt csomag SHA-512 ellen\u0151rz\u0151\xF6sszege elt\xE9r a hivatalos kiad\xE1st\xF3l.");
+    run2(["install", archive], 9e4);
+    return latest;
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+async function officialDigest(version) {
+  const response = await fetch(`${releaseBase}v${version}/npm-sha512.txt`, { signal: AbortSignal.timeout(15e3) });
+  if (!response.ok) throw new Error(`A GitHub-kiad\xE1s ellen\u0151rz\u0151\xF6sszege nem el\xE9rhet\u0151 (HTTP ${response.status}); nincs telep\xEDt\xE9s.`);
+  return response.text();
+}
+function systemctl(...args) {
+  execFileSync("systemctl", ["--user", ...args], { timeout: 15e3, stdio: "inherit" });
+}
+function registerUpdateCommands(program2) {
+  const update = program2.command("update").description("Manage background Haszno CLI updates (Linux with systemd)");
+  update.command("enable").description("Enable automatic stable updates").action(() => {
+    const { cli } = installedCli();
+    accessSync(realpathSync(join4(dirname2(process.execPath), "npm")), constants.R_OK);
+    execFileSync("systemctl", ["--user", "show", "--property=Version"], { timeout: 15e3, stdio: "ignore" });
+    const config = process.env.XDG_CONFIG_HOME || join4(homedir3(), ".config");
+    const dir = join4(config, "systemd/user");
+    mkdirSync4(dir, { recursive: true, mode: 448 });
+    for (const [name, value] of Object.entries(updateUnitFiles(process.execPath, cli))) {
+      const file = join4(dir, name);
+      try {
+        writeFileSync4(file, value, { flag: "wx", mode: 420 });
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        const existing = readFileSync8(file, "utf8");
+        if (existing === value) continue;
+        if (!existing.startsWith(managed)) throw new Error(`Nem \xEDrom fel\xFCl a megl\xE9v\u0151 systemd-f\xE1jlt: ${file}`);
+        const staging = mkdtempSync(join4(dir, ".haszno-cli-update-"));
+        try {
+          const replacement = join4(staging, name);
+          writeFileSync4(replacement, value, { mode: 420 });
+          renameSync(replacement, file);
+        } finally {
+          rmSync(staging, { recursive: true, force: true });
+        }
+      }
+    }
+    systemctl("daemon-reload");
+    systemctl("enable", "--now", unit + ".timer");
+    console.log("A Haszno CLI automatikus friss\xEDt\xE9se bekapcsolva.");
+  });
+  update.command("status").description("Show the update timer").action(() => {
+    systemctl("show", "--property=LoadState,UnitFileState,ActiveState,LastTriggerUSec,NextElapseUSecRealtime", unit + ".timer");
+  });
+  update.command("disable").description("Disable future automatic checks").action(() => {
+    systemctl("disable", "--now", unit + ".timer");
+  });
+  update.command("run", { hidden: true }).action(async () => {
+    const { prefix, version } = installedCli();
+    const latest = await checkForUpdate(version, (args, timeout) => runNpm(prefix, args, timeout), officialDigest);
+    console.log(latest ? `Haszno CLI friss\xEDtve: ${version} \u2192 ${latest}` : `Nincs kompatibilis \xFAjabb Haszno CLI-verzi\xF3 (telep\xEDtve: ${version}).`);
+  });
+}
+
+// src/commands/help.ts
+var examples = [
+  { command: "haszno login", description: "Jelentkezz be a saj\xE1t Haszno-fi\xF3kodba." },
+  { command: "haszno products list --json", description: "List\xE1zd a saj\xE1t bolt term\xE9keit." },
+  { command: "haszno shop search ker\xE9kp\xE1r", description: "Keress a piact\xE9ri hirdet\xE9sek k\xF6z\xF6tt." },
+  { command: "haszno account doctor --json", description: "Ellen\u0151rizd az API-t, a hiteles\xEDt\xE9st \xE9s az MCP-kapcsolatot." },
+  { command: "haszno update status", description: "N\xE9zd meg a helyi h\xE1tt\xE9rfriss\xEDt\u0151 \xE1llapot\xE1t." }
+];
+var agentTips = [
+  "A parancsok \xE9s opci\xF3k felt\xE9rk\xE9pez\xE9s\xE9hez haszn\xE1ld a haszno help --json s\xFAg\xF3t, majd k\xE9rd le a kiv\xE1lasztott alparancsot.",
+  "Az API-s\xE9ma b\xF6ng\xE9sz\xE9s\xE9hez: haszno api ls --json; egy v\xE9gponthoz: haszno api describe <METHOD> <path> --json.",
+  "Kezdj olvas\xE1si hat\xF3k\xF6r\u0171 tokennel. \xCDr\xE1s vagy t\xF6rl\xE9s el\u0151tt k\xE9rj meger\u0151s\xEDt\xE9st, \xE9s ne napl\xF3zz tokent."
+];
+function visibleCommands(command) {
+  return command.createHelp().visibleCommands(command).filter((child) => command.commands.includes(child));
+}
+function options(command) {
+  return command.createHelp().visibleOptions(command).map((option) => ({
+    flags: option.flags,
+    description: option.description,
+    required: option.mandatory,
+    ...option.argChoices && { choices: option.argChoices }
+  }));
+}
+function registerHelpCommands(program2) {
+  program2.addHelpText("before", () => "Kezd\xE9shez: haszno help\nAgenteknek: haszno help --json\n");
+  program2.command("help [command...]").description("Gyors \xFAtmutat\xF3 \xE9s parancss\xFAg\xF3; agenteknek: --json").action((path, _opts, cmd) => {
+    const json = cmd.optsWithGlobals().json === true;
+    const canonical = [];
+    let target2 = program2;
+    for (const part of path) {
+      const next = visibleCommands(target2).find((child) => child.name() === part || child.aliases().includes(part));
+      if (!next) failCli("Ismeretlen parancs a s\xFAg\xF3ban. A parancslist\xE1hoz futtasd: haszno help", 2);
+      canonical.push(next.name());
+      target2 = next;
+    }
+    if (json) {
+      console.log(JSON.stringify({
+        schemaVersion: 1,
+        cliVersion: program2.version(),
+        path: canonical,
+        description: target2.description(),
+        usage: target2.createHelp().commandUsage(target2),
+        arguments: target2.registeredArguments.map((arg) => ({
+          name: arg.name(),
+          description: arg.description,
+          required: arg.required,
+          variadic: arg.variadic,
+          ...arg.argChoices && { choices: arg.argChoices }
+        })),
+        options: options(target2),
+        ...canonical.length === 0 ? { examples, agentTips } : { globalOptions: options(program2) },
+        commands: visibleCommands(target2).map((child) => ({
+          name: child.name(),
+          aliases: child.aliases(),
+          description: child.description(),
+          hasSubcommands: visibleCommands(child).length > 0
+        }))
+      }));
+      return;
+    }
+    if (canonical.length > 0) {
+      target2.outputHelp();
+      return;
+    }
+    console.log([
+      "Haszno CLI \u2014 gyors \xFAtmutat\xF3",
+      "",
+      ...examples.map(({ command, description }) => `  ${command}
+    ${description}`),
+      "",
+      "R\xE9szletes parancss\xFAg\xF3: haszno help products list",
+      "Agenteknek: haszno help --json vagy haszno help products list --json",
+      "Minden parancs: haszno --help"
+    ].join("\n"));
+  });
+}
+
 // src/index.ts
-var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version("0.8.0").option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
+var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -6932,9 +7383,13 @@ registerActionsCommands(program, client);
 registerShopCommands(program, shopClient);
 registerModulesCommands(program, client);
 registerBookingCommands(program, client);
-registerVaszonCommands(program, sharedOpts, "0.8.0");
+registerRestaurantCommands(program, sharedOpts);
+registerVaszonCommands(program, sharedOpts, package_default.version);
 registerWebshopCommands(program, sharedOpts);
 registerApiCommands(program, sharedOpts);
+registerSupplierCommands(program, sharedOpts);
+registerUpdateCommands(program);
+registerHelpCommands(program);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
 function commandPath(action) {
   const parts = [];
@@ -6985,7 +7440,7 @@ async function run() {
     }
   }
   const name = target ?? parserTarget;
-  if (name) await reportCliInvocation(diagnostics, connection, name, result);
+  if (name && name !== "help") await reportCliInvocation(diagnostics, connection, name, result);
   if (forcedExit !== void 0) process.exit(forcedExit);
 }
 void run();
