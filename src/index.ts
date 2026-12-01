@@ -17,6 +17,7 @@
  *   haszno vaszon                 (local bridge: the Vászon chat drives your own Claude Code)
  */
 import { Command, CommanderError } from 'commander'
+import manifest from '../package.json' with { type: 'json' }
 import { createClient } from './client/index.js'
 import { resolveConnection } from './client/config.js'
 import { CliExit, commandDiagnosticOutcome, configureCliErrors, configureCommandErrors, deferCliExit, writeCliError } from './client/cli-error.js'
@@ -40,16 +41,19 @@ import { registerActionsCommands } from './commands/actions.js'
 import { registerShopCommands } from './commands/shop.js'
 import { registerModulesCommands } from './commands/modules.js'
 import { registerBookingCommands } from './commands/booking.js'
+import { registerRestaurantCommands } from './commands/restaurant.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
 import { registerApiCommands } from './commands/api.js'
 import { registerSupplierCommands } from './commands/supplier.js'
+import { registerUpdateCommands } from './commands/update.js'
+import { registerHelpCommands } from './commands/help.js'
 import { createShopClient } from './client/shop.js'
 
 const program = new Command()
   .name('haszno')
   .description('Haszno dropshipping CLI')
-  .version('0.8.0')
+  .version(manifest.version)
   .option('--json', 'output machine-readable JSON')
   .option('--api-url <url>', 'Haszno API base URL (overrides HASZNO_API_URL)')
   .option('--api-key <key>', 'Haszno API key (overrides HASZNO_API_KEY)')
@@ -91,10 +95,13 @@ registerActionsCommands(program, client)
 registerShopCommands(program, shopClient)
 registerModulesCommands(program, client)
 registerBookingCommands(program, client)
-registerVaszonCommands(program, sharedOpts, '0.8.0')
+registerRestaurantCommands(program, sharedOpts)
+registerVaszonCommands(program, sharedOpts, manifest.version)
 registerWebshopCommands(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
 registerSupplierCommands(program, sharedOpts)
+registerUpdateCommands(program)
+registerHelpCommands(program)
 
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes('--json')))
 
@@ -151,7 +158,7 @@ async function run() {
     }
   }
   const name = target ?? parserTarget
-  if (name) await reportCliInvocation(diagnostics, connection, name, result)
+  if (name && name !== 'help') await reportCliInvocation(diagnostics, connection, name, result)
   // The original action or parser requested a hard exit. Defer it just long
   // enough to report, rather than letting unrelated handles hold the CLI open.
   if (forcedExit !== undefined) process.exit(forcedExit)
