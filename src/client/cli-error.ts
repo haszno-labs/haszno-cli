@@ -38,9 +38,12 @@ interface ErrorOptions {
   json?: boolean
   code?: string
   human?: string
+  hint?: string
 }
 
 function apiHint(status: number, code?: string): string | undefined {
+  if (code === 'price_plan_stale' || code === 'price_plan_expired') return 'Készíts új árazási előnézetet: haszno products price-plan'
+  if (code === 'price_plan_not_found') return 'Ellenőrizd a műveletazonosítót és a kiválasztott boltot.'
   if (status === 401 || code === 'unauthenticated') return 'Futtasd: haszno login'
   if (status === 403 || code === 'forbidden') return 'Ellenőrizd a token hatókörét (read/write) és a bolt-token korlátozásait.'
   if (status === 404 || code === 'not_found') return 'Ellenőrizd az azonosítót.'
@@ -49,14 +52,14 @@ function apiHint(status: number, code?: string): string | undefined {
   if (status === 429 || code === 'rate_limited') return 'Túl sok kérés — várj egy percet és próbáld újra.'
 }
 
-export function writeCliError(err: unknown, { json = jsonMode(), code, human }: ErrorOptions = {}): void {
+export function writeCliError(err: unknown, { json = jsonMode(), code, human, hint: fallbackHint }: ErrorOptions = {}): void {
   if (err instanceof CliExit) throw err
   if (deferExit) observedFailure = invocationResult(1, err, code)
   const message = redact(err instanceof Error ? err.message : String(err)).trim()
   const api = err instanceof HasznoApiError ? err : undefined
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
-  const hint = api && apiHint(api.status, apiCode)
+  const hint = (api && apiHint(api.status, apiCode)) ?? (fallbackHint && redact(fallbackHint))
   if (json) {
     process.stderr.write(JSON.stringify({
       error: message, code: apiCode || code || 'command_failed', status: api?.status, requestId, hint,

@@ -42,6 +42,7 @@ import type {
   FeedImportResult,
   MarketImportResult,
   ApplyPricesResult,
+  RecommendedPricePlan,
   ApproveResult,
   RollbackResult,
   ConnectResult,
@@ -171,6 +172,9 @@ export interface HasznoClient {
     setListing(id: number, body: { listed: boolean }): Promise<Product>
     generateAiDescription(id: number): Promise<{ text: string }>
     applyPrices(body?: { ids?: number[] }): Promise<ApplyPricesResult>
+    previewPrices(body?: { ids?: number[]; supplier?: number[] }): Promise<RecommendedPricePlan>
+    applyPricePlan(operationId: string): Promise<RecommendedPricePlan>
+    pricePlanStatus(operationId: string): Promise<RecommendedPricePlan>
   }
 
   stats: {
@@ -379,6 +383,9 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       setListing: notSupported('products.setListing'),
       generateAiDescription: notSupported('products.generateAiDescription'),
       applyPrices: notSupported('products.applyPrices'),
+      previewPrices: (body) => post('/api/agent/price-plans', body ?? {}, { ...o, retry: false }),
+      applyPricePlan: (id) => post(`/api/agent/price-plans/${encodeURIComponent(id)}/apply`, { confirm: true }, { ...o, retry: false }),
+      pricePlanStatus: (id) => get(`/api/agent/price-plans/${encodeURIComponent(id)}`, o),
     },
 
     stats: {
@@ -552,6 +559,9 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       setListing: (id, body) => post(`/api/products/${id}/listing`, body, o),
       generateAiDescription: (id) => post(`/api/products/${id}/ai-description`, null, o),
       applyPrices: (body) => post('/api/products/apply-prices', body ?? {}, o),
+      previewPrices: notSupportedLegacy('products.previewPrices'),
+      applyPricePlan: notSupportedLegacy('products.applyPricePlan'),
+      pricePlanStatus: notSupportedLegacy('products.pricePlanStatus'),
     },
 
     stats: {

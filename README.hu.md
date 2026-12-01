@@ -218,6 +218,9 @@ A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitá
 | `haszno account impact` | hagyományos | Haszon-mérő |
 | `haszno products list` | mindkét | Termékek listázása |
 | `haszno products apply-prices --yes` | hagyományos | Ajánlott árak alkalmazása |
+| `haszno products price-plan --ids 12,34 --json` | írási bolt-token | Pontos árelőnézet, az árak módosítása nélkül |
+| `haszno products price-apply <operationId> --yes --json` | írási bolt-token | A jóváhagyott előnézet egyszeri alkalmazása |
+| `haszno products price-status <operationId> --json` | bolt-token | Műveletállapot és bizonylat időtúllépés után is |
 | `haszno proposals list` | mindkét | Árazási javaslatok |
 | `haszno proposals propose ...` | bolt-token | Új árjavaslat beküldése |
 | `haszno proposals approve --yes` | hagyományos | Összes függő javaslat jóváhagyása |

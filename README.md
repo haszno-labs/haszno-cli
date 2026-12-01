@@ -292,6 +292,9 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno account impact` | legacy | Profit impact meter |
 | `haszno products list` | both | List products |
 | `haszno products apply-prices --yes` | legacy | Apply recommended prices |
+| `haszno products price-plan --ids 12,34 --json` | write shop token | Preview exact old and recommended prices; no price changes |
+| `haszno products price-apply <operationId> --yes --json` | write shop token | Apply the reviewed plan once |
+| `haszno products price-status <operationId> --json` | shop token | Recover the operation result, including after a timeout |
 | `haszno proposals list` | both | List pricing proposals |
 | `haszno proposals propose ...` | shop token | Submit a new price proposal |
 | `haszno proposals approve --yes` | legacy | Approve all pending proposals |
