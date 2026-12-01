@@ -2309,7 +2309,8 @@ async function callMcpTool(name, args, opts = {}) {
 }
 
 // src/client/doctor.ts
-async function checkDoctor(opts) {
+var MCP_VERSION = "2025-03-26";
+async function checkDoctor(opts, { deep = false } = {}) {
   const conn = resolveConnection(opts, process.env, opts.readConfig);
   const isShop = isShopToken(conn.apiKey);
   const credentialMode = isShop ? "shop-token (Bearer)" : conn.apiKey ? "api-key (x-api-key)" : conn.basicAuth ? "Basic" : "nincs hiteles\xEDt\xE9s";
@@ -2353,23 +2354,94 @@ async function checkDoctor(opts) {
     }) : Promise.resolve({ status: "missing" })
   ]);
   let mcp = { status: "skipped" };
+  let mcpTools = deep ? { status: "skipped" } : void 0;
   if (isShop && authCheck.status === "ok") {
-    mcp = await probe("/api/mcp", {
+    const rpcHeaders = { ...headers, Accept: "application/json, text/event-stream", "Content-Type": "application/json" };
+    let protocolVersion;
+    let sessionId = null;
+    const sessionHeaders = () => ({
+      ...rpcHeaders,
+      ...protocolVersion && /^\d{4}-\d{2}-\d{2}$/.test(protocolVersion) ? { "MCP-Protocol-Version": protocolVersion } : {},
+      ...sessionId ? { "Mcp-Session-Id": sessionId } : {}
+    });
+    const rpc = (message, read) => probe("/api/mcp", {
       method: "POST",
-      headers: { ...headers, Accept: "application/json, text/event-stream", "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
-        protocolVersion: "2025-03-26",
-        capabilities: {},
-        clientInfo: { name: "haszno-cli-doctor", version: "1" }
-      } })
-    }, async (response) => {
+      headers: sessionHeaders(),
+      body: JSON.stringify({ jsonrpc: "2.0", ...message })
+    }, read);
+    mcp = await rpc({ id: 1, method: "initialize", params: {
+      protocolVersion: MCP_VERSION,
+      capabilities: {},
+      clientInfo: { name: "haszno-cli-doctor", version: "1" }
+    } }, async (response) => {
       const answer = parseRpcBody(await response.text());
-      return answer?.jsonrpc === "2.0" && answer.id === 1 && !answer.error && typeof answer.result?.protocolVersion === "string";
+      const version = answer?.result?.protocolVersion;
+      if (answer?.jsonrpc !== "2.0" || answer.id !== 1 || answer.error || typeof version !== "string") return false;
+      protocolVersion = version;
+      sessionId = response.headers.get("Mcp-Session-Id");
+      return true;
+    });
+    if (deep && mcp.status === "ok") {
+      if (protocolVersion !== MCP_VERSION) {
+        mcpTools = { status: "unsupported_protocol" };
+      } else {
+        const ready = await rpc({ method: "notifications/initialized" }, async (response) => {
+          void response.body?.cancel().catch(() => {
+          });
+          return response.status === 202;
+        });
+        if (ready.status !== "ok") {
+          mcpTools = ready;
+        } else {
+          let listedTools = 0;
+          let hasMore = false;
+          const list = await rpc({ id: 2, method: "tools/list" }, async (response) => {
+            const answer = parseRpcBody(await response.text());
+            const tools = answer?.result?.tools;
+            if (answer?.jsonrpc !== "2.0" || answer.id !== 2 || answer.error || !Array.isArray(tools) || !tools.every((tool) => typeof tool?.name === "string" && tool.name.length > 0)) return false;
+            listedTools = tools.length;
+            hasMore = typeof answer.result?.nextCursor === "string";
+            return true;
+          });
+          mcpTools = list.status === "ok" ? { ...list, listedTools, hasMore } : list;
+        }
+      }
+    }
+    if (sessionId) await probe("/api/mcp", { method: "DELETE", headers: sessionHeaders() }, async (response) => {
+      void response.body?.cancel().catch(() => {
+      });
+      return true;
     });
   }
   const apiOk = authCheck.status === "ok";
   const apiError = apiOk ? null : authCheck.status === "missing" ? "Nincs bejelentkezve" : authCheck.httpStatus ? `HTTP ${authCheck.httpStatus} (${authCheck.status})` : authCheck.status;
-  return { isShop, credentialMode, apiOk, apiError, me, api, auth: { ...authCheck, scope: me.tokenScope ?? null }, mcp };
+  return {
+    isShop,
+    credentialMode,
+    apiOk,
+    apiError,
+    me,
+    api,
+    auth: { ...authCheck, scope: me.tokenScope ?? null },
+    mcp,
+    ...mcpTools && { mcpTools }
+  };
+}
+function doctorPermissions(isShop, auth) {
+  const read = ["products list", "orders list", "proposals list", "shop my"];
+  const write = ["proposals propose", "shop post", "shop edit", "shop pause", "shop activate", "shop sold", "shop renew", "shop delete"];
+  const restricted = ["proposals approve", "proposals reject", "proposals rollback", "rules", "feeds", "account settings", "import"];
+  function capabilities(commands, access) {
+    const reason = access === "restricted" && isShop ? "shop_token_restricted" : auth.status !== "ok" ? "identity_unverified" : !isShop || auth.scope !== "read" && auth.scope !== "write" ? "scope_unverified" : access === "write" && auth.scope !== "write" ? "requires_write_scope" : "verified_scope";
+    const status = reason === "verified_scope" ? "allowed" : reason === "shop_token_restricted" || reason === "requires_write_scope" ? "blocked" : "unknown";
+    return commands.map((command) => ({ command, status, reason }));
+  }
+  return [
+    { command: "shop search", status: "allowed", reason: "public" },
+    ...capabilities(read, "read"),
+    ...capabilities(write, "write"),
+    ...capabilities(restricted, "restricted")
+  ];
 }
 
 // src/commands/account.ts
@@ -2804,15 +2876,45 @@ Token elmentve: ${configPath}
       handleError2(err);
     }
   });
-  account.command("doctor").description("API-kapcsolat, hiteles\xEDt\xE9s, token hat\xF3k\xF6r \xE9s MCP ellen\u0151rz\xE9se").action(async (_opts, cmd) => {
-    const { isShop, ...checks } = await checkDoctor(httpOpts);
-    const { credentialMode, me, api, auth, mcp } = checks;
+  account.command("doctor").description("API-kapcsolat, hiteles\xEDt\xE9s, token hat\xF3k\xF6r \xE9s MCP ellen\u0151rz\xE9se").option("--redact", "Fi\xF3k- \xE9s boltazonos\xEDt\xF3k kihagy\xE1sa a megoszthat\xF3 diagn\xF3zisb\xF3l").option("--deep", "Az MCP-eszk\xF6zlista ellen\u0151rz\xE9se eszk\xF6z\xF6k futtat\xE1sa n\xE9lk\xFCl").action(async (opts, cmd) => {
+    const { isShop, me: identity, ...checks } = await checkDoctor(httpOpts, opts);
+    const { credentialMode, api, auth, mcp, mcpTools } = checks;
+    const me = opts.redact ? { tokenScope: identity.tokenScope } : identity;
+    const permissions = doctorPermissions(isShop, auth);
+    const nextSteps = [];
+    if (api.status !== "ok") nextSteps.push({
+      code: "check_api",
+      message: "Az API \xE1llapotpr\xF3b\xE1ja sikertelen. Ellen\u0151rizd a c\xEDmet \xE9s az el\xE9rhet\u0151s\xE9get.",
+      command: "haszno account ping"
+    });
+    if (auth.status === "missing" || auth.status === "unauthenticated") nextSteps.push({
+      code: "login",
+      message: "Nincs \xE9rv\xE9nyes hiteles\xEDt\xE9s. Jelentkezz be \xFAjra.",
+      command: "haszno login"
+    });
+    else if (auth.status !== "ok") nextSteps.push({
+      code: "check_auth",
+      message: "A fi\xF3k azonos\xEDt\xE1sa nem siker\xFClt.",
+      command: "haszno account me"
+    });
+    if (mcpTools?.status === "unsupported_protocol") nextSteps.push({
+      code: "update_cli",
+      message: "Az MCP-szerver m\xE1s protokollverzi\xF3t haszn\xE1l. Ellen\u0151rizd, van-e frissebb Haszno CLI."
+    });
+    else if ([mcp, mcpTools].some((check) => check && check.status !== "ok" && check.status !== "skipped")) nextSteps.push({
+      code: "check_mcp",
+      message: "Az MCP-pr\xF3ba nem siker\xFClt. N\xE9zd meg a k\xFCl\xF6n MCP-st\xE1tuszt."
+    });
     const groups = isShop ? ["products (read)", "orders (read)", "proposals list/propose", "shop (scope-gated)", "account me/doctor"] : ["products", "orders", "proposals (all)", "shop", "account", "rules", "feeds", "settings", "catalogue"];
     const blocked = isShop ? ["proposals approve/reject/rollback", "rules", "feeds", "settings", "import-list", "billing"] : [];
     const data = {
       ...checks,
+      me,
       availableCommandGroups: groups,
-      blockedForShopToken: blocked
+      blockedForShopToken: blocked,
+      redacted: Boolean(opts.redact),
+      diagnosis: { status: nextSteps.length ? "action_required" : "ok", nextSteps },
+      permissions
     };
     if (getJsonFlag(cmd)) {
       printJson3(data);
@@ -2824,22 +2926,35 @@ Token elmentve: ${configPath}
 `);
       process.stdout.write(`Hiteles\xEDt\xE9s:     ${status(auth)}
 `);
-      process.stdout.write(`MCP kapcsolat:   ${status(mcp)}
+      process.stdout.write(`MCP k\xE9zfog\xE1s:    ${status(mcp)}
 `);
+      if (mcpTools) {
+        const count = "listedTools" in mcpTools ? ` \u2013 ${mcpTools.listedTools} eszk\xF6z az els\u0151 oldalon${mcpTools.hasMore ? ", van tov\xE1bbi oldal" : ""}` : "";
+        process.stdout.write(`MCP eszk\xF6zlista: ${status(mcpTools)}${count}
+`);
+      }
       if (me.name) process.stdout.write(`Felhaszn\xE1l\xF3:     ${me.name}${me.shopName ? ` (${me.shopName})` : ""}
 `);
       if (me.tokenScope) process.stdout.write(`Token hat\xF3k\xF6r:   ${me.tokenScope}
 `);
-      process.stdout.write("\nEl\xE9rhet\u0151 parancscsoportok:\n");
-      for (const g of groups) process.stdout.write(`  \u2713 haszno ${g}
-`);
-      if (blocked.length > 0) {
-        process.stdout.write("\nLetiltott (bolt-token korl\xE1toz\xE1s):\n");
-        for (const b of blocked) process.stdout.write(`  \u2717 ${b}
+      const labels = {
+        public: "Nyilv\xE1nos",
+        verified_scope: "A token hat\xF3k\xF6re engedi",
+        requires_write_scope: "\xCDr\xE1si (write) token kell",
+        shop_token_restricted: "Bolt-token nem el\xE9g: m\xE1s hiteles\xEDt\xE9s kell",
+        identity_unverified: "Nem ellen\u0151rz\xF6tt: nincs igazolt fi\xF3k",
+        scope_unverified: "Nem ellen\u0151rz\xF6tt ezzel a hiteles\xEDt\xE9ssel"
+      };
+      process.stdout.write("\nParancsjogosults\xE1gok (a hat\xF3k\xF6r alapj\xE1n; nem futtattuk a parancsokat):\n");
+      for (const [reason, label] of Object.entries(labels)) {
+        const commands = permissions.filter((permission) => permission.reason === reason).map((permission) => permission.command);
+        if (commands.length) process.stdout.write(`  ${label}: ${commands.join(", ")}
 `);
       }
-      if (auth.status === "missing" || auth.status === "unauthenticated") {
-        process.stdout.write("\nTipp: futtasd a `haszno login` parancsot a hiteles\xEDt\xE9s meg\xFAj\xEDt\xE1s\xE1hoz.\n");
+      for (const { message, command } of nextSteps) {
+        process.stdout.write(`
+Tipp: ${message}${command ? ` \u2192 ${command}` : ""}
+`);
       }
     }
   });
