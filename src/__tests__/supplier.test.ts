@@ -35,8 +35,15 @@ describe('supplier upload CLI', () => {
     expect(await run('bazaar', true, 201)).toBe('https://haszno.example/api/shop/supplier-upload/bazaar/publish')
     expect(await run('webshop', true, 201)).toBe('https://haszno.example/api/shop/supplier-upload/webshop/upload')
   })
-  it('does not retry an unconfirmed write', async () => {
+  it('does not retry a confirmed write after an HTTP error', async () => {
     await run('bazaar', true, 503)
+  })
+  it('does not retry a confirmed write after a network error', async () => {
+    const cli = new Command().option('--json').exitOverride()
+    const fetchFn = vi.fn<typeof fetch>(async () => { throw new TypeError('fetch failed') })
+    registerSupplierCommands(cli, { baseUrl: 'https://haszno.example', apiKey: 'haszno_test', fetch: fetchFn, retryDelayMs: 0 })
+    await expect(cli.parseAsync(['supplier', 'upload', '--target', 'webshop', '--input', '{}', '--yes'], { from: 'user' })).rejects.toThrow('fetch failed')
+    expect(fetchFn).toHaveBeenCalledTimes(1)
   })
   it('does not read or send an image before approval', async () => {
     const cli = new Command().option('--json').exitOverride()
