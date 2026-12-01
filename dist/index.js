@@ -2876,9 +2876,22 @@ Token elmentve: ${configPath}
       handleError2(err);
     }
   });
-  account.command("doctor").description("API-kapcsolat, hiteles\xEDt\xE9s, token hat\xF3k\xF6r \xE9s MCP ellen\u0151rz\xE9se").option("--redact", "Fi\xF3k- \xE9s boltazonos\xEDt\xF3k kihagy\xE1sa a megoszthat\xF3 diagn\xF3zisb\xF3l").option("--deep", "Az MCP-eszk\xF6zlista ellen\u0151rz\xE9se eszk\xF6z\xF6k futtat\xE1sa n\xE9lk\xFCl").action(async (opts, cmd) => {
-    const { isShop, me: identity, ...checks } = await checkDoctor(httpOpts, opts);
+  account.command("doctor").description("API-kapcsolat, hiteles\xEDt\xE9s, token hat\xF3k\xF6r \xE9s MCP ellen\u0151rz\xE9se").option("--redact", "Fi\xF3k- \xE9s boltazonos\xEDt\xF3k kihagy\xE1sa a megoszthat\xF3 diagn\xF3zisb\xF3l").option("--deep", "Az MCP-eszk\xF6zlista ellen\u0151rz\xE9se eszk\xF6z\xF6k futtat\xE1sa n\xE9lk\xFCl").option("--strict", "Kil\xE9p\xE9s 1-es k\xF3ddal, ha valamelyik k\xF6telez\u0151 ellen\u0151rz\xE9s sikertelen").option("--require <checks>", "Vessz\u0151vel elv\xE1lasztott k\xF6telez\u0151 ellen\u0151rz\xE9sek: api,auth,mcp,mcpTools (bekapcsolja a strict m\xF3dot)").action(async (opts, cmd) => {
+    const possible = ["api", "auth", "mcp", "mcpTools"];
+    const required = opts.strict ? ["api", "auth", "mcp", ...opts.deep ? ["mcpTools"] : []] : [];
+    if (opts.require !== void 0) {
+      required.length = 0;
+      for (const raw of opts.require.split(",")) {
+        const check = possible.find((value) => value === raw.trim());
+        if (!check) failCli("A --require \xE9rt\xE9kei: api,auth,mcp,mcpTools.", 2, { json: getJsonFlag(cmd) });
+        if (!required.includes(check)) required.push(check);
+      }
+    }
+    const { isShop, me: identity, ...checks } = await checkDoctor(httpOpts, {
+      deep: opts.deep || required.includes("mcpTools")
+    });
     const { credentialMode, api, auth, mcp, mcpTools } = checks;
+    const failed = required.filter((check) => checks[check]?.status !== "ok");
     const me = opts.redact ? { tokenScope: identity.tokenScope } : identity;
     const permissions = doctorPermissions(isShop, auth);
     const nextSteps = [];
@@ -2905,6 +2918,9 @@ Token elmentve: ${configPath}
       code: "check_mcp",
       message: "Az MCP-pr\xF3ba nem siker\xFClt. N\xE9zd meg a k\xFCl\xF6n MCP-st\xE1tuszt."
     });
+    if (mcp.status === "skipped" && auth.status === "ok" && (failed.includes("mcp") || failed.includes("mcpTools"))) {
+      nextSteps.push({ code: "use_shop_token", message: "Az MCP ellen\u0151rz\xE9s\xE9hez bolt-token sz\xFCks\xE9ges." });
+    }
     const groups = isShop ? ["products (read)", "orders (read)", "proposals list/propose", "shop (scope-gated)", "account me/doctor"] : ["products", "orders", "proposals (all)", "shop", "account", "rules", "feeds", "settings", "catalogue"];
     const blocked = isShop ? ["proposals approve/reject/rollback", "rules", "feeds", "settings", "import-list", "billing"] : [];
     const data = {
@@ -2914,7 +2930,8 @@ Token elmentve: ${configPath}
       blockedForShopToken: blocked,
       redacted: Boolean(opts.redact),
       diagnosis: { status: nextSteps.length ? "action_required" : "ok", nextSteps },
-      permissions
+      permissions,
+      ...required.length > 0 && { strict: { required, failed } }
     };
     if (getJsonFlag(cmd)) {
       printJson3(data);
@@ -2956,7 +2973,11 @@ Token elmentve: ${configPath}
 Tipp: ${message}${command ? ` \u2192 ${command}` : ""}
 `);
       }
+      if (failed.length) process.stdout.write(`
+Sikertelen k\xF6telez\u0151 ellen\u0151rz\xE9sek: ${failed.join(", ")}
+`);
     }
+    if (failed.length) exitCli(1);
   });
   account.command("version").description("CLI verzio es API kapcsolat ellenorzese / CLI version + connectivity check").action(async (_opts, cmd) => {
     let cliVersion = "0.1.0";
