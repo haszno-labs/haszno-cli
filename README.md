@@ -24,6 +24,22 @@ npx haszno-install
 npm install -g github:haszno-labs/haszno-cli
 ```
 
+### Automatic CLI updates (Linux with systemd)
+
+For a global npm installation in a user-owned prefix, run `haszno update enable` once.
+A single user timer checks the public npm registry every six hours, with a short delay to spread network traffic.
+It installs only newer compatible stable `@haszno/cli` versions (patch releases on 0.x), without sudo or npm lifecycle scripts.
+Before installation, the downloaded archive must match the SHA-512 checksum on the corresponding Haszno CLI GitHub release.
+It does not update or restart the MCP server, Claude Code, or the editor listener.
+Use `haszno update status` to inspect the timer and `haszno update disable` to stop future checks.
+The timer runs while your systemd user manager is running; a missed scheduled check can run when it next starts.
+
+## Help for people and agents
+
+- `haszno help` — quick start; `haszno --help` — all commands.
+- `haszno help products list` — detailed help for a nested command.
+- `haszno help --json` — versioned, offline command discovery. Pass a command path, e.g. `haszno help products list --json`, to see its arguments, options and child commands.
+
 ## Authentication — two modes
 
 The CLI selects its mode automatically based on the credential you provide.
@@ -421,6 +437,17 @@ The config file is only consulted when no credentials come from a flag or the en
 ```
 
 The file is written with `chmod 600` — readable only by your user.
+
+### Optional diagnostics
+
+Set `HASZNO_DIAGNOSTICS=1` for a command to report its registered command name
+and a fixed outcome to your configured Haszno API, using your shop Bearer key.
+Reports never contain arguments, URLs from arguments, or error text. A command
+reports once even when it makes multiple HTTP requests; reporting is off by
+default, can wait up to 750 ms, and does not affect the command result. Unrecognized commands use a
+fixed label rather than transmitting what was typed.
+For the long-running `vaszon` bridge, the invocation records startup only;
+it does not report ongoing bridge activity or failures after startup.
 
 ---
 

@@ -3,13 +3,20 @@ on:
   push:
     branches: [main]
     paths: [package.json]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -17,14 +24,69 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: npm run build
-      - name: Publish to npm if the version is new
+      - name: Build one npm archive and publish if new
+        id: publish
         run: |
           NAME=$(node -p "require('./package.json').name")
           VER=$(node -p "require('./package.json').version")
-          if npm view "$NAME@$VER" version >/dev/null 2>&1; then
-            echo "$NAME@$VER is already on npm — skipping publish"
-          else
-            npm publish --access public
+          PREVIOUS=""
+          if [ -n "$BEFORE" ]; then
+            PREVIOUS=$(git show "$BEFORE:package.json" 2>/dev/null | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).version' 2>/dev/null) || PREVIOUS=""
           fi
+          PUBLISHED_VERSION=""
+          if npm view "$NAME@$VER" version >/dev/null 2>&1; then
+            PUBLISHED_VERSION="$VER"
+          fi
+          if [ "$VER" = "$PREVIOUS" ] && [ "$VER" = "$PUBLISHED_VERSION" ]; then
+            echo "Version unchanged and already on npm; skipping publish."
+            exit 0
+          fi
+          ARCHIVE=$(npm pack --ignore-scripts --silent)
+          if [ "$VER" = "$PUBLISHED_VERSION" ]; then
+            echo "$NAME@$VER is already on npm — checking its archive"
+          else
+            npm publish "$ARCHIVE" --access public --ignore-scripts
+          fi
+          EXPECTED=$(node -e 'const fs=require("node:fs");const hash=require("node:crypto").createHash("sha512"); console.log("sha512-"+hash.update(fs.readFileSync(process.argv[1])).digest("base64"));' "$ARCHIVE")
+          for _ in $(seq 1 30); do
+            PUBLISHED=$(npm view "$NAME@$VER" dist.integrity --prefer-online --fetch-retries=0 || true)
+            [ "$PUBLISHED" = "$EXPECTED" ] && break
+            sleep 3
+          done
+          test "$PUBLISHED" = "$EXPECTED"
+          sha512sum "$ARCHIVE" | cut -d' ' -f1 > npm-sha512.txt
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
         env:
+          BEFORE: ${{ github.event.before }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        if: steps.publish.outputs.tag != ''
+        with:
+          name: npm-sha512
+          path: npm-sha512.txt
+          if-no-files-found: error
+  github-release:
+    needs: publish
+    if: needs.publish.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-sha512
+      - name: Make the checksum available to the CLI watcher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" npm-sha512.txt --target "$GITHUB_SHA" --title "$TAG" --notes "SHA-512 integrity for the published npm archive."
+          elif gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq npm-sha512.txt; then
+            gh release download "$TAG" --pattern npm-sha512.txt --dir ./published-checksum
+            cmp npm-sha512.txt ./published-checksum/npm-sha512.txt
+          else
+            gh release upload "$TAG" npm-sha512.txt
+          fi

@@ -24,6 +24,22 @@ npx haszno-install
 npm install -g github:haszno-labs/haszno-cli
 ```
 
+### Automatikus CLI-frissítés (Linux, systemd)
+
+Felhasználói npm-prefixbe globálisan telepített CLI-nél egyszer futtasd: `haszno update enable`.
+Egy felhasználói időzítő hatóránként ellenőrzi a nyilvános npm-nyilvántartást, kis véletlenített késleltetéssel.
+Csak újabb, kompatibilis stabil `@haszno/cli` verziót telepít (0.x esetén csak javítókiadást), sudo és npm telepítési szkriptek nélkül.
+A letöltött csomagot telepítés előtt összeveti a Haszno CLI GitHub-kiadás SHA-512 ellenőrzőösszegével.
+Az MCP szervert, a Claude Code-ot és a szerkesztő háttérfigyelőjét nem frissíti és nem indítja újra.
+Állapot: `haszno update status`. Kikapcsolás: `haszno update disable`.
+Az időzítő a systemd felhasználói példányával együtt fut; a kimaradt ütemezett ellenőrzés a következő induláskor pótolható.
+
+## Súgó felhasználóknak és agenteknek
+
+- `haszno help` — gyors kezdés; `haszno --help` — az összes parancs.
+- `haszno help products list` — részletes súgó egy alparancshoz.
+- `haszno help --json` — verziózott, offline parancslista. Például a `haszno help products list --json` az alparancs argumentumait, opcióit és további alparancsait adja vissza.
+
 ## Hitelesítés — kétféle mód
 
 A CLI automatikusan választja ki a módot a megadott credential alapján.
