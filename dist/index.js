@@ -10,7 +10,7 @@ import {
   put,
   request,
   setCurrentCommandPath
-} from "./chunk-U6YS466B.js";
+} from "./chunk-UNW2DYTP.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -2513,7 +2513,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-QISVOT6B.js");
+        const { post: httpPost } = await import("./http-TZQEYX4H.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -2601,12 +2601,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-QM7YIT3B.js");
-    const { isShopToken: isShopToken2 } = await import("./http-QISVOT6B.js");
+    const { isShopToken: isShopToken2 } = await import("./http-TZQEYX4H.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-QISVOT6B.js");
+        const { get: httpGet } = await import("./http-TZQEYX4H.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson3(me);
@@ -2784,7 +2784,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-QISVOT6B.js");
+      const { get: httpGet } = await import("./http-TZQEYX4H.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(me);
@@ -2870,7 +2870,7 @@ Token elmentve: ${configPath}
   const tokens = program2.command("tokens").description("API tokenek kezel\xE9se");
   tokens.command("list").description("Akt\xEDv API tokenek list\xE1ja (session-alap\xFA hiteles\xEDt\xE9s sz\xFCks\xE9ges)").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-QISVOT6B.js");
+      const { get: httpGet } = await import("./http-TZQEYX4H.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(items);
@@ -2898,7 +2898,7 @@ Token elmentve: ${configPath}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-QISVOT6B.js");
+      const { del: httpDel } = await import("./http-TZQEYX4H.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson3(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -6960,6 +6960,33 @@ function registerApiCommands(program2, clientOpts) {
   }
 }
 
+// src/commands/supplier.ts
+import { Option } from "commander";
+function registerSupplierCommands(program2, http) {
+  const supplier = program2.command("supplier").description("Term\xE9kfelt\xF6lt\xE9s j\xF3v\xE1hagyott besz\xE1ll\xEDt\xF3i fi\xF3kkal");
+  supplier.command("upload").description("Baz\xE1r-hirdet\xE9s vagy saj\xE1t Medusa-webshop term\xE9ke; alapb\xF3l csak el\u0151n\xE9zet").addOption(new Option("--target <target>", "felt\xF6lt\xE9s c\xE9lja").choices(["bazaar", "webshop"]).makeOptionMandatory()).requiredOption("--input <json|@file|->", "term\xE9k JSON, f\xE1jl vagy szabv\xE1nyos bemenet").option("--yes", "Baz\xE1r-hirdet\xE9s k\xF6zz\xE9t\xE9tele vagy Medusa-piszkozat l\xE9trehoz\xE1sa").action(async ({ target: target2, input, yes }, command) => {
+    const product = readJsonArg(input, "--input");
+    const action = !yes ? "preview" : target2 === "bazaar" ? "publish" : "upload";
+    const result = await request(
+      "POST",
+      `/api/shop/supplier-upload/${target2}/${action}`,
+      yes ? { confirm: true, product } : product,
+      // A timeout may happen after the server has already saved the product. Never retry a write.
+      yes ? { ...http, retry: false } : http
+    );
+    process.stdout.write(JSON.stringify(result, null, command.optsWithGlobals().json ? 0 : 2) + "\n");
+  });
+  supplier.command("image <file>").description("Term\xE9kfot\xF3 felt\xF6lt\xE9se a saj\xE1t Haszno-fi\xF3kba").option("--yes", "a f\xE1jl felt\xF6lt\xE9s\xE9nek j\xF3v\xE1hagy\xE1sa").action(async (file, { yes }, command) => {
+    if (!yes) failCli(
+      "A k\xE9p felt\xF6lt\xE9s\xE9hez add meg a --yes kapcsol\xF3t.",
+      2,
+      { json: Boolean(command.optsWithGlobals().json), code: "confirmation_required" }
+    );
+    const result = await uploadShopImage(file, http);
+    process.stdout.write(JSON.stringify(result, null, command.optsWithGlobals().json ? 0 : 2) + "\n");
+  });
+}
+
 // src/commands/update.ts
 import { execFileSync } from "child_process";
 import { createHash } from "crypto";
@@ -7245,6 +7272,7 @@ registerRestaurantCommands(program, sharedOpts);
 registerVaszonCommands(program, sharedOpts, package_default.version);
 registerWebshopCommands(program, sharedOpts);
 registerApiCommands(program, sharedOpts);
+registerSupplierCommands(program, sharedOpts);
 registerUpdateCommands(program);
 registerHelpCommands(program);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
