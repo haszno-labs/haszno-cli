@@ -31,7 +31,7 @@ export function configureCommandErrors(command: Command, wantsJson: () => boolea
 
 function redact(value: string): string {
   for (const secret of redactions) value = value.replace(secret, '[kitakarva]')
-  return value.replace(/\bhaszno_(?:live|test|oa)_[A-Za-z0-9_-]+\b/g, '[kitakarva]')
+  return value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, '[kitakarva]')
 }
 
 interface ErrorOptions {

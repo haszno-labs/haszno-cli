@@ -45,6 +45,7 @@ import { registerRestaurantCommands } from './commands/restaurant.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
 import { registerApiCommands } from './commands/api.js'
+import { registerAdminCommands } from './commands/admin.js'
 import { registerSupplierCommands } from './commands/supplier.js'
 import { registerUpdateCommands } from './commands/update.js'
 import { registerHelpCommands } from './commands/help.js'
@@ -99,6 +100,7 @@ registerRestaurantCommands(program, sharedOpts)
 registerVaszonCommands(program, sharedOpts, manifest.version)
 registerWebshopCommands(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
+registerAdminCommands(program, sharedOpts)
 registerSupplierCommands(program, sharedOpts)
 registerUpdateCommands(program)
 registerHelpCommands(program)

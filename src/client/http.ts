@@ -43,7 +43,7 @@ export interface HttpOptions {
 }
 
 /** CLI version for User-Agent — keep in sync with package.json */
-const CLI_VERSION = '0.5.0'
+const CLI_VERSION = '0.9.0'
 
 export function buildAuthHeader(conn: Connection): Record<string, string> {
   // Never print credentials.
