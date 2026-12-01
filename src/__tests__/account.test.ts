@@ -153,7 +153,7 @@ describe('account doctor', () => {
     }
   })
 
-  async function doctorWith(responses: Response[], flags: string[]) {
+  async function doctorWith(responses: Response[], flags: string[], expectedExit?: number) {
     const http = vi.fn<typeof fetch>()
     for (const response of responses) http.mockResolvedValueOnce(response)
     const program = new Command().option('--json').exitOverride()
@@ -162,7 +162,19 @@ describe('account doctor', () => {
     } })
     const output = captureOutput()
     try {
-      await program.parseAsync(['account', 'doctor', ...flags], { from: 'user' })
+      const exit = mockExit()
+      try {
+        const run = program.parseAsync(['account', 'doctor', ...flags], { from: 'user' })
+        if (expectedExit === undefined) {
+          await run
+          expect(exit).not.toHaveBeenCalled()
+        } else {
+          await expect(run).rejects.toThrow('process.exit called')
+          expect(exit).toHaveBeenCalledWith(expectedExit)
+        }
+      } finally {
+        exit.mockRestore()
+      }
       return { text: output.text(), calls: http.mock.calls }
     } finally {
       output.restore()
@@ -174,6 +186,32 @@ describe('account doctor', () => {
     { jsonrpc: '2.0', id: 1, result: { protocolVersion: version } },
     { headers: session ? { 'Mcp-Session-Id': session } : {} },
   )
+
+  it('keeps diagnostic JSON on stdout and fails strict mode when auth and MCP are unavailable', async () => {
+    const { text } = await doctorWith(
+      [Response.json({ ok: true }), new Response(null, { status: 401 })], ['--json', '--strict'], 1,
+    )
+    expect(JSON.parse(text).strict).toEqual({ required: ['api', 'auth', 'mcp'], failed: ['auth', 'mcp'] })
+  })
+
+  it('only enforces the explicit required checks', async () => {
+    const { text } = await doctorWith(
+      [Response.json({ ok: true }), new Response(null, { status: 401 })], ['--json', '--strict', '--require', 'api'],
+    )
+    expect(JSON.parse(text).strict).toEqual({ required: ['api'], failed: [] })
+  })
+
+  it('fails strict deep mode if the tool list cannot be checked', async () => {
+    const { text } = await doctorWith(
+      [Response.json({ ok: true }), Response.json(identity), handshake('2099-01-01')], ['--json', '--strict', '--deep'], 1,
+    )
+    expect(JSON.parse(text).strict.failed).toEqual(['mcpTools'])
+  })
+
+  it('rejects unknown required checks without making network calls', async () => {
+    const { calls } = await doctorWith([], ['--strict', '--require', 'api,typo'], 2)
+    expect(calls).toHaveLength(0)
+  })
 
   it('redacts identity and checks the first tools page without calling a tool', async () => {
     const listing = { jsonrpc: '2.0', id: 2, result: { tools: [{ name: 'private-tool-name' }], nextCursor: 'private_cursor' } }
