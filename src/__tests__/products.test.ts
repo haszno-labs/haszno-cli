@@ -427,10 +427,10 @@ describe('shop-token price plan commands', () => {
   const receipt = { ...plan, status: 'applied', appliedAt: '2026-12-01T09:50:00Z' }
 
   function runWith(fetch: typeof globalThis.fetch) {
-    return (args: string[]) => {
+    return (args: string[], json = true) => {
       const program = new Command().option('--json').exitOverride()
       registerProductsCommands(program, createClient({ baseUrl: 'https://pricing.example', apiKey: 'haszno_fixture_token', fetch }))
-      return program.parseAsync(['--json', 'products', ...args], { from: 'user' })
+      return program.parseAsync([...(json ? ['--json'] : []), 'products', ...args], { from: 'user' })
     }
   }
 
@@ -454,14 +454,34 @@ describe('shop-token price plan commands', () => {
     } finally { cap.restore() }
   })
 
+  it('displays the actual apply time for a receipt, not the preview expiration', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(receipt))
+    const cap = captureConsole()
+    try {
+      await runWith(fetch)(['price-status', operationId], false)
+      expect(cap.lines.join(' ')).toContain(`Alkalmazva: ${receipt.appliedAt}`)
+      expect(cap.lines.join(' ')).not.toContain(receipt.expiresAt)
+    } finally { cap.restore() }
+  })
+
   it('never sends approval without --yes or blindly retries a failed approval request', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error('timeout'))
     const run = runWith(fetch)
     const cap = captureConsole()
     const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('test exit') })
     try {
-      await expect(run(['price-apply', operationId])).rejects.toThrow('test exit')
-      expect(exit).toHaveBeenLastCalledWith(2)
+      for (const args of [
+        ['price-apply', operationId],
+        ['price-apply', 'wrong-id', '--yes'],
+        ['price-plan', '--ids', '1', '--supplier', '2'],
+        ['price-plan', '--ids', '0'],
+        ['price-plan', '--ids', '2147483648'],
+        ['price-plan', '--ids', '1,'],
+        ['price-plan', '--ids', Array(201).fill('1').join(',')],
+      ]) {
+        await expect(run(args)).rejects.toThrow('test exit')
+        expect(exit).toHaveBeenLastCalledWith(2)
+      }
       expect(fetch).not.toHaveBeenCalled()
       await expect(run(['price-apply', operationId, '--yes'])).rejects.toThrow('test exit')
       expect(exit).toHaveBeenLastCalledWith(1)

@@ -350,7 +350,9 @@ function printPricePlan(plan: RecommendedPricePlan, json?: boolean) {
   if (json) { console.log(JSON.stringify(plan, null, 2)); return }
   const status = { preview: 'előnézet (az árak nem változtak)', applied: 'alkalmazva', expired: 'lejárt' }
   console.log(`Bolt: ${plan.shopId} · Művelet: ${plan.operationId} · ${status[plan.status]}`)
-  console.log(`${plan.changes.length}/${plan.total} ár változik · Előnézet érvényes: ${plan.expiresAt}`)
+  console.log(plan.status === 'applied'
+    ? `${plan.changes.length}/${plan.total} ár módosítva · Alkalmazva: ${plan.appliedAt}`
+    : `${plan.changes.length}/${plan.total} tervezett árváltozás · Az előnézet lejárata: ${plan.expiresAt}`)
   for (const change of plan.changes) {
     console.log(`  #${change.productId}: ${fmtFt(change.oldPriceGross)} → ${fmtFt(change.newPriceGross)}`)
   }

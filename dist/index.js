@@ -807,7 +807,7 @@ function printPricePlan(plan, json) {
   }
   const status = { preview: "el\u0151n\xE9zet (az \xE1rak nem v\xE1ltoztak)", applied: "alkalmazva", expired: "lej\xE1rt" };
   console.log(`Bolt: ${plan.shopId} \xB7 M\u0171velet: ${plan.operationId} \xB7 ${status[plan.status]}`);
-  console.log(`${plan.changes.length}/${plan.total} \xE1r v\xE1ltozik \xB7 El\u0151n\xE9zet \xE9rv\xE9nyes: ${plan.expiresAt}`);
+  console.log(plan.status === "applied" ? `${plan.changes.length}/${plan.total} \xE1r m\xF3dos\xEDtva \xB7 Alkalmazva: ${plan.appliedAt}` : `${plan.changes.length}/${plan.total} tervezett \xE1rv\xE1ltoz\xE1s \xB7 Az el\u0151n\xE9zet lej\xE1rata: ${plan.expiresAt}`);
   for (const change of plan.changes) {
     console.log(`  #${change.productId}: ${fmtFt(change.oldPriceGross)} \u2192 ${fmtFt(change.newPriceGross)}`);
   }
