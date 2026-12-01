@@ -22,6 +22,7 @@
  */
 import { type HttpOptions, get, post, put, patch, del, isShopToken } from './http.js'
 import { resolveConnection } from './config.js'
+import { postRepoWrite } from './repo-write.js'
 import type {
   Settings,
   Product,
@@ -567,9 +568,9 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       runs: (id) => get(`${repos}/${id}/runs`, o),
       changes: (id) => get(`${repos}/${id}/changes`, o),
       change: (id, changeId) => get(`${repos}/${id}/changes/${changeId}`, o),
-      propose: (id, body) => post(`${repos}/${id}/changes`, body, repoWriteOpts),
-      commit: (id, changeId, body) => post(`${repos}/${id}/changes/${changeId}/commits`, body, repoWriteOpts),
-      comment: (id, changeId, body) => post(`${repos}/${id}/changes/${changeId}/comment`, body, repoWriteOpts),
+      propose: (id, body) => postRepoWrite(`${repos}/${id}/changes`, body, repoWriteOpts),
+      commit: (id, changeId, body) => postRepoWrite(`${repos}/${id}/changes/${changeId}/commits`, body, repoWriteOpts),
+      comment: (id, changeId, body) => postRepoWrite(`${repos}/${id}/changes/${changeId}/comment`, body, repoWriteOpts),
     },
   }
 }

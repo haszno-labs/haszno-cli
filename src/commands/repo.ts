@@ -4,7 +4,7 @@ import { join, relative, resolve, sep } from 'node:path'
 import type { Command } from 'commander'
 import { failCli, redactGitHubTokens } from '../client/cli-error.js'
 import type { HasznoClient, RepoChange, RepoFileChange } from '../client/index.js'
-import { handleError } from './account.js'
+import { maxRepoChangeBytes, maxRepoFileBytes, RepoInputError } from '../client/repo-write.js'
 
 interface FileOptions {
   file?: string[]
@@ -13,8 +13,6 @@ interface FileOptions {
 }
 
 const maxFiles = 50
-const maxFileBytes = 1_000_000
-const maxChangeBytes = 5_000_000
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 function git(args: string[], cwd = process.cwd()): string {
@@ -25,20 +23,46 @@ function git(args: string[], cwd = process.cwd()): string {
   }
 }
 
-type FileSource = { path: string; localPath?: string }
+type FileSource = { path: string; localPath?: string; compareMode?: string }
+
+function rejectExecutable(path: string): never {
+  throw new Error(`Új futtatható fájl nem küldhető a --from-git kapcsolóval: ${path}`)
+}
+
+function rejectModeChange(path: string, oldMode: string, newMode: string): never {
+  throw new Error(`Fájlmód-változás nem küldhető a --from-git kapcsolóval: ${path} (${oldMode} → ${newMode})`)
+}
 
 function sourcesFromGit(): FileSource[] {
   const root = realpathSync(git(['rev-parse', '--show-toplevel']).replace(/\r?\n$/, ''))
   const diff = git([
-    'diff', '--name-status', '-z', '--no-renames', '--no-ext-diff', '--no-relative', '--ignore-submodules=none', 'HEAD', '--',
+    'diff', '--raw', '-z', '--no-renames', '--no-ext-diff', '--no-relative', '--ignore-submodules=none', 'HEAD', '--',
   ], root).split('\0')
   const files = new Map<string, FileSource>()
+  const stagedAdds: string[] = []
   for (let i = 0; i + 1 < diff.length; i += 2) {
-    const [status, path] = [diff[i], diff[i + 1]]
-    files.set(path, status === 'D' ? { path } : { path, localPath: join(root, path) })
+    const [metadata, path] = [diff[i], diff[i + 1]]
+    const [oldMode, newMode, , , status] = metadata.slice(1).split(' ')
+    if (status === 'A') {
+      if (newMode === '100755') rejectExecutable(path)
+      stagedAdds.push(path)
+      files.set(path, { path, localPath: join(root, path), compareMode: oldMode })
+    } else if (status === 'D') {
+      // The path can still exist in the working tree after an index-only deletion.
+      files.set(path, { path, compareMode: oldMode })
+    } else {
+      if (oldMode !== newMode) rejectModeChange(path, oldMode, newMode)
+      files.set(path, { path, localPath: join(root, path) })
+    }
   }
   for (const path of git(['ls-files', '--others', '--exclude-standard', '-z'], root).split('\0').filter(Boolean)) {
-    files.set(path, { path, localPath: join(root, path) })
+    files.set(path, { path, localPath: join(root, path), compareMode: files.get(path)?.compareMode ?? '000000' })
+  }
+  if (stagedAdds.length > 0 && files.size <= maxFiles) {
+    const entries = git(['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', ...stagedAdds], root).split('\0')
+    for (const entry of entries) {
+      if (entry.startsWith('100755 ')) rejectExecutable(entry.slice(entry.indexOf('\t') + 1))
+    }
   }
   return [...files.values()]
 }
@@ -62,12 +86,18 @@ function assertWritablePath(path: string): void {
   }
 }
 
-function readContent(localPath: string, fromGit: boolean): Buffer {
+function readContent(localPath: string, fromGit: boolean, { path, compareMode }: FileSource): Buffer {
   const stat = lstatSync(localPath)
   if (!stat.isFile() || (fromGit && realpathSync(localPath) !== localPath)) {
     throw new Error(`Csak közönséges fájl küldhető: ${localPath}`)
   }
-  if (stat.size > maxFileBytes) throw new Error(`A fájl mérete meghaladja az 1 MB-ot: ${localPath}`)
+  if (compareMode === '000000') {
+    if (stat.mode & 0o111) rejectExecutable(path)
+  } else if (compareMode !== undefined) {
+    const mode = stat.mode & 0o100 ? '100755' : '100644'
+    if (mode !== compareMode) rejectModeChange(path, compareMode, mode)
+  }
+  if (stat.size > maxRepoFileBytes) throw new Error(`A fájl mérete meghaladja az 1 MB-ot: ${localPath}`)
   return readFileSync(localPath)
 }
 
@@ -76,7 +106,7 @@ function collectFiles(options: FileOptions): RepoFileChange[] {
     if (options.fromGit && (options.file?.length || options.delete?.length)) {
       throw new Error('A --from-git önállóan használható. A --file és a --delete együtt is megadható.')
     }
-    const sources = options.fromGit ? sourcesFromGit() : [
+    const sources: FileSource[] = options.fromGit ? sourcesFromGit() : [
       ...(options.file ?? []).map(explicitSource),
       ...(options.delete ?? []).map(path => ({ path })),
     ]
@@ -87,13 +117,14 @@ function collectFiles(options: FileOptions): RepoFileChange[] {
     }
 
     let totalBytes = 0
-    return sources.map(({ path, localPath }: FileSource): RepoFileChange => {
+    const files = sources.map((source): RepoFileChange => {
+      const { path, localPath } = source
       assertWritablePath(path)
       if (localPath === undefined) return { path, delete: true }
-      const bytes = readContent(localPath, options.fromGit === true)
-      if (bytes.length > maxFileBytes) throw new Error(`A fájl mérete meghaladja az 1 MB-ot: ${localPath}`)
+      const bytes = readContent(localPath, options.fromGit === true, source)
+      if (bytes.length > maxRepoFileBytes) throw new Error(`A fájl mérete meghaladja az 1 MB-ot: ${localPath}`)
       totalBytes += bytes.length
-      if (totalBytes > maxChangeBytes) throw new Error('A módosítások együttes mérete meghaladja az 5 MB-ot.')
+      if (totalBytes > maxRepoChangeBytes) throw new Error('A módosítások együttes mérete meghaladja a 3 MB-ot.')
       let content: string
       try {
         content = utf8.decode(bytes)
@@ -101,9 +132,13 @@ function collectFiles(options: FileOptions): RepoFileChange[] {
         throw new Error(`A fájlnak UTF-8 szövegnek kell lennie: ${localPath}`)
       }
       if (content.includes('\0')) throw new Error(`A fájlnak UTF-8 szövegnek kell lennie: ${localPath}`)
-      if (redactGitHubTokens(content) !== content) throw new Error(`A fájl GitHub-tokent tartalmaz: ${localPath}`)
       return { path, content }
     })
+    if (options.fromGit) {
+      process.stderr.write('Figyelem: a --from-git a helyi HEAD-hez képest módosult fájlok teljes fájltartalmát tölti fel. ' +
+        'Futtasd a git fetch parancsot, és a célág legfrissebb állapotából indulj ki.\n')
+    }
+    return files
   } catch (error) {
     const fsError = error as NodeJS.ErrnoException
     if (fsError.syscall) failCli(`A helyi fájl nem olvasható: ${fsError.path ?? ''}`, 2)
@@ -143,7 +178,7 @@ async function show<T>(cmd: Command, result: Promise<T>, format: (value: T) => s
     const output = cmd.optsWithGlobals().json ? JSON.stringify(value, null, 2) + '\n' : format(value)
     process.stdout.write(redactGitHubTokens(output))
   } catch (error) {
-    handleError(error)
+    failCli(error, error instanceof RepoInputError ? 2 : 1, { context: 'repo', json: cmd.optsWithGlobals().json })
   }
 }
 
@@ -202,7 +237,9 @@ export function registerRepoCommands(program: Command, client: HasznoClient): vo
       show(cmd, client.repo.change(repoId(id), changeId(change)), result => [
         formatChange(result),
         '\nEllenőrzések\n',
-        rows(result.checks.map(check => `  ${check.name}  ${check.conclusion ?? check.status}`), '  Nincs ellenőrzés.'),
+        result.checksUnavailable
+          ? '  Az ellenőrzések nem érhetők el (a tokennek nincs Checks: olvasás joga)\n'
+          : rows(result.checks.map(check => `  ${check.name}  ${check.conclusion ?? check.status}`), '  Nincs ellenőrzés.'),
         '\nFájlok\n',
         rows(result.files.map(file => `  ${file.path}  ${file.status}  +${file.additions} −${file.deletions}`), '  Nincs fájl.'),
         '\nHozzászólások\n',

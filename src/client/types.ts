@@ -764,6 +764,7 @@ export interface RepoChange {
 export interface RepoChangeDetail extends RepoChange {
   mergeable: boolean | null
   checks: { name: string; status: string; conclusion: string | null }[]
+  checksUnavailable?: boolean
   comments: { author: string; body: string; createdAt: string }[]
   files: { path: string; status: string; additions: number; deletions: number }[]
 }

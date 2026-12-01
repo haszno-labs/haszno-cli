@@ -74,6 +74,175 @@ var package_default = {
   }
 };
 
+// src/client/invocation-diagnostics.ts
+function invocationResult(exitCode, error, code) {
+  if (exitCode === 0) return { outcome: "ok" };
+  const status = error instanceof HasznoApiError ? error.status : void 0;
+  if (status === 401 || status === 403 || code === "forbidden" || code === "confirmation_required") {
+    return { outcome: "blocked", reason: "permission_denied" };
+  }
+  if (code === "credentials_required") return { outcome: "blocked", reason: "not_configured" };
+  if (status === 404 || code === "not_found") return { outcome: "blocked", reason: "not_available" };
+  if (exitCode === 2 || status === 400 || status === 422 || code === "invalid_input") {
+    return { outcome: "error", reason: "invalid_input" };
+  }
+  if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) {
+    return { outcome: "error", reason: "timeout" };
+  }
+  return { outcome: "error", reason: "tool_error" };
+}
+async function reportCliInvocation(enabled, { baseUrl, apiKey: apiKey2 }, target2, result) {
+  if (!enabled || !isShopToken(apiKey2) || target2.length > 76 || !/^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/.test(target2)) return;
+  try {
+    const url = new URL(`${baseUrl}/api/agent/diagnostics`);
+    if (url.username || url.password || url.search || url.hash) return;
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))) return;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey2}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ source: "cli", kind: "invocation", target: target2, ...result }),
+      redirect: "error",
+      signal: AbortSignal.timeout(750)
+    });
+    await response.body?.cancel();
+  } catch {
+  }
+}
+
+// src/client/cli-error.ts
+var jsonMode = () => false;
+var redactions = [];
+function configureCliErrors(isJson2, secrets) {
+  jsonMode = isJson2;
+  redactions = secrets.filter((s) => Boolean(s)).sort((a, b) => b.length - a.length).map((secret) => {
+    const literal = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = secret.length < 6 ? `(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])` : literal;
+    return new RegExp(pattern, "gu");
+  });
+}
+function configureCommandErrors(command, wantsJson) {
+  command.configureOutput({
+    outputError: (message, write) => {
+      if (wantsJson()) {
+        writeCliError(message.replace(/^error:\s*/i, ""), { json: true, code: "invalid_input" });
+      } else {
+        write(redactGitHubTokens(message));
+      }
+    }
+  });
+  for (const child of command.commands) configureCommandErrors(child, wantsJson);
+}
+function redactGitHubTokens(value) {
+  return value.replace(/(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g, "[kitakarva]");
+}
+function redact(value) {
+  for (const secret of redactions) value = value.replace(secret, "[kitakarva]");
+  return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa)_[A-Za-z0-9_-]+\b/g, "[kitakarva]"));
+}
+function apiHint(status, code, context) {
+  if (context === "repo" && (code === "github_not_connected" || code === "github_token_invalid")) {
+    return "Csatlakoztasd a GitHub-fi\xF3kodat itt: https://haszno.com/app/kod-repok";
+  }
+  if (status === 401 || code === "unauthenticated") return "Futtasd: haszno login";
+  if (status === 403 || code === "forbidden") return "Ellen\u0151rizd a token hat\xF3k\xF6r\xE9t (read/write) \xE9s a bolt-token korl\xE1toz\xE1sait.";
+  if (status === 404 || code === "not_found") return "Ellen\u0151rizd az azonos\xEDt\xF3t.";
+  if (context !== "repo") {
+    if (status === 409 || code === "conflict") return "Ism\xE9telt nonce: k\xE9rj \xFAj azonos\xEDt\xF3t (randomUUID), vagy keresd a GET list\xE1ban az eredeti bejegyz\xE9st.";
+    if (status === 422 || code === "unprocessable") return "Ellen\u0151rizd az \xE1rszintet: a javasolt \xE1r nem lehet az \xE1r-minimum alatt.";
+  }
+  if (status === 429 || code === "rate_limited") return "T\xFAl sok k\xE9r\xE9s \u2014 v\xE1rj egy percet \xE9s pr\xF3b\xE1ld \xFAjra.";
+}
+function writeCliError(err, { json = jsonMode(), code, human, context } = {}) {
+  if (err instanceof CliExit) throw err;
+  if (deferExit) observedFailure = invocationResult(1, err, code);
+  const message = redact(err instanceof Error ? err.message : String(err)).trim();
+  const api = err instanceof HasznoApiError ? err : void 0;
+  const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
+  const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
+  const hint = api && apiHint(api.status, api.code, context);
+  if (json) {
+    process.stderr.write(JSON.stringify({
+      error: message,
+      code: apiCode || code || "command_failed",
+      status: api?.status,
+      requestId,
+      hint
+    }) + "\n");
+    return;
+  }
+  let text = human === void 0 ? message.startsWith("Hiba:") ? message : `Hiba: ${message}` : redact(human).trimEnd();
+  if (api) {
+    text += ` (HTTP ${api.status})`;
+    if (apiCode) text += `  [code: ${apiCode}]`;
+    if (requestId) text += `  [requestId: ${requestId}]`;
+  }
+  process.stderr.write(text + "\n");
+  if (hint) process.stderr.write(`  \u2192 ${hint}
+`);
+}
+function failCli(err, exitCode = 1, options2) {
+  writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options2 });
+  exitCli(exitCode);
+}
+var CliExit = class extends Error {
+  constructor(exitCode) {
+    super("CLI action ended");
+    this.exitCode = exitCode;
+  }
+  exitCode;
+};
+var deferExit = false;
+var observedFailure;
+function deferCliExit() {
+  deferExit = true;
+}
+function commandDiagnosticOutcome(code) {
+  return code !== 0 && observedFailure ? observedFailure : invocationResult(code);
+}
+function exitCli(code, originalError) {
+  if (deferExit) {
+    if (originalError !== void 0) observedFailure = invocationResult(code, originalError);
+    throw new CliExit(code);
+  }
+  process.exit(code);
+}
+
+// src/client/repo-write.ts
+var maxRepoFileBytes = 1e6;
+var maxRepoChangeBytes = 3e6;
+var maxRepoJsonBytes = 4e6;
+var RepoInputError = class extends Error {
+};
+function rejectToken(text, message) {
+  if (text !== void 0 && redactGitHubTokens(text) !== text) throw new RepoInputError(message);
+}
+async function postRepoWrite(path, body, opts) {
+  if ("title" in body) {
+    rejectToken(body.title, "A pull request c\xEDme GitHub-tokent tartalmaz.");
+    rejectToken(body.body, "A pull request le\xEDr\xE1sa GitHub-tokent tartalmaz.");
+    rejectToken(body.commitMessage, "A commit \xFCzenete GitHub-tokent tartalmaz.");
+  } else if ("message" in body) {
+    rejectToken(body.message, "A commit \xFCzenete GitHub-tokent tartalmaz.");
+  } else {
+    rejectToken(body.body, "A hozz\xE1sz\xF3l\xE1s GitHub-tokent tartalmaz.");
+  }
+  if ("files" in body) {
+    let totalBytes = 0;
+    for (const file of body.files) {
+      if (!("content" in file)) continue;
+      const bytes = Buffer.byteLength(file.content);
+      if (bytes > maxRepoFileBytes) throw new RepoInputError(`A f\xE1jl m\xE9rete meghaladja az 1 MB-ot: ${file.path}`);
+      totalBytes += bytes;
+      if (totalBytes > maxRepoChangeBytes) throw new RepoInputError("A m\xF3dos\xEDt\xE1sok egy\xFCttes m\xE9rete meghaladja a 3 MB-ot.");
+      rejectToken(file.content, `A f\xE1jl GitHub-tokent tartalmaz: ${file.path}`);
+    }
+  }
+  if (Buffer.byteLength(JSON.stringify(body)) > maxRepoJsonBytes) {
+    throw new RepoInputError("A JSON-k\xE9r\xE9s m\xE9rete meghaladja a 4 MB-ot.");
+  }
+  return post(path, body, opts);
+}
+
 // src/client/index.ts
 var ShopTokenNotSupportedError = class extends Error {
   isShopTokenNotSupported = true;
@@ -268,9 +437,9 @@ function createShopTokenClient(opts) {
       runs: (id) => get(`${repos}/${id}/runs`, o),
       changes: (id) => get(`${repos}/${id}/changes`, o),
       change: (id, changeId2) => get(`${repos}/${id}/changes/${changeId2}`, o),
-      propose: (id, body) => post(`${repos}/${id}/changes`, body, repoWriteOpts),
-      commit: (id, changeId2, body) => post(`${repos}/${id}/changes/${changeId2}/commits`, body, repoWriteOpts),
-      comment: (id, changeId2, body) => post(`${repos}/${id}/changes/${changeId2}/comment`, body, repoWriteOpts)
+      propose: (id, body) => postRepoWrite(`${repos}/${id}/changes`, body, repoWriteOpts),
+      commit: (id, changeId2, body) => postRepoWrite(`${repos}/${id}/changes/${changeId2}/commits`, body, repoWriteOpts),
+      comment: (id, changeId2, body) => postRepoWrite(`${repos}/${id}/changes/${changeId2}/comment`, body, repoWriteOpts)
     }
   };
 }
@@ -471,134 +640,6 @@ function createLegacyClient(opts) {
       comment: notSupportedLegacy("repo.comment")
     }
   };
-}
-
-// src/client/invocation-diagnostics.ts
-function invocationResult(exitCode, error, code) {
-  if (exitCode === 0) return { outcome: "ok" };
-  const status = error instanceof HasznoApiError ? error.status : void 0;
-  if (status === 401 || status === 403 || code === "forbidden" || code === "confirmation_required") {
-    return { outcome: "blocked", reason: "permission_denied" };
-  }
-  if (code === "credentials_required") return { outcome: "blocked", reason: "not_configured" };
-  if (status === 404 || code === "not_found") return { outcome: "blocked", reason: "not_available" };
-  if (exitCode === 2 || status === 400 || status === 422 || code === "invalid_input") {
-    return { outcome: "error", reason: "invalid_input" };
-  }
-  if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) {
-    return { outcome: "error", reason: "timeout" };
-  }
-  return { outcome: "error", reason: "tool_error" };
-}
-async function reportCliInvocation(enabled, { baseUrl, apiKey: apiKey2 }, target2, result) {
-  if (!enabled || !isShopToken(apiKey2) || target2.length > 76 || !/^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/.test(target2)) return;
-  try {
-    const url = new URL(`${baseUrl}/api/agent/diagnostics`);
-    if (url.username || url.password || url.search || url.hash) return;
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))) return;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey2}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ source: "cli", kind: "invocation", target: target2, ...result }),
-      redirect: "error",
-      signal: AbortSignal.timeout(750)
-    });
-    await response.body?.cancel();
-  } catch {
-  }
-}
-
-// src/client/cli-error.ts
-var jsonMode = () => false;
-var redactions = [];
-function configureCliErrors(isJson2, secrets) {
-  jsonMode = isJson2;
-  redactions = secrets.filter((s) => Boolean(s)).sort((a, b) => b.length - a.length).map((secret) => {
-    const literal = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = secret.length < 6 ? `(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])` : literal;
-    return new RegExp(pattern, "gu");
-  });
-}
-function configureCommandErrors(command, wantsJson) {
-  command.configureOutput({
-    outputError: (message, write) => {
-      if (wantsJson()) {
-        writeCliError(message.replace(/^error:\s*/i, ""), { json: true, code: "invalid_input" });
-      } else {
-        write(redactGitHubTokens(message));
-      }
-    }
-  });
-  for (const child of command.commands) configureCommandErrors(child, wantsJson);
-}
-function redactGitHubTokens(value) {
-  return value.replace(/(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g, "[kitakarva]");
-}
-function redact(value) {
-  for (const secret of redactions) value = value.replace(secret, "[kitakarva]");
-  return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa)_[A-Za-z0-9_-]+\b/g, "[kitakarva]"));
-}
-function apiHint(status, code) {
-  if (status === 401 || code === "unauthenticated") return "Futtasd: haszno login";
-  if (status === 403 || code === "forbidden") return "Ellen\u0151rizd a token hat\xF3k\xF6r\xE9t (read/write) \xE9s a bolt-token korl\xE1toz\xE1sait.";
-  if (status === 404 || code === "not_found") return "Ellen\u0151rizd az azonos\xEDt\xF3t.";
-  if (status === 409 || code === "conflict") return "Ism\xE9telt nonce: k\xE9rj \xFAj azonos\xEDt\xF3t (randomUUID), vagy keresd a GET list\xE1ban az eredeti bejegyz\xE9st.";
-  if (status === 422 || code === "unprocessable") return "Ellen\u0151rizd az \xE1rszintet: a javasolt \xE1r nem lehet az \xE1r-minimum alatt.";
-  if (status === 429 || code === "rate_limited") return "T\xFAl sok k\xE9r\xE9s \u2014 v\xE1rj egy percet \xE9s pr\xF3b\xE1ld \xFAjra.";
-}
-function writeCliError(err, { json = jsonMode(), code, human } = {}) {
-  if (err instanceof CliExit) throw err;
-  if (deferExit) observedFailure = invocationResult(1, err, code);
-  const message = redact(err instanceof Error ? err.message : String(err)).trim();
-  const api = err instanceof HasznoApiError ? err : void 0;
-  const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
-  const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
-  const hint = api && apiHint(api.status, apiCode);
-  if (json) {
-    process.stderr.write(JSON.stringify({
-      error: message,
-      code: apiCode || code || "command_failed",
-      status: api?.status,
-      requestId,
-      hint
-    }) + "\n");
-    return;
-  }
-  let text = human === void 0 ? message.startsWith("Hiba:") ? message : `Hiba: ${message}` : redact(human).trimEnd();
-  if (api) {
-    text += ` (HTTP ${api.status})`;
-    if (apiCode) text += `  [code: ${apiCode}]`;
-    if (requestId) text += `  [requestId: ${requestId}]`;
-  }
-  process.stderr.write(text + "\n");
-  if (hint) process.stderr.write(`  \u2192 ${hint}
-`);
-}
-function failCli(err, exitCode = 1, options2) {
-  writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options2 });
-  exitCli(exitCode);
-}
-var CliExit = class extends Error {
-  constructor(exitCode) {
-    super("CLI action ended");
-    this.exitCode = exitCode;
-  }
-  exitCode;
-};
-var deferExit = false;
-var observedFailure;
-function deferCliExit() {
-  deferExit = true;
-}
-function commandDiagnosticOutcome(code) {
-  return code !== 0 && observedFailure ? observedFailure : invocationResult(code);
-}
-function exitCli(code, originalError) {
-  if (deferExit) {
-    if (originalError !== void 0) observedFailure = invocationResult(code, originalError);
-    throw new CliExit(code);
-  }
-  process.exit(code);
 }
 
 // src/commands/catalog.ts
@@ -5874,8 +5915,6 @@ import { execFileSync } from "child_process";
 import { lstatSync, readFileSync as readFileSync5, realpathSync } from "fs";
 import { join as join2, relative, resolve, sep } from "path";
 var maxFiles = 50;
-var maxFileBytes = 1e6;
-var maxChangeBytes = 5e6;
 var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function git(args, cwd = process.cwd()) {
   try {
@@ -5884,11 +5923,17 @@ function git(args, cwd = process.cwd()) {
     throw new Error("A Git-m\xF3dos\xEDt\xE1sok beolvas\xE1sa sikertelen. Futtasd a parancsot egy HEAD committal rendelkez\u0151 Git-munkaf\xE1ban.");
   }
 }
+function rejectExecutable(path) {
+  throw new Error(`\xDAj futtathat\xF3 f\xE1jl nem k\xFCldhet\u0151 a --from-git kapcsol\xF3val: ${path}`);
+}
+function rejectModeChange(path, oldMode, newMode) {
+  throw new Error(`F\xE1jlm\xF3d-v\xE1ltoz\xE1s nem k\xFCldhet\u0151 a --from-git kapcsol\xF3val: ${path} (${oldMode} \u2192 ${newMode})`);
+}
 function sourcesFromGit() {
   const root = realpathSync(git(["rev-parse", "--show-toplevel"]).replace(/\r?\n$/, ""));
   const diff = git([
     "diff",
-    "--name-status",
+    "--raw",
     "-z",
     "--no-renames",
     "--no-ext-diff",
@@ -5898,12 +5943,29 @@ function sourcesFromGit() {
     "--"
   ], root).split("\0");
   const files = /* @__PURE__ */ new Map();
+  const stagedAdds = [];
   for (let i = 0; i + 1 < diff.length; i += 2) {
-    const [status, path] = [diff[i], diff[i + 1]];
-    files.set(path, status === "D" ? { path } : { path, localPath: join2(root, path) });
+    const [metadata, path] = [diff[i], diff[i + 1]];
+    const [oldMode, newMode, , , status] = metadata.slice(1).split(" ");
+    if (status === "A") {
+      if (newMode === "100755") rejectExecutable(path);
+      stagedAdds.push(path);
+      files.set(path, { path, localPath: join2(root, path), compareMode: oldMode });
+    } else if (status === "D") {
+      files.set(path, { path, compareMode: oldMode });
+    } else {
+      if (oldMode !== newMode) rejectModeChange(path, oldMode, newMode);
+      files.set(path, { path, localPath: join2(root, path) });
+    }
   }
   for (const path of git(["ls-files", "--others", "--exclude-standard", "-z"], root).split("\0").filter(Boolean)) {
-    files.set(path, { path, localPath: join2(root, path) });
+    files.set(path, { path, localPath: join2(root, path), compareMode: files.get(path)?.compareMode ?? "000000" });
+  }
+  if (stagedAdds.length > 0 && files.size <= maxFiles) {
+    const entries = git(["--literal-pathspecs", "ls-files", "--stage", "-z", "--", ...stagedAdds], root).split("\0");
+    for (const entry of entries) {
+      if (entry.startsWith("100755 ")) rejectExecutable(entry.slice(entry.indexOf("	") + 1));
+    }
   }
   return [...files.values()];
 }
@@ -5922,12 +5984,18 @@ function assertWritablePath(path) {
     throw new Error(`Ezt a f\xE1jlt az agent nem m\xF3dos\xEDthatja: ${path}`);
   }
 }
-function readContent2(localPath, fromGit) {
+function readContent2(localPath, fromGit, { path, compareMode }) {
   const stat = lstatSync(localPath);
   if (!stat.isFile() || fromGit && realpathSync(localPath) !== localPath) {
     throw new Error(`Csak k\xF6z\xF6ns\xE9ges f\xE1jl k\xFCldhet\u0151: ${localPath}`);
   }
-  if (stat.size > maxFileBytes) throw new Error(`A f\xE1jl m\xE9rete meghaladja az 1 MB-ot: ${localPath}`);
+  if (compareMode === "000000") {
+    if (stat.mode & 73) rejectExecutable(path);
+  } else if (compareMode !== void 0) {
+    const mode = stat.mode & 64 ? "100755" : "100644";
+    if (mode !== compareMode) rejectModeChange(path, compareMode, mode);
+  }
+  if (stat.size > maxRepoFileBytes) throw new Error(`A f\xE1jl m\xE9rete meghaladja az 1 MB-ot: ${localPath}`);
   return readFileSync5(localPath);
 }
 function collectFiles(options2) {
@@ -5945,13 +6013,14 @@ function collectFiles(options2) {
       throw new Error("Egy rep\xF3\xFAtvonal csak egyszer szerepelhet.");
     }
     let totalBytes = 0;
-    return sources.map(({ path, localPath }) => {
+    const files = sources.map((source) => {
+      const { path, localPath } = source;
       assertWritablePath(path);
       if (localPath === void 0) return { path, delete: true };
-      const bytes = readContent2(localPath, options2.fromGit === true);
-      if (bytes.length > maxFileBytes) throw new Error(`A f\xE1jl m\xE9rete meghaladja az 1 MB-ot: ${localPath}`);
+      const bytes = readContent2(localPath, options2.fromGit === true, source);
+      if (bytes.length > maxRepoFileBytes) throw new Error(`A f\xE1jl m\xE9rete meghaladja az 1 MB-ot: ${localPath}`);
       totalBytes += bytes.length;
-      if (totalBytes > maxChangeBytes) throw new Error("A m\xF3dos\xEDt\xE1sok egy\xFCttes m\xE9rete meghaladja az 5 MB-ot.");
+      if (totalBytes > maxRepoChangeBytes) throw new Error("A m\xF3dos\xEDt\xE1sok egy\xFCttes m\xE9rete meghaladja a 3 MB-ot.");
       let content;
       try {
         content = utf8.decode(bytes);
@@ -5959,9 +6028,12 @@ function collectFiles(options2) {
         throw new Error(`A f\xE1jlnak UTF-8 sz\xF6vegnek kell lennie: ${localPath}`);
       }
       if (content.includes("\0")) throw new Error(`A f\xE1jlnak UTF-8 sz\xF6vegnek kell lennie: ${localPath}`);
-      if (redactGitHubTokens(content) !== content) throw new Error(`A f\xE1jl GitHub-tokent tartalmaz: ${localPath}`);
       return { path, content };
     });
+    if (options2.fromGit) {
+      process.stderr.write("Figyelem: a --from-git a helyi HEAD-hez k\xE9pest m\xF3dosult f\xE1jlok teljes f\xE1jltartalm\xE1t t\xF6lti fel. Futtasd a git fetch parancsot, \xE9s a c\xE9l\xE1g legfrissebb \xE1llapot\xE1b\xF3l indulj ki.\n");
+    }
+    return files;
   } catch (error) {
     const fsError = error;
     if (fsError.syscall) failCli(`A helyi f\xE1jl nem olvashat\xF3: ${fsError.path ?? ""}`, 2);
@@ -5994,7 +6066,7 @@ async function show(cmd, result, format) {
     const output = cmd.optsWithGlobals().json ? JSON.stringify(value, null, 2) + "\n" : format(value);
     process.stdout.write(redactGitHubTokens(output));
   } catch (error) {
-    handleError2(error);
+    failCli(error, error instanceof RepoInputError ? 2 : 1, { context: "repo", json: cmd.optsWithGlobals().json });
   }
 }
 function registerRepoCommands(program2, client2) {
@@ -6014,7 +6086,7 @@ function registerRepoCommands(program2, client2) {
   repo.command("change <repoId> <changeId>").description("M\xF3dos\xEDt\xE1s r\xE9szletei, ellen\u0151rz\xE9sei, f\xE1jljai \xE9s hozz\xE1sz\xF3l\xE1sai").action((id, change, _options, cmd) => show(cmd, client2.repo.change(repoId(id), changeId(change)), (result) => [
     formatChange(result),
     "\nEllen\u0151rz\xE9sek\n",
-    rows(result.checks.map((check) => `  ${check.name}  ${check.conclusion ?? check.status}`), "  Nincs ellen\u0151rz\xE9s."),
+    result.checksUnavailable ? "  Az ellen\u0151rz\xE9sek nem \xE9rhet\u0151k el (a tokennek nincs Checks: olvas\xE1s joga)\n" : rows(result.checks.map((check) => `  ${check.name}  ${check.conclusion ?? check.status}`), "  Nincs ellen\u0151rz\xE9s."),
     "\nF\xE1jlok\n",
     rows(result.files.map((file) => `  ${file.path}  ${file.status}  +${file.additions} \u2212${file.deletions}`), "  Nincs f\xE1jl."),
     "\nHozz\xE1sz\xF3l\xE1sok\n",
