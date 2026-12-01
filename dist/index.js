@@ -498,7 +498,7 @@ function configureCommandErrors(command, wantsJson) {
 }
 function redact(value) {
   for (const secret of redactions) value = value.replace(secret, "[kitakarva]");
-  return value.replace(/\bhaszno_(?:live|test|oa)_[A-Za-z0-9_-]+\b/g, "[kitakarva]");
+  return value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, "[kitakarva]");
 }
 function apiHint(status, code) {
   if (status === 401 || code === "unauthenticated") return "Futtasd: haszno login";
@@ -7342,8 +7342,7 @@ Haszn\xE1lj --yes kapcsol\xF3t.`, 1, { json, code: "confirmation_required" });
   if (!ok) failCli("Megszak\xEDtva.", 1, { json, code: "cancelled" });
 }
 async function cmdAdminLogin(token, opts, json) {
-  const baseUrl = (opts.baseUrl ?? opts._env?.["HASZNO_API_URL"] ?? "https://haszno.com").replace(/\/+$/, "");
-  const conn = { baseUrl, adminToken: token };
+  const conn = requireAdminConn({ ...opts, adminToken: token }, json);
   const r = await adminFetch("GET", "/whoami", void 0, conn, opts);
   assertOk(r, "GET", "/whoami");
   const data = r.json;

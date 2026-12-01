@@ -257,8 +257,7 @@ export async function cmdAdminLogin(
   opts: AdminCallOpts,
   json: boolean,
 ): Promise<void> {
-  const baseUrl = (opts.baseUrl ?? opts._env?.['HASZNO_API_URL'] ?? 'https://haszno.com').replace(/\/+$/, '')
-  const conn: AdminConnection = { baseUrl, adminToken: token }
+  const conn = requireAdminConn({ ...opts, adminToken: token }, json)
   const r = await adminFetch('GET', '/whoami', undefined, conn, opts)
   assertOk(r, 'GET', '/whoami')
   const data = r.json as Record<string, unknown>

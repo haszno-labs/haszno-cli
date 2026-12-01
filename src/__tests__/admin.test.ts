@@ -99,6 +99,17 @@ async function expectExit(fn: () => Promise<void>, code?: number): Promise<void>
   if (code !== undefined) expect(exitCalls[0]?.[0]).toBe(code)
 }
 
+it('validates admin login at the configured API host', async () => {
+  const fetchMock = mkFetch({ error: 'invalid token' }, 401)
+  await expectExit(() => cmdAdminLogin(SAMPLE_TOKEN, {
+    _env: {}, _readConfig: () => ({ apiUrl: 'https://staging.example.test/' }), _fetch: fetchMock,
+  }, true), 2)
+  expect(fetchMock).toHaveBeenCalledWith(
+    'https://staging.example.test/api/support/admin/whoami',
+    expect.objectContaining({ method: 'GET' }),
+  )
+})
+
 // ── resolveAdminConnection ────────────────────────────────────────────────────
 
 describe('resolveAdminConnection', () => {

@@ -50,3 +50,9 @@ it('applies structured parser errors to manually attached commands', async () =>
   expect(stderr).toHaveBeenCalledTimes(1)
   expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toMatchObject({ code: 'invalid_input' })
 })
+
+it('redacts a reflected admin token without needing the token in global configuration', () => {
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+  writeCliError('Rejected haszno_adm_fakeToken123', { json: true })
+  expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toMatchObject({ error: 'Rejected [kitakarva]' })
+})
