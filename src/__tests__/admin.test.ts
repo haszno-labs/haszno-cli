@@ -11,8 +11,13 @@
  *   - 401/403 surfacing with admin-token hint
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   resolveAdminConnection,
+  saveAdminToken,
+  removeAdminToken,
   maskAdminToken,
   isAdminToken,
   ADMIN_API_BASE,
@@ -111,6 +116,28 @@ it('validates admin login at the configured API host', async () => {
 })
 
 // ── resolveAdminConnection ────────────────────────────────────────────────────
+
+it('preserves other fields when saving or removing an admin key and refuses to replace malformed config', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'haszno-admin-config-'))
+  const path = join(dir, 'config.json')
+  try {
+    const shopConfig = { apiKey: 'fixture-shop-key', apiUrl: 'https://staging.example.test' }
+    writeFileSync(path, JSON.stringify(shopConfig))
+    saveAdminToken(SAMPLE_TOKEN, path)
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...shopConfig, adminToken: SAMPLE_TOKEN })
+    if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600)
+    expect(removeAdminToken(path)).toBe(true)
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(shopConfig)
+
+    const malformed = '{"apiKey":"fixture-shop-key",'
+    writeFileSync(path, malformed)
+    expect(() => saveAdminToken(SAMPLE_TOKEN, path)).toThrow('a fájl nem módosult')
+    expect(() => removeAdminToken(path)).toThrow('a fájl nem módosult')
+    expect(readFileSync(path, 'utf8')).toBe(malformed)
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
 
 describe('resolveAdminConnection', () => {
   it('returns null when no token available', () => {

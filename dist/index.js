@@ -7133,7 +7133,7 @@ function registerApiCommands(program2, clientOpts) {
 import readline4 from "readline";
 
 // src/client/admin-config.ts
-import { existsSync as existsSync3, readFileSync as readFileSync8, writeFileSync as writeFileSync4, mkdirSync as mkdirSync4, chmodSync } from "fs";
+import { readFileSync as readFileSync8, writeFileSync as writeFileSync4, mkdirSync as mkdirSync4, chmodSync } from "fs";
 import { homedir as homedir3 } from "os";
 import { join as join4, dirname as dirname2 } from "path";
 var CONFIG_PATH2 = join4(homedir3(), ".config", "haszno", "config.json");
@@ -7144,22 +7144,24 @@ function maskAdminToken(token) {
   if (token.length <= 8) return token.slice(0, 4) + "\u2026";
   return `${ADMIN_TOKEN_PREFIX}\u2026${token.slice(-4)}`;
 }
-function readConfigObject2() {
+function readConfigObject2(path = CONFIG_PATH2, forWrite = false) {
   try {
-    if (existsSync3(CONFIG_PATH2)) {
-      const parsed = JSON.parse(readFileSync8(CONFIG_PATH2, "utf-8"));
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed;
-      }
+    const parsed = JSON.parse(readFileSync8(path, "utf-8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed;
     }
-  } catch {
+    throw new Error("Invalid config shape");
+  } catch (error) {
+    if (forWrite && error.code !== "ENOENT") {
+      throw new Error("A konfigur\xE1ci\xF3 nem olvashat\xF3 vagy \xE9rv\xE9nytelen; a f\xE1jl nem m\xF3dosult.");
+    }
   }
   return {};
 }
-function writeConfigObject(obj) {
-  mkdirSync4(dirname2(CONFIG_PATH2), { recursive: true, mode: 448 });
-  writeFileSync4(CONFIG_PATH2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
-  chmodSync(CONFIG_PATH2, 384);
+function writeConfigObject(path, obj) {
+  mkdirSync4(dirname2(path), { recursive: true, mode: 448 });
+  writeFileSync4(path, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
+  chmodSync(path, 384);
 }
 function resolveAdminConnection(opts = {}) {
   const env = opts.env ?? process.env;
@@ -7179,16 +7181,16 @@ function resolveAdminConnection(opts = {}) {
   baseUrl = (baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   return { baseUrl, adminToken };
 }
-function saveAdminToken(token) {
-  const obj = readConfigObject2();
+function saveAdminToken(token, path = CONFIG_PATH2) {
+  const obj = readConfigObject2(path, true);
   obj["adminToken"] = token;
-  writeConfigObject(obj);
+  writeConfigObject(path, obj);
 }
-function removeAdminToken() {
-  const obj = readConfigObject2();
+function removeAdminToken(path = CONFIG_PATH2) {
+  const obj = readConfigObject2(path, true);
   if (!("adminToken" in obj)) return false;
   delete obj["adminToken"];
-  writeConfigObject(obj);
+  writeConfigObject(path, obj);
   return true;
 }
 

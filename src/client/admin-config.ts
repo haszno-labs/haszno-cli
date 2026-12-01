@@ -12,7 +12,7 @@
  * To configure: `haszno admin login --token haszno_adm_…`
  * which validates then writes adminToken to the config file.
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 
@@ -33,25 +33,26 @@ export function isAdminToken(token: string | undefined): boolean {
 }
 
 /** Raw config object (all keys, including custom ones). */
-function readConfigObject(): Record<string, unknown> {
+function readConfigObject(path = CONFIG_PATH, forWrite = false): Record<string, unknown> {
   try {
-    if (existsSync(CONFIG_PATH)) {
-      const parsed: unknown = JSON.parse(readFileSync(CONFIG_PATH, 'utf-8'))
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>
-      }
+    const parsed: unknown = JSON.parse(readFileSync(path, 'utf-8'))
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
     }
-  } catch {
-    // unreadable or malformed — return empty
+    throw new Error('Invalid config shape')
+  } catch (error) {
+    if (forWrite && (error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw new Error('A konfiguráció nem olvasható vagy érvénytelen; a fájl nem módosult.')
+    }
   }
   return {}
 }
 
 /** Write an object back to the config file (chmod 600). */
-function writeConfigObject(obj: Record<string, unknown>): void {
-  mkdirSync(dirname(CONFIG_PATH), { recursive: true, mode: 0o700 })
-  writeFileSync(CONFIG_PATH, JSON.stringify(obj, null, 2) + '\n', { mode: 0o600 })
-  chmodSync(CONFIG_PATH, 0o600)
+function writeConfigObject(path: string, obj: Record<string, unknown>): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  writeFileSync(path, JSON.stringify(obj, null, 2) + '\n', { mode: 0o600 })
+  chmodSync(path, 0o600)
 }
 
 export interface AdminConnection {
@@ -102,17 +103,17 @@ export function resolveAdminConnection(opts: ResolveAdminOpts = {}): AdminConnec
 }
 
 /** Persist the admin token into ~/.config/haszno/config.json. */
-export function saveAdminToken(token: string): void {
-  const obj = readConfigObject()
+export function saveAdminToken(token: string, path = CONFIG_PATH): void {
+  const obj = readConfigObject(path, true)
   obj['adminToken'] = token
-  writeConfigObject(obj)
+  writeConfigObject(path, obj)
 }
 
 /** Remove the admin token from ~/.config/haszno/config.json. */
-export function removeAdminToken(): boolean {
-  const obj = readConfigObject()
+export function removeAdminToken(path = CONFIG_PATH): boolean {
+  const obj = readConfigObject(path, true)
   if (!('adminToken' in obj)) return false
   delete obj['adminToken']
-  writeConfigObject(obj)
+  writeConfigObject(path, obj)
   return true
 }
