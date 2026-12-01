@@ -41,9 +41,11 @@ import { registerActionsCommands } from './commands/actions.js'
 import { registerShopCommands } from './commands/shop.js'
 import { registerModulesCommands } from './commands/modules.js'
 import { registerBookingCommands } from './commands/booking.js'
+import { registerRestaurantCommands } from './commands/restaurant.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
 import { registerApiCommands } from './commands/api.js'
+import { registerSupplierCommands } from './commands/supplier.js'
 import { registerUpdateCommands } from './commands/update.js'
 import { registerHelpCommands } from './commands/help.js'
 import { createShopClient } from './client/shop.js'
@@ -93,9 +95,11 @@ registerActionsCommands(program, client)
 registerShopCommands(program, shopClient)
 registerModulesCommands(program, client)
 registerBookingCommands(program, client)
+registerRestaurantCommands(program, sharedOpts)
 registerVaszonCommands(program, sharedOpts, manifest.version)
 registerWebshopCommands(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
+registerSupplierCommands(program, sharedOpts)
 registerUpdateCommands(program)
 registerHelpCommands(program)
 
