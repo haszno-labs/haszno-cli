@@ -293,7 +293,7 @@ export function handleKey(state: StudioState, key: StudioKey): StudioResult {
   const name = key.name ?? ''
   const armed = state.status === PUBLISH_STATUS
   const undoArmed = state.status === UNDO_STATUS
-  const keepsArm = (key.ctrl && name === 'p') || (!key.ctrl && key.ch === 'u')
+  const keepsArm = (key.ctrl && name === 'p') || (!key.ctrl && key.ch === 'u' && state.focus === 'pages')
   const s = (armed || undoArmed) && !keepsArm ? { ...state, status: '' } : state
 
   if (key.ctrl && (name === 'c' || name === 'd')) return { state: s, action: { type: 'quit' } }
@@ -306,7 +306,7 @@ export function handleKey(state: StudioState, key: StudioKey): StudioResult {
     return { state: { ...s, input: '' } }
   }
 
-  // permission requests are answered with chords that typed or pasted text cannot produce
+  // permission requests are answered with chords typed text cannot produce (pastes are filtered by the runtime)
   if (key.ctrl && (name === 'y' || name === 'n')) {
     const permissionId = pendingPermission(s)
     if (!permissionId) return { state: s }
@@ -447,7 +447,7 @@ async function runStudio(slug: string | null, opts: HttpOptions, callTool: ToolC
       /* stdin already closed */
     }
     stdin.pause()
-    out.write('\x1b[?25h\x1b[?1049l')
+    out.write('\x1b[?2004l\x1b[?25h\x1b[?1049l')
   }
   const quit = (code: number): void => {
     agent.stop()
@@ -542,12 +542,20 @@ async function runStudio(slug: string | null, opts: HttpOptions, callTool: ToolC
     })
   })
 
-  out.write('\x1b[?1049h\x1b[?25l\x1b[2J')
+  // bracketed paste: pasted text arrives between paste-start / paste-end and is only ever typed text
+  out.write('\x1b[?1049h\x1b[?25l\x1b[2J\x1b[?2004h')
+  let pasting = false
   emitKeypressEvents(stdin)
   stdin.setRawMode(true)
   stdin.resume()
   stdin.on('keypress', (ch: string | undefined, key: { name?: string; ctrl?: boolean; meta?: boolean } | undefined) => {
-    const result = handleKey(state, { name: key?.name, ch, ctrl: key?.ctrl, meta: key?.meta })
+    if (key?.name === 'paste-start' || key?.name === 'paste-end') {
+      pasting = key.name === 'paste-start'
+      return
+    }
+    // inside a paste only printable text counts: no chords, no Enter, no approvals
+    const pressed: StudioKey = pasting ? { ch: ch === '\r' || ch === '\n' ? ' ' : ch } : { name: key?.name, ch, ctrl: key?.ctrl, meta: key?.meta }
+    const result = handleKey(state, pressed)
     state = { ...result.state, chatScroll: Math.min(result.state.chatScroll, maxChatScroll(result.state, out.columns || 80, out.rows || 24)) }
     redraw()
     if (result.action) {

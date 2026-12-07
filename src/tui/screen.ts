@@ -162,7 +162,7 @@ function agentLabel(s: { state: BridgeState; detail: string | null }, busy: bool
     case 'haszno_login':
       return 'Haszno: bejelentkezés kell'
     case 'error':
-      return `Hiba: ${s.detail ?? 'ismeretlen'}`
+      return `Hiba: ${sanitize(s.detail ?? 'ismeretlen')}`
   }
 }
 

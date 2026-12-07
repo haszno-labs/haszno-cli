@@ -199,6 +199,12 @@ describe('handleKey', () => {
     expect(once.state.status).toBe(UNDO_STATUS)
     expect(handleKey(once.state, key({ name: 'u', ch: 'u' })).action).toEqual({ type: 'undo' })
     expect(handleKey(handleKey(once.state, key({ name: 'down' })).state, key({ name: 'u', ch: 'u' })).action).toBeUndefined()
+    // a `u` typed in the prompt disarms the pending undo
+    const typed = handleKey({ ...once.state, focus: 'input' }, key({ name: 'u', ch: 'u' })).state
+    expect(handleKey({ ...typed, focus: 'pages', input: '' }, key({ name: 'u', ch: 'u' })).action).toBeUndefined()
+    // pasted control bytes arrive without ctrl and cannot approve
+    const pend = state({ chat: [{ kind: 'permission', id: 'p1', tool: 'x', summary: '', decision: 'pending' }] })
+    expect(handleKey(pend, key({ ch: '\x19' })).action).toBeUndefined()
     expect(handleKey({ ...pages, baseVersion: null, status: UNDO_STATUS }, key({ name: 'u', ch: 'u' })).action).toBeUndefined()
     expect(handleKey({ ...pages, busy: true, status: UNDO_STATUS }, key({ name: 'u', ch: 'u' })).action).toBeUndefined()
     const jumped = handleKey(pages, key({ name: 'k', ch: 'k' })).state

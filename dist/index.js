@@ -6858,7 +6858,7 @@ function agentLabel(s, busy) {
     case "haszno_login":
       return "Haszno: bejelentkez\xE9s kell";
     case "error":
-      return `Hiba: ${s.detail ?? "ismeretlen"}`;
+      return `Hiba: ${sanitize(s.detail ?? "ismeretlen")}`;
   }
 }
 function entryLines(entry, c, width) {
@@ -7177,7 +7177,7 @@ function handleKey(state, key) {
   const name = key.name ?? "";
   const armed = state.status === PUBLISH_STATUS;
   const undoArmed = state.status === UNDO_STATUS;
-  const keepsArm = key.ctrl && name === "p" || !key.ctrl && key.ch === "u";
+  const keepsArm = key.ctrl && name === "p" || !key.ctrl && key.ch === "u" && state.focus === "pages";
   const s = (armed || undoArmed) && !keepsArm ? { ...state, status: "" } : state;
   if (key.ctrl && (name === "c" || name === "d")) return { state: s, action: { type: "quit" } };
   if (key.ctrl && name === "p") {
@@ -7305,7 +7305,7 @@ async function runStudio(slug, opts, callTool) {
     } catch {
     }
     stdin.pause();
-    out.write("\x1B[?25h\x1B[?1049l");
+    out.write("\x1B[?2004l\x1B[?25h\x1B[?1049l");
   };
   const quit = (code) => {
     agent.stop();
@@ -7393,12 +7393,18 @@ async function runStudio(slug, opts, callTool) {
       return next;
     });
   });
-  out.write("\x1B[?1049h\x1B[?25l\x1B[2J");
+  out.write("\x1B[?1049h\x1B[?25l\x1B[2J\x1B[?2004h");
+  let pasting = false;
   emitKeypressEvents(stdin);
   stdin.setRawMode(true);
   stdin.resume();
   stdin.on("keypress", (ch, key) => {
-    const result = handleKey(state, { name: key?.name, ch, ctrl: key?.ctrl, meta: key?.meta });
+    if (key?.name === "paste-start" || key?.name === "paste-end") {
+      pasting = key.name === "paste-start";
+      return;
+    }
+    const pressed = pasting ? { ch: ch === "\r" || ch === "\n" ? " " : ch } : { name: key?.name, ch, ctrl: key?.ctrl, meta: key?.meta };
+    const result = handleKey(state, pressed);
     state = { ...result.state, chatScroll: Math.min(result.state.chatScroll, maxChatScroll(result.state, out.columns || 80, out.rows || 24)) };
     redraw();
     if (result.action) {
