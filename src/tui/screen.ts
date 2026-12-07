@@ -27,15 +27,30 @@ export const DEFAULT_HINTS = [
   'Tab: váltás',
   '↑↓: oldal',
   'Enter: küldés',
-  'i/n: jóváhagyás',
+  'Ctrl+Y/Ctrl+N: jóváhagyás',
   'p: előnézet',
-  'u: visszavonás',
+  'uu: visszavonás',
   'Ctrl+P: közzététel',
   'Ctrl+C: kilépés',
 ]
 
 export function stripAnsi(s: string): string {
   return s.replace(ANSI_RE, '')
+}
+
+/**
+ * Text from the server or the agent, made safe for a raw terminal: every escape sequence (CSI, OSC — e.g. clipboard
+ * writes —, single ESC commands) and every C0/C1 control character is removed; newlines and tabs become spaces
+ * unless `keepNewlines`.
+ */
+export function sanitize(s: string, keepNewlines = false): string {
+  const noEsc = s
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, '')
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b[\x20-\x2f]*[\x30-\x7e]/g, '')
+    .replace(/\x9b[0-?]*[ -/]*[@-~]/g, '')
+  const ws = noEsc.replace(/\t/g, ' ').replace(/\r\n?/g, '\n')
+  return (keepNewlines ? ws : ws.replace(/\n/g, ' ')).replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '')
 }
 
 function charWidth(cp: number): number {
@@ -107,7 +122,7 @@ export function fit(s: string, width: number): string {
 export function wrap(text: string, width: number): string[] {
   if (width <= 0) return ['']
   const lines: string[] = []
-  for (const paragraph of stripAnsi(text).split('\n')) {
+  for (const paragraph of sanitize(text, true).split('\n')) {
     let line = ''
     for (const word of paragraph.split(/\s+/).filter(Boolean)) {
       const sep = line ? ' ' : ''
@@ -162,17 +177,17 @@ function entryLines(entry: ChatEntry, c: Codes, width: number): string[] {
       return wrap(entry.text, width)
     case 'tool': {
       const mark = entry.status === 'running' ? `${c.dim}…` : entry.status === 'ok' ? `${c.teal}✓` : `${c.red}✗`
-      return [truncate(`${mark} ⚙ ${entry.tool}${c.reset}`, width), ...(entry.summary ? indented(4, entry.summary, c.dim) : [])]
+      return [truncate(`${mark} ⚙ ${sanitize(entry.tool)}${c.reset}`, width), ...(entry.summary ? indented(4, entry.summary, c.dim) : [])]
     }
     case 'permission': {
       const tail =
         entry.decision === 'pending'
-          ? `${c.yellow}${c.bold}[i/n]${c.reset}`
+          ? `${c.yellow}${c.bold}[Ctrl+Y/N]${c.reset}`
           : entry.decision === 'approve'
             ? `${c.teal}jóváhagyva${c.reset}`
             : `${c.red}elutasítva${c.reset}`
       return [
-        truncate(`${c.yellow}? Jóváhagyod:${c.reset} ${entry.tool} ${tail}`, width),
+        truncate(`${c.yellow}? Jóváhagyod:${c.reset} ${sanitize(entry.tool)} ${tail}`, width),
         ...(entry.summary ? indented(4, entry.summary, c.dim) : []),
       ]
     }
@@ -186,14 +201,14 @@ function leftPane(state: StudioState, width: number, height: number, c: Codes): 
   let selectedRow = 0
   if (state.pages.length === 0) lines.push(`${c.dim}(betöltés…)${c.reset}`)
   state.pages.forEach((page, i) => {
-    const label = page.title || page.slug
+    const label = sanitize(page.title || page.slug)
     if (i !== state.selectedPage) {
       lines.push(`  ${label}`)
       return
     }
     selectedRow = lines.length
     lines.push(`${state.focus === 'pages' ? c.inverse : c.bold}${fit(`› ${label}`, width)}${c.reset}`)
-    for (const widget of page.widgets) lines.push(`${c.dim}   · ${widget}${c.reset}`)
+    for (const widget of page.widgets) lines.push(`${c.dim}   · ${sanitize(widget)}${c.reset}`)
   })
   // keep the selected page visible when the list is taller than the pane
   const start = selectedRow >= height ? selectedRow - height + 1 : 0
@@ -202,7 +217,14 @@ function leftPane(state: StudioState, width: number, height: number, c: Codes): 
   return visible.map((l) => fit(l, width))
 }
 
-function chatPane(state: StudioState, width: number, height: number, c: Codes): string[] {
+/** Layout numbers shared by render() and maxChatScroll(). */
+function layout(cols: number, rows: number): { showLeft: boolean; leftWidth: number; rightWidth: number; paneHeight: number } {
+  const showLeft = cols >= 60
+  const leftWidth = showLeft ? Math.min(32, Math.floor(cols * 0.3)) : 0
+  return { showLeft, leftWidth, rightWidth: cols - leftWidth - (showLeft ? 1 : 0), paneHeight: rows - 3 }
+}
+
+function chatLines(state: StudioState, width: number, c: Codes): string[] {
   const all: string[] = []
   if (state.chat.length === 0) {
     const hint = 'Írd le, mit változtasson Claude a webshopodon — pl. „tegyél a főoldalra egy vásárlói véleményeket mutató szekciót”. A Tab vált a mezőre.'
@@ -212,6 +234,17 @@ function chatPane(state: StudioState, width: number, height: number, c: Codes): 
     if (all.length > 0 && entry.kind === 'user') all.push('')
     all.push(...entryLines(entry, c, width))
   }
+  return all
+}
+
+/** The largest useful chatScroll for this terminal size. */
+export function maxChatScroll(state: StudioState, cols: number, rows: number): number {
+  const { rightWidth, paneHeight } = layout(cols, rows)
+  return Math.max(0, chatLines(state, rightWidth, NO_CODES).length - paneHeight)
+}
+
+function chatPane(state: StudioState, width: number, height: number, c: Codes): string[] {
+  const all = chatLines(state, width, c)
   const maxScroll = Math.max(0, all.length - height)
   const scroll = Math.min(Math.max(0, state.chatScroll), maxScroll)
   const end = all.length - scroll
@@ -221,7 +254,7 @@ function chatPane(state: StudioState, width: number, height: number, c: Codes): 
 }
 
 function footerText(state: StudioState, cols: number): string {
-  if (state.status) return state.status
+  if (state.status) return sanitize(state.status)
   const hints = [...DEFAULT_HINTS]
   while (hints.length > 1 && visibleWidth(hints.join(' · ')) > cols) hints.pop()
   return hints.join(' · ')
@@ -232,14 +265,11 @@ export function render(state: StudioState, cols: number, rows: number, opts: { c
   if (rows <= 0) return []
   if (cols < 20 || rows < 4) return Array<string>(rows).fill(fit('Túl kicsi ablak', Math.max(0, cols)))
 
-  const showLeft = cols >= 60
-  const leftWidth = showLeft ? Math.min(32, Math.floor(cols * 0.3)) : 0
-  const rightWidth = cols - leftWidth - (showLeft ? 1 : 0)
-  const paneHeight = rows - 3
+  const { showLeft, leftWidth, rightWidth, paneHeight } = layout(cols, rows)
 
   const header = [
     `${c.teal}${c.bold}Haszno webshop stúdió${c.reset}`,
-    state.shopSlug ?? 'alap webshop',
+    sanitize(state.shopSlug ?? 'alap webshop'),
     state.draftVersion !== null ? `vázlat v${state.draftVersion}` : 'vázlat –',
     agentLabel(state.agent, state.busy),
   ].join(`${c.dim} │ ${c.reset}`)

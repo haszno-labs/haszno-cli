@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fit, render, stripAnsi, truncate, visibleWidth, wrap } from '../tui/screen.js'
+import { fit, maxChatScroll, render, sanitize, stripAnsi, truncate, visibleWidth, wrap } from '../tui/screen.js'
 import type { ChatEntry, StudioState } from '../tui/types.js'
 
 function makeState(overrides: Partial<StudioState> = {}): StudioState {
@@ -117,7 +117,7 @@ describe('render', () => {
     )
     expect(b).toContain('te › Szia')
     expect(b).toContain('✗ ⚙ haszno_webshop_validate')
-    expect(b).toContain('? Jóváhagyod: haszno_webshop_page_batch [i/n]')
+    expect(b).toContain('? Jóváhagyod: haszno_webshop_page_batch [Ctrl+Y/N]')
     expect(b).toContain('Előnézet: https://x')
   })
 
@@ -145,6 +145,33 @@ describe('render', () => {
     const narrow = plain(makeState(), 40)[23]!
     expect(narrow).toContain('Tab: váltás')
     expect(narrow).not.toContain('…')
+  })
+
+  it('strips escape sequences and control characters from server and agent text', () => {
+    const evil = 'Rólunk\x1b]52;c;aGFjaw==\x07\x1b[2J\x1b[H\x1bc\x9b31m\b\x07vége'
+    expect(sanitize(evil)).toBe('Rólunkvége')
+    expect(sanitize('a\nb')).toBe('a b')
+    expect(sanitize('a\r\nb', true)).toBe('a\nb')
+    const lines = plain(
+      makeState({
+        shopSlug: 'x\x1b[31m',
+        pages: [{ slug: 'p', title: evil, widgets: ['\x1b]0;cím\x07Hős'] }],
+        chat: [
+          { kind: 'assistant', messageId: 'm', text: evil },
+          { kind: 'tool', id: 't', tool: 'haszno\x1b[2Jx', status: 'ok', summary: evil },
+        ],
+        status: 'kész\x1b[2J',
+      }),
+    )
+    expect(lines.join('')).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/)
+    expect(body(lines)).toContain('Rólunkvége')
+    expect(body(lines)).toContain('· Hős')
+  })
+
+  it('maxChatScroll matches what the chat pane can scroll', () => {
+    const chat: ChatEntry[] = Array.from({ length: 40 }, (_, i) => ({ kind: 'system', text: `Sor ${i}`, tone: 'info' }))
+    expect(maxChatScroll(makeState({ chat }), 80, 24)).toBe(40 - 21)
+    expect(maxChatScroll(makeState({ chat: [] }), 80, 24)).toBe(0)
   })
 
   it('color: false emits no escape codes', () => {

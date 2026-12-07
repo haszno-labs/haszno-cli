@@ -5,7 +5,12 @@ import type { StudioState } from '../tui/types.js'
 import {
   applyPages,
   buildPrompt,
+  APPROVE_STATUS,
   BUSY_STATUS,
+  describeInput,
+  extractNote,
+  isReadOnlyTool,
+  UNDO_STATUS,
   extractUrl,
   handleKey,
   initialState,
@@ -70,7 +75,7 @@ describe('reduceBridgeEvent', () => {
     s = reduce(s, { type: 'permission', id: 'p1', toolId: 't1', tool: 'mcp__haszno__haszno_webshop_undo', input: { slug: 'pekseg' } })
     expect(s.busy).toBe(true)
     expect(s.chat.at(-1)).toEqual({ kind: 'permission', id: 'p1', tool: 'haszno_webshop_undo', summary: 'slug: pekseg', decision: 'pending' })
-    expect(s.status).toContain('i = igen')
+    expect(s.status).toBe(APPROVE_STATUS)
     const approved = reduce(s, { type: 'permission_resolved', id: 'p1', decision: 'approve' })
     expect(approved.chat.some((e) => e.kind === 'permission')).toBe(false)
     s = reduce(s, { type: 'permission_resolved', id: 'p1', decision: 'reject' })
@@ -157,13 +162,16 @@ describe('handleKey', () => {
     expect(login.state.status).toContain('claude-agent-acp')
   })
 
-  it('i / n answer a pending permission only when the prompt is empty', () => {
+  it('only Ctrl+Y / Ctrl+N answer a pending permission — typed or pasted text never does', () => {
     const pending = state({ chat: [{ kind: 'permission', id: 'p9', tool: 'x', summary: '', decision: 'pending' }] })
-    expect(handleKey(pending, key({ name: 'i', ch: 'i' })).action).toEqual({ type: 'decide', id: 'p9', decision: 'approve' })
-    expect(handleKey(pending, key({ name: 'n', ch: 'n' })).action).toEqual({ type: 'decide', id: 'p9', decision: 'reject' })
-    const typing = handleKey({ ...pending, input: 'ker' }, key({ name: 'i', ch: 'i' }))
-    expect(typing.action).toBeUndefined()
-    expect(typing.state.input).toBe('keri')
+    expect(handleKey(pending, key({ name: 'y', ctrl: true })).action).toEqual({ type: 'decide', id: 'p9', decision: 'approve' })
+    expect(handleKey(pending, key({ name: 'n', ctrl: true })).action).toEqual({ type: 'decide', id: 'p9', decision: 'reject' })
+    for (const ch of ['i', 'n', 'y', 'igen']) {
+      const r = handleKey(pending, key({ name: ch, ch }))
+      expect(r.action).toBeUndefined()
+      expect(r.state.input).toBe(ch)
+    }
+    expect(handleKey(state(), key({ name: 'y', ctrl: true })).action).toBeUndefined()
   })
 
   it('Ctrl+P twice explains publishing instead of publishing', () => {
@@ -186,8 +194,13 @@ describe('handleKey', () => {
   it('pages focus: p preview, u undo, typing jumps to the prompt', () => {
     const pages = state({ focus: 'pages' })
     expect(handleKey(pages, key({ name: 'p', ch: 'p' })).action).toEqual({ type: 'preview' })
-    expect(handleKey(pages, key({ name: 'u', ch: 'u' })).action).toEqual({ type: 'undo' })
-    expect(handleKey({ ...pages, busy: true }, key({ name: 'u', ch: 'u' })).action).toBeUndefined()
+    const once = handleKey(pages, key({ name: 'u', ch: 'u' }))
+    expect(once.action).toBeUndefined()
+    expect(once.state.status).toBe(UNDO_STATUS)
+    expect(handleKey(once.state, key({ name: 'u', ch: 'u' })).action).toEqual({ type: 'undo' })
+    expect(handleKey(handleKey(once.state, key({ name: 'down' })).state, key({ name: 'u', ch: 'u' })).action).toBeUndefined()
+    expect(handleKey({ ...pages, baseVersion: null, status: UNDO_STATUS }, key({ name: 'u', ch: 'u' })).action).toBeUndefined()
+    expect(handleKey({ ...pages, busy: true, status: UNDO_STATUS }, key({ name: 'u', ch: 'u' })).action).toBeUndefined()
     const jumped = handleKey(pages, key({ name: 'k', ch: 'k' })).state
     expect(jumped.focus).toBe('input')
     expect(jumped.input).toBe('k')
@@ -223,6 +236,28 @@ describe('buildPrompt and helpers', () => {
     expect(extractUrl('{"slug":"a","previewUrl":"https://a.webshop.haszno.com"}')).toBe('https://a.webshop.haszno.com')
     expect(extractUrl('Nézd: https://x.hu/rolunk ok')).toBe('https://x.hu/rolunk')
     expect(extractUrl('nincs')).toBeNull()
+  })
+
+  it('describeInput lists every op in full', () => {
+    const ops = Array.from({ length: 6 }, (_, i) => ({ op: 'add_widget', page: 'home', widget: { type: 'text', props: { title: `Kérdés ${i}` } } }))
+    const d = describeInput({ slug: 'pekseg', baseVersion: 40, ops })
+    expect(d).toContain('ops (6):')
+    expect(d).toContain('6. {"op":"add_widget","page":"home"')
+    expect(d).toContain('Kérdés 5')
+    expect(d).toContain('baseVersion: 40')
+  })
+
+  it('isReadOnlyTool auto-approves only an explicit list of reads', () => {
+    expect(isReadOnlyTool('mcp__haszno__haszno_webshop_inspect_page')).toBe(true)
+    expect(isReadOnlyTool('mcp__haszno__haszno_webshop_page_batch')).toBe(false)
+    expect(isReadOnlyTool('mcp__haszno__haszno_webshop_undo')).toBe(false)
+    expect(isReadOnlyTool('mcp__haszno__haszno_catalog_update_product')).toBe(false)
+    expect(isReadOnlyTool('mcp__other__haszno_webshop_list_pages')).toBe(false)
+  })
+
+  it('extractNote returns the tool note', () => {
+    expect(extractNote('{"previewUrl":"https://a","note":"Csak a vázlatban létezik"}')).toBe('Csak a vázlatban létezik')
+    expect(extractNote('x')).toBeNull()
   })
 
   it('is registered as `haszno webshop studio`', () => {

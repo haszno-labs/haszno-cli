@@ -6761,14 +6761,19 @@ var DEFAULT_HINTS = [
   "Tab: v\xE1lt\xE1s",
   "\u2191\u2193: oldal",
   "Enter: k\xFCld\xE9s",
-  "i/n: j\xF3v\xE1hagy\xE1s",
+  "Ctrl+Y/Ctrl+N: j\xF3v\xE1hagy\xE1s",
   "p: el\u0151n\xE9zet",
-  "u: visszavon\xE1s",
+  "uu: visszavon\xE1s",
   "Ctrl+P: k\xF6zz\xE9t\xE9tel",
   "Ctrl+C: kil\xE9p\xE9s"
 ];
 function stripAnsi(s) {
   return s.replace(ANSI_RE, "");
+}
+function sanitize(s, keepNewlines = false) {
+  const noEsc = s.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\x1b[\x20-\x2f]*[\x30-\x7e]/g, "").replace(/\x9b[0-?]*[ -/]*[@-~]/g, "");
+  const ws = noEsc.replace(/\t/g, " ").replace(/\r\n?/g, "\n");
+  return (keepNewlines ? ws : ws.replace(/\n/g, " ")).replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "");
 }
 function charWidth(cp) {
   if (cp >= 768 && cp <= 879 || cp >= 8203 && cp <= 8207 || cp >= 65024 && cp <= 65039) return 0;
@@ -6814,7 +6819,7 @@ function fit(s, width) {
 function wrap(text, width) {
   if (width <= 0) return [""];
   const lines = [];
-  for (const paragraph of stripAnsi(text).split("\n")) {
+  for (const paragraph of sanitize(text, true).split("\n")) {
     let line = "";
     for (const word of paragraph.split(/\s+/).filter(Boolean)) {
       const sep = line ? " " : "";
@@ -6865,12 +6870,12 @@ function entryLines(entry, c, width) {
       return wrap(entry.text, width);
     case "tool": {
       const mark = entry.status === "running" ? `${c.dim}\u2026` : entry.status === "ok" ? `${c.teal}\u2713` : `${c.red}\u2717`;
-      return [truncate(`${mark} \u2699 ${entry.tool}${c.reset}`, width), ...entry.summary ? indented(4, entry.summary, c.dim) : []];
+      return [truncate(`${mark} \u2699 ${sanitize(entry.tool)}${c.reset}`, width), ...entry.summary ? indented(4, entry.summary, c.dim) : []];
     }
     case "permission": {
-      const tail = entry.decision === "pending" ? `${c.yellow}${c.bold}[i/n]${c.reset}` : entry.decision === "approve" ? `${c.teal}j\xF3v\xE1hagyva${c.reset}` : `${c.red}elutas\xEDtva${c.reset}`;
+      const tail = entry.decision === "pending" ? `${c.yellow}${c.bold}[Ctrl+Y/N]${c.reset}` : entry.decision === "approve" ? `${c.teal}j\xF3v\xE1hagyva${c.reset}` : `${c.red}elutas\xEDtva${c.reset}`;
       return [
-        truncate(`${c.yellow}? J\xF3v\xE1hagyod:${c.reset} ${entry.tool} ${tail}`, width),
+        truncate(`${c.yellow}? J\xF3v\xE1hagyod:${c.reset} ${sanitize(entry.tool)} ${tail}`, width),
         ...entry.summary ? indented(4, entry.summary, c.dim) : []
       ];
     }
@@ -6883,21 +6888,26 @@ function leftPane(state, width, height, c) {
   let selectedRow = 0;
   if (state.pages.length === 0) lines.push(`${c.dim}(bet\xF6lt\xE9s\u2026)${c.reset}`);
   state.pages.forEach((page, i) => {
-    const label = page.title || page.slug;
+    const label = sanitize(page.title || page.slug);
     if (i !== state.selectedPage) {
       lines.push(`  ${label}`);
       return;
     }
     selectedRow = lines.length;
     lines.push(`${state.focus === "pages" ? c.inverse : c.bold}${fit(`\u203A ${label}`, width)}${c.reset}`);
-    for (const widget of page.widgets) lines.push(`${c.dim}   \xB7 ${widget}${c.reset}`);
+    for (const widget of page.widgets) lines.push(`${c.dim}   \xB7 ${sanitize(widget)}${c.reset}`);
   });
   const start = selectedRow >= height ? selectedRow - height + 1 : 0;
   const visible = lines.slice(start, start + height);
   while (visible.length < height) visible.push("");
   return visible.map((l) => fit(l, width));
 }
-function chatPane(state, width, height, c) {
+function layout(cols, rows) {
+  const showLeft = cols >= 60;
+  const leftWidth = showLeft ? Math.min(32, Math.floor(cols * 0.3)) : 0;
+  return { showLeft, leftWidth, rightWidth: cols - leftWidth - (showLeft ? 1 : 0), paneHeight: rows - 3 };
+}
+function chatLines(state, width, c) {
   const all = [];
   if (state.chat.length === 0) {
     const hint = "\xCDrd le, mit v\xE1ltoztasson Claude a webshopodon \u2014 pl. \u201Etegy\xE9l a f\u0151oldalra egy v\xE1s\xE1rl\xF3i v\xE9lem\xE9nyeket mutat\xF3 szekci\xF3t\u201D. A Tab v\xE1lt a mez\u0151re.";
@@ -6907,6 +6917,14 @@ function chatPane(state, width, height, c) {
     if (all.length > 0 && entry.kind === "user") all.push("");
     all.push(...entryLines(entry, c, width));
   }
+  return all;
+}
+function maxChatScroll(state, cols, rows) {
+  const { rightWidth, paneHeight } = layout(cols, rows);
+  return Math.max(0, chatLines(state, rightWidth, NO_CODES).length - paneHeight);
+}
+function chatPane(state, width, height, c) {
+  const all = chatLines(state, width, c);
   const maxScroll = Math.max(0, all.length - height);
   const scroll = Math.min(Math.max(0, state.chatScroll), maxScroll);
   const end = all.length - scroll;
@@ -6915,7 +6933,7 @@ function chatPane(state, width, height, c) {
   return padded.map((l) => fit(l, width));
 }
 function footerText(state, cols) {
-  if (state.status) return state.status;
+  if (state.status) return sanitize(state.status);
   const hints = [...DEFAULT_HINTS];
   while (hints.length > 1 && visibleWidth(hints.join(" \xB7 ")) > cols) hints.pop();
   return hints.join(" \xB7 ");
@@ -6924,13 +6942,10 @@ function render(state, cols, rows, opts = {}) {
   const c = opts.color === false ? NO_CODES : ANSI;
   if (rows <= 0) return [];
   if (cols < 20 || rows < 4) return Array(rows).fill(fit("T\xFAl kicsi ablak", Math.max(0, cols)));
-  const showLeft = cols >= 60;
-  const leftWidth = showLeft ? Math.min(32, Math.floor(cols * 0.3)) : 0;
-  const rightWidth = cols - leftWidth - (showLeft ? 1 : 0);
-  const paneHeight = rows - 3;
+  const { showLeft, leftWidth, rightWidth, paneHeight } = layout(cols, rows);
   const header = [
     `${c.teal}${c.bold}Haszno webshop st\xFAdi\xF3${c.reset}`,
-    state.shopSlug ?? "alap webshop",
+    sanitize(state.shopSlug ?? "alap webshop"),
     state.draftVersion !== null ? `v\xE1zlat v${state.draftVersion}` : "v\xE1zlat \u2013",
     agentLabel(state.agent, state.busy)
   ].join(`${c.dim} \u2502 ${c.reset}`);
@@ -6955,8 +6970,26 @@ var STUDIO_DIR = join3(homedir2(), ".config", "haszno", "studio-workdir");
 var SUMMARY_MAX = 160;
 var MAX_CHAT_ENTRIES = 500;
 var BUSY_STATUS = "Claude m\xE9g dolgozik\u2026 (Esc: le\xE1ll\xEDt\xE1s)";
+var UNDO_STATUS = "M\xE9g egy u: az utols\xF3 ment\xE9s visszavon\xE1sa";
+var APPROVE_STATUS = "J\xF3v\xE1hagy\xE1s: Ctrl+Y = igen, Ctrl+N = nem";
+var PERMISSION_DETAIL_MAX = 2e3;
+var READ_ONLY_TOOLS = /* @__PURE__ */ new Set([
+  "haszno_webshop_list",
+  "haszno_webshop_list_pages",
+  "haszno_webshop_inspect",
+  "haszno_webshop_inspect_page",
+  "haszno_webshop_list_widgets",
+  "haszno_webshop_describe_widget",
+  "haszno_webshop_validate",
+  "haszno_webshop_get_theme",
+  "haszno_webshop_preview_url",
+  "haszno_site_builder_skill"
+]);
+function isReadOnlyTool(rawName) {
+  return READ_ONLY_TOOLS.has(displayToolName(rawName));
+}
 var PUBLISH_STATUS = "M\xE9g egy Ctrl+P: hogyan tedd k\xF6zz\xE9";
-var PUBLISH_HELP = "K\xF6zz\xE9t\xE9tel: a v\xE1zlatot a haszno.com Webshop \u2192 \xDCgyn\xF6k\xF6k oldal\xE1n hagyhatod j\xF3v\xE1 (a k\xF6zz\xE9t\xE9telhez tulajdonosi j\xF3v\xE1hagy\xF3 k\xF3d kell \u2014 a st\xFAdi\xF3 \xE9s Claude nem tesz k\xF6zz\xE9 semmit). El\u0151n\xE9zet: p.";
+var PUBLISH_HELP = "K\xF6zz\xE9t\xE9tel: a v\xE1zlatot a haszno.com Webshop \u2192 \xDCgyn\xF6k\xF6k oldal\xE1n hagyhatod j\xF3v\xE1 (a k\xF6zz\xE9t\xE9telhez tulajdonosi j\xF3v\xE1hagy\xF3 k\xF3d kell \u2014 a st\xFAdi\xF3 \xE9s Claude nem tesz k\xF6zz\xE9 semmit). A v\xE1zlatot a b\xF6ng\xE9sz\u0151s szerkeszt\u0151 mutatja; a p az \xE9l\u0151 oldal linkje.";
 var STUDIO_SYSTEM_PROMPT = `You are the Haszno webshop studio agent, running as the shop owner's own Claude Code inside the terminal studio (\`haszno webshop studio\`). You build and edit the owner's hosted webshop draft.
 
 What you can do: call the Haszno MCP tools \u2014 mainly haszno_webshop_* (list_pages, inspect_page, list_widgets, describe_widget, page_batch, set_brand, validate, undo, preview_url) and haszno_site_builder_skill. You have no other tools: no shell, no files, no browsing. The owner sees each tool call live and approves writes.
@@ -7005,6 +7038,21 @@ function inputSummary(input) {
   }
   return cut(parts.join(" \xB7 "), SUMMARY_MAX);
 }
+function describeInput(input) {
+  const lines = [];
+  for (const [k, v] of Object.entries(input)) {
+    if (v === void 0 || v === null) continue;
+    if (Array.isArray(v)) {
+      lines.push(`${k} (${v.length}):`);
+      v.forEach((item, i) => lines.push(`  ${i + 1}. ${typeof item === "object" ? JSON.stringify(item) : String(item)}`));
+    } else {
+      lines.push(`${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+    }
+  }
+  const text = lines.join("\n");
+  return text.length > PERMISSION_DETAIL_MAX ? `${text.slice(0, PERMISSION_DETAIL_MAX)}
+\u2026 (+${text.length - PERMISSION_DETAIL_MAX} karakter)` : text;
+}
 function pushChat(state, entry) {
   const chat = [...state.chat, entry];
   return chat.length > MAX_CHAT_ENTRIES ? chat.slice(chat.length - MAX_CHAT_ENTRIES) : chat;
@@ -7036,9 +7084,9 @@ function reduceBridgeEvent(state, event) {
     case "permission":
       return {
         ...state,
-        chat: pushChat(state, { kind: "permission", id: event.id, tool: displayToolName(event.tool), summary: inputSummary(event.input), decision: "pending" }),
+        chat: pushChat(state, { kind: "permission", id: event.id, tool: displayToolName(event.tool), summary: describeInput(event.input), decision: "pending" }),
         chatScroll: 0,
-        status: `J\xF3v\xE1hagyod a(z) ${displayToolName(event.tool)} h\xEDv\xE1st? i = igen, n = nem`
+        status: APPROVE_STATUS
       };
     case "permission_resolved": {
       const next = event.decision === "approve" ? chat.filter((e) => !(e.kind === "permission" && e.id === event.id)) : chat.map((e) => e.kind === "permission" && e.id === event.id ? { ...e, decision: event.decision } : e);
@@ -7128,7 +7176,9 @@ function printable(key) {
 function handleKey(state, key) {
   const name = key.name ?? "";
   const armed = state.status === PUBLISH_STATUS;
-  const s = armed && !(key.ctrl && name === "p") ? { ...state, status: "" } : state;
+  const undoArmed = state.status === UNDO_STATUS;
+  const keepsArm = key.ctrl && name === "p" || !key.ctrl && key.ch === "u";
+  const s = (armed || undoArmed) && !keepsArm ? { ...state, status: "" } : state;
   if (key.ctrl && (name === "c" || name === "d")) return { state: s, action: { type: "quit" } };
   if (key.ctrl && name === "p") {
     if (armed) return { state: systemLine({ ...s, status: "" }, PUBLISH_HELP) };
@@ -7138,10 +7188,10 @@ function handleKey(state, key) {
     if (s.busy) return { state: s, action: { type: "cancel" } };
     return { state: { ...s, input: "" } };
   }
-  const permissionId = pendingPermission(s);
-  if (permissionId && s.input === "" && !key.ctrl && (key.ch === "i" || key.ch === "n" || key.ch === "I" || key.ch === "N")) {
-    const decision = key.ch.toLowerCase() === "i" ? "approve" : "reject";
-    return { state: { ...s, status: "" }, action: { type: "decide", id: permissionId, decision } };
+  if (key.ctrl && (name === "y" || name === "n")) {
+    const permissionId = pendingPermission(s);
+    if (!permissionId) return { state: s };
+    return { state: { ...s, status: "" }, action: { type: "decide", id: permissionId, decision: name === "y" ? "approve" : "reject" } };
   }
   if (name === "tab") return { state: { ...s, focus: s.focus === "pages" ? "input" : "pages" } };
   if (name === "pageup") return { state: { ...s, chatScroll: s.chatScroll + 5 } };
@@ -7156,7 +7206,9 @@ function handleKey(state, key) {
     if (key.ch === "p") return { state: s, action: { type: "preview" } };
     if (key.ch === "u") {
       if (s.busy) return { state: { ...s, status: BUSY_STATUS } };
-      return { state: s, action: { type: "undo" } };
+      if (s.baseVersion === null) return { state: { ...s, status: "A v\xE1zlat verzi\xF3ja m\xE9g nem t\xF6lt\u0151d\xF6tt be \u2014 pr\xF3b\xE1ld \xFAjra (r)." } };
+      if (!undoArmed) return { state: { ...s, status: UNDO_STATUS } };
+      return { state: { ...s, status: "" }, action: { type: "undo" } };
     }
     if (key.ch === "r") return { state: s, action: { type: "refresh" } };
     if (name === "return") return { state: { ...s, focus: "input" } };
@@ -7194,6 +7246,10 @@ ${context.map((l) => `- ${l}`).join("\n")}
 
 [A tulajdonos k\xE9r\xE9se]
 ${text}`;
+}
+function extractNote(text) {
+  const parsed = parseJson2(text);
+  return isRecord2(parsed) && typeof parsed["note"] === "string" ? parsed["note"] : null;
 }
 function extractUrl(text) {
   const parsed = parseJson2(text);
@@ -7256,25 +7312,27 @@ async function runStudio(slug, opts, callTool) {
     restore();
     process.exit(code);
   };
+  let refreshSeq = 0;
   const refresh = async () => {
-    let listText = null;
-    let inspectText = null;
+    const seq = ++refreshSeq;
+    const stale = () => seq !== refreshSeq || closed;
+    let listText;
     try {
       listText = await callTool("haszno_webshop_list_pages", { slug: slugArg });
     } catch (err) {
-      update((s) => systemLine(s, `Az oldalak nem t\xF6lthet\u0151k be: ${messageOf(err)}`, "error"));
+      if (!stale()) update((s) => systemLine(s, `Az oldalak nem t\xF6lthet\u0151k be: ${messageOf(err)}`, "error"));
       return;
     }
-    state = applyPages(state, listText, null);
+    if (stale()) return;
+    update((s) => applyPages(s, listText, null));
     const page = state.pages[state.selectedPage];
-    if (page) {
-      try {
-        inspectText = await callTool("haszno_webshop_inspect_page", { slug: slugArg, page: page.slug });
-      } catch (err) {
-        update((s) => systemLine(s, `A(z) \u201E${page.title}\u201D oldal nem t\xF6lthet\u0151 be: ${messageOf(err)}`, "error"));
-      }
+    if (!page) return;
+    try {
+      const inspectText = await callTool("haszno_webshop_inspect_page", { slug: slugArg, page: page.slug });
+      if (!stale()) update((s) => applyPages(s, null, inspectText));
+    } catch (err) {
+      if (!stale()) update((s) => systemLine(s, `A(z) \u201E${page.title}\u201D oldal nem t\xF6lthet\u0151 be: ${messageOf(err)}`, "error"));
     }
-    update((s) => applyPages(s, null, inspectText));
   };
   const run2 = async (action) => {
     switch (action.type) {
@@ -7300,7 +7358,9 @@ async function runStudio(slug, opts, callTool) {
         try {
           const text = await callTool("haszno_webshop_preview_url", { slug: slugArg, page: page?.slug });
           const url = extractUrl(text);
-          update((s) => systemLine({ ...s, previewUrl: url }, url ? `El\u0151n\xE9zet: ${url}` : `El\u0151n\xE9zet: ${text}`));
+          const note = extractNote(text);
+          const line = `\xC9l\u0151 oldal (a k\xF6zz\xE9tett \xE1llapot, nem a v\xE1zlat): ${url ?? text}${note ? ` \u2014 ${note}` : ""}`;
+          update((s) => systemLine({ ...s, previewUrl: url }, line));
         } catch (err) {
           update((s) => systemLine(s, `El\u0151n\xE9zet hiba: ${messageOf(err)}`, "error"));
         }
@@ -7308,7 +7368,8 @@ async function runStudio(slug, opts, callTool) {
       }
       case "undo": {
         try {
-          await callTool("haszno_webshop_undo", { slug: slugArg, baseVersion: state.baseVersion ?? void 0 });
+          if (state.baseVersion === null) return;
+          await callTool("haszno_webshop_undo", { slug: slugArg, baseVersion: state.baseVersion });
           update((s) => systemLine(s, "Visszavontam az utols\xF3 ment\xE9st (a v\xE1zlat \xFAj verzi\xF3k\xE9nt mentve; u megint = \xFAjra)."));
         } catch (err) {
           update((s) => systemLine(s, `Visszavon\xE1s hiba: ${messageOf(err)}`, "error"));
@@ -7320,7 +7381,8 @@ async function runStudio(slug, opts, callTool) {
   };
   agent.onEvent((e) => {
     update((s) => reduceBridgeEvent(s, e));
-    if (e.type === "turn" && (e.status === "done" || e.status === "stopped")) void refresh();
+    if (e.type === "permission" && isReadOnlyTool(e.tool)) agent.decide(e.id, "approve");
+    if (e.type === "turn" && e.status !== "running") void refresh();
   });
   agent.onState((snap) => {
     update((s) => {
@@ -7337,7 +7399,7 @@ async function runStudio(slug, opts, callTool) {
   stdin.resume();
   stdin.on("keypress", (ch, key) => {
     const result = handleKey(state, { name: key?.name, ch, ctrl: key?.ctrl, meta: key?.meta });
-    state = result.state;
+    state = { ...result.state, chatScroll: Math.min(result.state.chatScroll, maxChatScroll(result.state, out.columns || 80, out.rows || 24)) };
     redraw();
     if (result.action) {
       run2(result.action).catch((err) => update((s) => systemLine(s, messageOf(err), "error")));
@@ -7348,6 +7410,8 @@ async function runStudio(slug, opts, callTool) {
     redraw();
   });
   process.on("SIGTERM", () => quit(143));
+  process.on("SIGINT", () => quit(130));
+  process.on("SIGHUP", () => quit(129));
   process.on("exit", restore);
   process.on("uncaughtException", (err) => {
     agent.stop();

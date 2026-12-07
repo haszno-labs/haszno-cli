@@ -20,7 +20,7 @@ import { VaszonAgent, displayToolName, type BridgeEvent, type LoggedEvent } from
 import { failCli } from '../client/cli-error.js'
 import { resolveConnection } from '../client/config.js'
 import type { HttpOptions } from '../client/http.js'
-import { render } from '../tui/screen.js'
+import { maxChatScroll, render } from '../tui/screen.js'
 import type { ChatEntry, PageNode, StudioState } from '../tui/types.js'
 import { hasznoMcpServers } from './vaszon.js'
 import type { ToolCaller } from './webshop.js'
@@ -29,9 +29,33 @@ const STUDIO_DIR = join(homedir(), '.config', 'haszno', 'studio-workdir')
 const SUMMARY_MAX = 160
 const MAX_CHAT_ENTRIES = 500
 export const BUSY_STATUS = 'Claude még dolgozik… (Esc: leállítás)'
+export const UNDO_STATUS = 'Még egy u: az utolsó mentés visszavonása'
+export const APPROVE_STATUS = 'Jóváhagyás: Ctrl+Y = igen, Ctrl+N = nem'
+const PERMISSION_DETAIL_MAX = 2_000
+
+/**
+ * Tools that only read; their permission requests are approved by the studio itself, so the owner is asked only
+ * about writes. Exact names — anything else (every other Haszno tool too) still waits for Ctrl+Y.
+ */
+export const READ_ONLY_TOOLS = new Set([
+  'haszno_webshop_list',
+  'haszno_webshop_list_pages',
+  'haszno_webshop_inspect',
+  'haszno_webshop_inspect_page',
+  'haszno_webshop_list_widgets',
+  'haszno_webshop_describe_widget',
+  'haszno_webshop_validate',
+  'haszno_webshop_get_theme',
+  'haszno_webshop_preview_url',
+  'haszno_site_builder_skill',
+])
+
+export function isReadOnlyTool(rawName: string): boolean {
+  return READ_ONLY_TOOLS.has(displayToolName(rawName))
+}
 export const PUBLISH_STATUS = 'Még egy Ctrl+P: hogyan tedd közzé'
 export const PUBLISH_HELP =
-  'Közzététel: a vázlatot a haszno.com Webshop → Ügynökök oldalán hagyhatod jóvá (a közzétételhez tulajdonosi jóváhagyó kód kell — a stúdió és Claude nem tesz közzé semmit). Előnézet: p.'
+  'Közzététel: a vázlatot a haszno.com Webshop → Ügynökök oldalán hagyhatod jóvá (a közzétételhez tulajdonosi jóváhagyó kód kell — a stúdió és Claude nem tesz közzé semmit). A vázlatot a böngészős szerkesztő mutatja; a p az élő oldal linkje.'
 
 export const STUDIO_SYSTEM_PROMPT = `You are the Haszno webshop studio agent, running as the shop owner's own Claude Code inside the terminal studio (\`haszno webshop studio\`). You build and edit the owner's hosted webshop draft.
 
@@ -105,6 +129,22 @@ function inputSummary(input: Record<string, unknown>): string {
   return cut(parts.join(' · '), SUMMARY_MAX)
 }
 
+/** Full, multi-line description of a write request: every op with its target, nothing silently dropped. */
+export function describeInput(input: Record<string, unknown>): string {
+  const lines: string[] = []
+  for (const [k, v] of Object.entries(input)) {
+    if (v === undefined || v === null) continue
+    if (Array.isArray(v)) {
+      lines.push(`${k} (${v.length}):`)
+      v.forEach((item, i) => lines.push(`  ${i + 1}. ${typeof item === 'object' ? JSON.stringify(item) : String(item)}`))
+    } else {
+      lines.push(`${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+    }
+  }
+  const text = lines.join('\n')
+  return text.length > PERMISSION_DETAIL_MAX ? `${text.slice(0, PERMISSION_DETAIL_MAX)}\n… (+${text.length - PERMISSION_DETAIL_MAX} karakter)` : text
+}
+
 function pushChat(state: StudioState, entry: ChatEntry): ChatEntry[] {
   const chat = [...state.chat, entry]
   return chat.length > MAX_CHAT_ENTRIES ? chat.slice(chat.length - MAX_CHAT_ENTRIES) : chat
@@ -139,9 +179,9 @@ export function reduceBridgeEvent(state: StudioState, event: LoggedEvent | Bridg
     case 'permission':
       return {
         ...state,
-        chat: pushChat(state, { kind: 'permission', id: event.id, tool: displayToolName(event.tool), summary: inputSummary(event.input), decision: 'pending' }),
+        chat: pushChat(state, { kind: 'permission', id: event.id, tool: displayToolName(event.tool), summary: describeInput(event.input), decision: 'pending' }),
         chatScroll: 0,
-        status: `Jóváhagyod a(z) ${displayToolName(event.tool)} hívást? i = igen, n = nem`,
+        status: APPROVE_STATUS,
       }
     case 'permission_resolved': {
       // an approved request is visible as its tool line; only a rejection stays in the chat
@@ -252,7 +292,9 @@ function printable(key: StudioKey): string {
 export function handleKey(state: StudioState, key: StudioKey): StudioResult {
   const name = key.name ?? ''
   const armed = state.status === PUBLISH_STATUS
-  const s = armed && !(key.ctrl && name === 'p') ? { ...state, status: '' } : state
+  const undoArmed = state.status === UNDO_STATUS
+  const keepsArm = (key.ctrl && name === 'p') || (!key.ctrl && key.ch === 'u')
+  const s = (armed || undoArmed) && !keepsArm ? { ...state, status: '' } : state
 
   if (key.ctrl && (name === 'c' || name === 'd')) return { state: s, action: { type: 'quit' } }
   if (key.ctrl && name === 'p') {
@@ -264,15 +306,15 @@ export function handleKey(state: StudioState, key: StudioKey): StudioResult {
     return { state: { ...s, input: '' } }
   }
 
-  // an open permission request is answered with i / n whenever the prompt is empty
-  const permissionId = pendingPermission(s)
-  if (permissionId && s.input === '' && !key.ctrl && (key.ch === 'i' || key.ch === 'n' || key.ch === 'I' || key.ch === 'N')) {
-    const decision = key.ch.toLowerCase() === 'i' ? 'approve' : 'reject'
-    return { state: { ...s, status: '' }, action: { type: 'decide', id: permissionId, decision } }
+  // permission requests are answered with chords that typed or pasted text cannot produce
+  if (key.ctrl && (name === 'y' || name === 'n')) {
+    const permissionId = pendingPermission(s)
+    if (!permissionId) return { state: s }
+    return { state: { ...s, status: '' }, action: { type: 'decide', id: permissionId, decision: name === 'y' ? 'approve' : 'reject' } }
   }
 
   if (name === 'tab') return { state: { ...s, focus: s.focus === 'pages' ? 'input' : 'pages' } }
-  if (name === 'pageup') return { state: { ...s, chatScroll: s.chatScroll + 5 } }
+  if (name === 'pageup') return { state: { ...s, chatScroll: s.chatScroll + 5 } } // clamped by the runtime
   if (name === 'pagedown') return { state: { ...s, chatScroll: Math.max(0, s.chatScroll - 5) } }
 
   if (name === 'up' || name === 'down') {
@@ -286,7 +328,9 @@ export function handleKey(state: StudioState, key: StudioKey): StudioResult {
     if (key.ch === 'p') return { state: s, action: { type: 'preview' } }
     if (key.ch === 'u') {
       if (s.busy) return { state: { ...s, status: BUSY_STATUS } }
-      return { state: s, action: { type: 'undo' } }
+      if (s.baseVersion === null) return { state: { ...s, status: 'A vázlat verziója még nem töltődött be — próbáld újra (r).' } }
+      if (!undoArmed) return { state: { ...s, status: UNDO_STATUS } }
+      return { state: { ...s, status: '' }, action: { type: 'undo' } }
     }
     if (key.ch === 'r') return { state: s, action: { type: 'refresh' } }
     if (name === 'return') return { state: { ...s, focus: 'input' } }
@@ -327,6 +371,12 @@ export function buildPrompt(state: StudioState, text: string): string {
     'Edit only the draft with haszno_webshop_* tools, never publish, reply in Hungarian in 1–3 sentences.',
   ]
   return `[Stúdió kontextus]\n${context.map((l) => `- ${l}`).join('\n')}\n\n[A tulajdonos kérése]\n${text}`
+}
+
+/** The `note` of a tool answer, if any. */
+export function extractNote(text: string): string | null {
+  const parsed = parseJson(text)
+  return isRecord(parsed) && typeof parsed['note'] === 'string' ? parsed['note'] : null
 }
 
 /** First https URL in a tool answer (JSON `previewUrl`/`url` or plain text). */
@@ -405,25 +455,28 @@ async function runStudio(slug: string | null, opts: HttpOptions, callTool: ToolC
     process.exit(code)
   }
 
+  // every refresh gets a number; an answer that arrives after a newer refresh started is dropped
+  let refreshSeq = 0
   const refresh = async (): Promise<void> => {
-    let listText: string | null = null
-    let inspectText: string | null = null
+    const seq = ++refreshSeq
+    const stale = (): boolean => seq !== refreshSeq || closed
+    let listText: string
     try {
       listText = await callTool('haszno_webshop_list_pages', { slug: slugArg })
     } catch (err) {
-      update((s) => systemLine(s, `Az oldalak nem tölthetők be: ${messageOf(err)}`, 'error'))
+      if (!stale()) update((s) => systemLine(s, `Az oldalak nem tölthetők be: ${messageOf(err)}`, 'error'))
       return
     }
-    state = applyPages(state, listText, null)
+    if (stale()) return
+    update((s) => applyPages(s, listText, null))
     const page = state.pages[state.selectedPage]
-    if (page) {
-      try {
-        inspectText = await callTool('haszno_webshop_inspect_page', { slug: slugArg, page: page.slug })
-      } catch (err) {
-        update((s) => systemLine(s, `A(z) „${page.title}” oldal nem tölthető be: ${messageOf(err)}`, 'error'))
-      }
+    if (!page) return
+    try {
+      const inspectText = await callTool('haszno_webshop_inspect_page', { slug: slugArg, page: page.slug })
+      if (!stale()) update((s) => applyPages(s, null, inspectText))
+    } catch (err) {
+      if (!stale()) update((s) => systemLine(s, `A(z) „${page.title}” oldal nem tölthető be: ${messageOf(err)}`, 'error'))
     }
-    update((s) => applyPages(s, null, inspectText))
   }
 
   const run = async (action: StudioAction): Promise<void> => {
@@ -450,7 +503,9 @@ async function runStudio(slug: string | null, opts: HttpOptions, callTool: ToolC
         try {
           const text = await callTool('haszno_webshop_preview_url', { slug: slugArg, page: page?.slug })
           const url = extractUrl(text)
-          update((s) => systemLine({ ...s, previewUrl: url }, url ? `Előnézet: ${url}` : `Előnézet: ${text}`))
+          const note = extractNote(text)
+          const line = `Élő oldal (a közzétett állapot, nem a vázlat): ${url ?? text}${note ? ` — ${note}` : ''}`
+          update((s) => systemLine({ ...s, previewUrl: url }, line))
         } catch (err) {
           update((s) => systemLine(s, `Előnézet hiba: ${messageOf(err)}`, 'error'))
         }
@@ -458,7 +513,8 @@ async function runStudio(slug: string | null, opts: HttpOptions, callTool: ToolC
       }
       case 'undo': {
         try {
-          await callTool('haszno_webshop_undo', { slug: slugArg, baseVersion: state.baseVersion ?? undefined })
+          if (state.baseVersion === null) return
+          await callTool('haszno_webshop_undo', { slug: slugArg, baseVersion: state.baseVersion })
           update((s) => systemLine(s, 'Visszavontam az utolsó mentést (a vázlat új verzióként mentve; u megint = újra).'))
         } catch (err) {
           update((s) => systemLine(s, `Visszavonás hiba: ${messageOf(err)}`, 'error'))
@@ -471,7 +527,10 @@ async function runStudio(slug: string | null, opts: HttpOptions, callTool: ToolC
 
   agent.onEvent((e) => {
     update((s) => reduceBridgeEvent(s, e))
-    if (e.type === 'turn' && (e.status === 'done' || e.status === 'stopped')) void refresh()
+    // reads need no owner decision; the tool line still shows the call
+    if (e.type === 'permission' && isReadOnlyTool(e.tool)) agent.decide(e.id, 'approve')
+    // a failed or stopped turn may already have saved something: reload in every case
+    if (e.type === 'turn' && e.status !== 'running') void refresh()
   })
   agent.onState((snap) => {
     update((s) => {
@@ -489,7 +548,7 @@ async function runStudio(slug: string | null, opts: HttpOptions, callTool: ToolC
   stdin.resume()
   stdin.on('keypress', (ch: string | undefined, key: { name?: string; ctrl?: boolean; meta?: boolean } | undefined) => {
     const result = handleKey(state, { name: key?.name, ch, ctrl: key?.ctrl, meta: key?.meta })
-    state = result.state
+    state = { ...result.state, chatScroll: Math.min(result.state.chatScroll, maxChatScroll(result.state, out.columns || 80, out.rows || 24)) }
     redraw()
     if (result.action) {
       run(result.action).catch((err) => update((s) => systemLine(s, messageOf(err), 'error')))
@@ -500,6 +559,8 @@ async function runStudio(slug: string | null, opts: HttpOptions, callTool: ToolC
     redraw()
   })
   process.on('SIGTERM', () => quit(143))
+  process.on('SIGINT', () => quit(130))
+  process.on('SIGHUP', () => quit(129))
   process.on('exit', restore)
   process.on('uncaughtException', (err) => {
     agent.stop()
