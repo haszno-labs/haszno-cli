@@ -25,6 +25,7 @@ import type { Command } from 'commander'
 import type { HttpOptions } from '../client/http.js'
 import { callMcpTool } from '../client/mcp.js'
 import { writeCliError } from '../client/cli-error.js'
+import { registerStudioCommand } from './studio.js'
 
 export type ToolCaller = (name: string, args: Record<string, unknown>) => Promise<string>
 
@@ -181,4 +182,6 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
         return args as Record<string, unknown>
       })
     })
+
+  registerStudioCommand(webshop, opts, callTool)
 }

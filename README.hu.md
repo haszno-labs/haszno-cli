@@ -311,6 +311,21 @@ vagy az előző írásod `version` értéke). A `batch` csak azokat az oldalakat
 újra, és küldd újra. A `brand` és a többi teljes dokumentumot író parancs bármilyen újabb mentésre elutasít: ezeket
 az oldalankénti munka előtt vagy után futtasd.
 
+### Stúdió — generatív terminálfelület
+
+```bash
+haszno webshop studio --slug pekseg
+```
+
+Teljes képernyős szerkesztő embereknek: balra a vázlat oldalai és a kijelölt oldal widgetjei, jobbra chat a
+**saját Claude Code-oddal** (ugyanaz az API-kulcs nélküli híd, mint a `haszno vaszon`-nál; egyszer kell hozzá:
+`npm install -g @agentclientprotocol/claude-agent-acp`). Írd le, mit változtasson — Claude beolvassa az oldalt,
+`page_batch`-csel megírja, majd ellenőrzi; minden eszközhívás élőben látszik, és az `i`/`n` jóváhagyásodra vár.
+Minden válasz után frissül az oldalfa. Billentyűk: `Tab` oldalak/mező, `↑↓` oldal, `p` előnézeti link, `u`
+visszavonás, `PgUp/PgDn` görgetés, `Esc` Claude leállítása, `Ctrl+C` kilépés. Semmi nem kerül élesbe: a
+közzétételhez tulajdonosi jóváhagyó kód kell a Webshop → Ügynökök oldalon (két `Ctrl+P` megmutatja). Csak
+interaktív terminálban fut; szkriptből a fenti parancsokat használd.
+
 ## Vászon — a saját Claude Code-od a chatpanelen
 
 A Vászon oldal (haszno.com/app/vaszon) chatpanelje a gépeden futó Claude Code-ot is tudja
