@@ -283,7 +283,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | Command | Mode | Description |
 |---|---|---|
 | `haszno login` | both | Authenticate and save config |
-| `haszno webshop ...` | shop token | Hosted webshop page editor: pages, widgets, brand, validate, publish (see above) |
+| `haszno webshop ...` | shop token | Hosted webshop page editor: pages, widgets, brand, validate, publish; `studio` = generative TUI (see above) |
 | `haszno account ping` | both | Check API connection |
 | `haszno account me` | both | Fetch identity from `/api/v1/auth/me` (name, email, shopId, tokenScope) |
 | `haszno account whoami` | both | Identity + settings; shop-token mode calls `/api/v1/auth/me` automatically |
@@ -365,6 +365,20 @@ Add `--slug <slug>` when the account has several webshops, and `--json` for one-
 last write returned) on every write. `batch` checks only the pages its ops write, so agents that each build their
 own page do not collide; a refusal means your own page changed — inspect it again and resend. `brand` and other
 whole-document writes are refused on any newer save: run them before the page workers start, or after they finish.
+
+### Studio — generative terminal UI
+
+```bash
+haszno webshop studio --slug pekseg
+```
+
+A full-screen editor for people, not scripts: the draft's pages and the selected page's widgets on the left, a chat
+with **your own Claude Code** on the right (the same no-API-key bridge as `haszno vaszon`; needs
+`npm install -g @agentclientprotocol/claude-agent-acp` once). Describe the change in plain words — Claude reads the
+page, writes it with `page_batch` and checks the result; every tool call streams in and waits for your `i`/`n`.
+The page tree reloads after each answer. Keys: `Tab` pages/prompt, `↑↓` page, `p` preview link, `u` undo,
+`PgUp/PgDn` scroll, `Esc` stop Claude, `Ctrl+C` quit. Nothing is published: publishing needs the owner's approval
+code under Webshop → Ügynökök (`Ctrl+P` twice shows how). Interactive terminals only; scripts use the commands above.
 
 ## Vászon — your own Claude Code in the chat panel
 
