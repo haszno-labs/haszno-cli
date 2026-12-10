@@ -158,9 +158,9 @@ export const MAX_MISSES = 3
 /** Runs the tunnel until it expires, the app stops, or we are signalled. Never leaves the child behind. */
 function runTunnel({ binary, host, port, hours, json }: TunnelOptions): Promise<void> {
   return new Promise((resolve, reject) => {
-    // `--http-host-header`: dev servers (Vite, Next) answer only their own host; the
+    // `--http-host-header`: dev servers (Vite, Next) answer only their own host (the one --host names); the
     // visitor's `*.trycloudflare.com` Host would get "Blocked request".
-    const child = spawn(binary, ['tunnel', '--url', localUrl(host, port), '--http-host-header', `localhost:${port}`, '--no-autoupdate'], { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn(binary, ['tunnel', '--url', localUrl(host, port), '--http-host-header', `${host}:${port}`, '--no-autoupdate'], { stdio: ['ignore', 'ignore', 'pipe'] })
     // The deadline runs from here, so the printed expiry matches the real shutdown.
     const expiresAt = Date.now() + hours * 3_600_000
     let misses = 0

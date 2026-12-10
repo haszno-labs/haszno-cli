@@ -8696,7 +8696,7 @@ async function findCloudflared() {
 var MAX_MISSES = 3;
 function runTunnel({ binary, host, port, hours, json }) {
   return new Promise((resolve, reject) => {
-    const child = spawn3(binary, ["tunnel", "--url", localUrl(host, port), "--http-host-header", `localhost:${port}`, "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn3(binary, ["tunnel", "--url", localUrl(host, port), "--http-host-header", `${host}:${port}`, "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
     const expiresAt = Date.now() + hours * 36e5;
     let misses = 0;
     let log = "";
