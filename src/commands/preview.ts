@@ -152,10 +152,18 @@ interface TunnelOptions {
   json: boolean
 }
 
+/** Consecutive failed port checks before the tunnel stops. */
+export const MAX_MISSES = 3
+
 /** Runs the tunnel until it expires, the app stops, or we are signalled. Never leaves the child behind. */
 function runTunnel({ binary, host, port, hours, json }: TunnelOptions): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, ['tunnel', '--url', localUrl(host, port), '--no-autoupdate'], { stdio: ['ignore', 'ignore', 'pipe'] })
+    // `--http-host-header`: dev servers (Vite, Next) answer only their own host; the
+    // visitor's `*.trycloudflare.com` Host would get "Blocked request".
+    const child = spawn(binary, ['tunnel', '--url', localUrl(host, port), '--http-host-header', `localhost:${port}`, '--no-autoupdate'], { stdio: ['ignore', 'ignore', 'pipe'] })
+    // The deadline runs from here, so the printed expiry matches the real shutdown.
+    const expiresAt = Date.now() + hours * 3_600_000
+    let misses = 0
     let log = ''
     let url: string | undefined
     let stopping = false
@@ -199,7 +207,7 @@ function runTunnel({ binary, host, port, hours, json }: TunnelOptions): Promise<
       if (!url) return
       clearTimeout(urlTimeout)
       if (json) {
-        console.log(JSON.stringify({ url, target: localUrl(host, port), expiresAt: new Date(Date.now() + hours * 3_600_000).toISOString() }))
+        console.log(JSON.stringify({ url, target: localUrl(host, port), expiresAt: new Date(expiresAt).toISOString() }))
       } else {
         console.log([
           '', '  Nyilvános előnézeti link:', '', `    ${url}`, '',
@@ -211,8 +219,10 @@ function runTunnel({ binary, host, port, hours, json }: TunnelOptions): Promise<
 
     expiry = setTimeout(() => stop(`Lejárt a ${hours} óra, az előnézet leállt.`), hours * 3_600_000)
     healthCheck = setInterval(() => {
+      // Three misses in a row (~90 s): a dev server restarting or busy for a moment keeps its link.
       void portAnswers(host, port).then((ok) => {
-        if (!ok) stop(`A(z) ${port} port már nem válaszol, az előnézet leállt.`)
+        misses = ok ? 0 : misses + 1
+        if (misses >= MAX_MISSES) stop(`A(z) ${port} port már nem válaszol, az előnézet leállt.`)
       })
     }, checkEveryMs)
 
@@ -223,6 +233,8 @@ function runTunnel({ binary, host, port, hours, json }: TunnelOptions): Promise<
     child.once('close', (code) => {
       cleanup()
       if (failure) reject(failure)
+      // Stopped before cloudflared printed a link: the user never got one, so this is a failure.
+      else if (stopping && !url) reject(new Error('Az előnézet leállt, mielőtt link készült volna.'))
       else if (stopping) resolve()
       else reject(new Error(`A cloudflared váratlanul leállt (kilépési kód: ${code ?? 'ismeretlen'}).\n${log.trim().slice(-1000)}`))
     })

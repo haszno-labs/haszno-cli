@@ -8693,9 +8693,12 @@ async function findCloudflared() {
   await download(asset, target2, dir);
   return target2;
 }
+var MAX_MISSES = 3;
 function runTunnel({ binary, host, port, hours, json }) {
   return new Promise((resolve, reject) => {
-    const child = spawn3(binary, ["tunnel", "--url", localUrl(host, port), "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn3(binary, ["tunnel", "--url", localUrl(host, port), "--http-host-header", `localhost:${port}`, "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
+    const expiresAt = Date.now() + hours * 36e5;
+    let misses = 0;
     let log = "";
     let url;
     let stopping = false;
@@ -8739,7 +8742,7 @@ ${log.trim().slice(-1e3)}`));
       if (!url) return;
       clearTimeout(urlTimeout);
       if (json) {
-        console.log(JSON.stringify({ url, target: localUrl(host, port), expiresAt: new Date(Date.now() + hours * 36e5).toISOString() }));
+        console.log(JSON.stringify({ url, target: localUrl(host, port), expiresAt: new Date(expiresAt).toISOString() }));
       } else {
         console.log([
           "",
@@ -8755,7 +8758,8 @@ ${log.trim().slice(-1e3)}`));
     expiry = setTimeout(() => stop(`Lej\xE1rt a ${hours} \xF3ra, az el\u0151n\xE9zet le\xE1llt.`), hours * 36e5);
     healthCheck = setInterval(() => {
       void portAnswers(host, port).then((ok) => {
-        if (!ok) stop(`A(z) ${port} port m\xE1r nem v\xE1laszol, az el\u0151n\xE9zet le\xE1llt.`);
+        misses = ok ? 0 : misses + 1;
+        if (misses >= MAX_MISSES) stop(`A(z) ${port} port m\xE1r nem v\xE1laszol, az el\u0151n\xE9zet le\xE1llt.`);
       });
     }, checkEveryMs);
     child.once("error", (error) => {
@@ -8765,6 +8769,7 @@ ${log.trim().slice(-1e3)}`));
     child.once("close", (code) => {
       cleanup();
       if (failure) reject(failure);
+      else if (stopping && !url) reject(new Error("Az el\u0151n\xE9zet le\xE1llt, miel\u0151tt link k\xE9sz\xFClt volna."));
       else if (stopping) resolve();
       else reject(new Error(`A cloudflared v\xE1ratlanul le\xE1llt (kil\xE9p\xE9si k\xF3d: ${code ?? "ismeretlen"}).
 ${log.trim().slice(-1e3)}`));
