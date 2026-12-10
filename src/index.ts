@@ -48,6 +48,7 @@ import { registerApiCommands } from './commands/api.js'
 import { registerAdminCommands } from './commands/admin.js'
 import { registerSupplierCommands } from './commands/supplier.js'
 import { registerUpdateCommands } from './commands/update.js'
+import { registerPreviewCommands } from './commands/preview.js'
 import { registerHelpCommands } from './commands/help.js'
 import { createShopClient } from './client/shop.js'
 
@@ -103,6 +104,7 @@ registerApiCommands(program, sharedOpts)
 registerAdminCommands(program, sharedOpts)
 registerSupplierCommands(program, sharedOpts)
 registerUpdateCommands(program)
+registerPreviewCommands(program)
 registerHelpCommands(program)
 
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes('--json')))

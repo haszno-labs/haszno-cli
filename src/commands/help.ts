@@ -6,7 +6,8 @@ const examples = [
   { command: 'haszno products list --json', description: 'Listázd a saját bolt termékeit.' },
   { command: 'haszno shop search kerékpár', description: 'Keress a piactéri hirdetések között.' },
   { command: 'haszno account doctor --json', description: 'Ellenőrizd az API-t, a hitelesítést és az MCP-kapcsolatot.' },
-  { command: 'haszno update status', description: 'Nézd meg a helyi háttérfrissítő állapotát.' },
+  { command: 'haszno preview', description: 'Kérj nyilvános linket a helyben futó alkalmazásodhoz.' },
+  { command: 'haszno update status',description: 'Nézd meg a helyi háttérfrissítő állapotát.' },
 ]
 
 const agentTips = [

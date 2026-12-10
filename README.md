@@ -333,6 +333,15 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 
 ---
 
+## Preview — a public link to your local app
+
+```bash
+haszno preview                          # finds the running app (package.json scripts, then common dev ports)
+haszno preview --port 5173 --max-hours 2
+```
+
+Run it in your project folder while the app is running; you need to be signed in (`haszno login`). It opens a Cloudflare quick tunnel and prints a `https://….trycloudflare.com` link that **anyone who has it can open**. The link lives while your app runs, for at most 24 hours; Ctrl+C stops it. If `cloudflared` is not on your `PATH`, the official binary is downloaded to `~/.haszno/bin/`. `--host` changes the local address (default `localhost`).
+
 ## Restaurant site
 
 `haszno restaurant site --json` reads the authenticated shop's restaurant, its publication status, ordering and admin URLs, and menu through the Haszno MCP server. It needs a shop token and does not write data. The ordering URL is `null` until the site is published. Without a Munchi integration, the listing URL is also `null`; a listing URL does not confirm that Munchi has published it.
