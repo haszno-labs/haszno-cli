@@ -8571,12 +8571,250 @@ function registerUpdateCommands(program2) {
   });
 }
 
+// src/commands/preview.ts
+import { execFileSync as execFileSync2, spawn as spawn3 } from "child_process";
+import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync2, createWriteStream, mkdirSync as mkdirSync7, mkdtempSync as mkdtempSync2, readFileSync as readFileSync10, renameSync as renameSync2, rmSync as rmSync2 } from "fs";
+import { connect } from "net";
+import { homedir as homedir6 } from "os";
+import { delimiter, join as join7 } from "path";
+import { Readable, Transform } from "stream";
+import { pipeline } from "stream/promises";
+var COMMON_PORTS = [3e3, 5173, 4321, 8080, 8e3, 4200, 3001];
+var MAX_HOURS = 24;
+var releaseBase2 = "https://github.com/cloudflare/cloudflared/releases/latest/download/";
+var checkEveryMs = 3e4;
+var urlTimeoutMs = 6e4;
+var startHint = "Ind\xEDtsd el az alkalmaz\xE1st, vagy add meg: --port";
+function candidatePorts(packageJson) {
+  const found = [];
+  try {
+    const scripts = JSON.parse(packageJson ?? "{}").scripts ?? {};
+    for (const name of ["dev", "start", "serve", "preview"]) {
+      const script = scripts[name];
+      if (typeof script !== "string") continue;
+      for (const match of script.matchAll(/(?:--port(?:=|\s+)|(?:^|\s)-p\s+|\bPORT=)(\d{2,5})\b/g)) {
+        const port = Number(match[1]);
+        if (port <= 65535) found.push(port);
+      }
+    }
+  } catch {
+  }
+  return [.../* @__PURE__ */ new Set([...found, ...COMMON_PORTS])];
+}
+function parseTunnelUrl(output) {
+  return output.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com\b/i)?.[0];
+}
+function cloudflaredAsset(platform, arch) {
+  const cpu = arch === "x64" ? "amd64" : arch === "arm64" ? "arm64" : void 0;
+  if (!cpu) return void 0;
+  if (platform === "linux") return `cloudflared-linux-${cpu}`;
+  if (platform === "darwin") return `cloudflared-darwin-${cpu}.tgz`;
+  if (platform === "win32" && cpu === "amd64") return "cloudflared-windows-amd64.exe";
+  return void 0;
+}
+function clampHours(value = MAX_HOURS) {
+  const hours = Number(value);
+  return Number.isFinite(hours) && hours > 0 ? Math.min(hours, MAX_HOURS) : void 0;
+}
+function localUrl(host, port) {
+  return `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
+}
+function portAnswers(host, port) {
+  return new Promise((resolve) => {
+    const socket = connect({ host: host.replace(/^\[|\]$/g, ""), port });
+    const done = (ok) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(2e3, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
+}
+function readPackageJson() {
+  try {
+    return readFileSync10(join7(process.cwd(), "package.json"), "utf8");
+  } catch {
+    return void 0;
+  }
+}
+function executable(path) {
+  try {
+    accessSync2(path, constants2.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function download(asset, target2, dir) {
+  mkdirSync7(dir, { recursive: true, mode: 448 });
+  const stage = mkdtempSync2(join7(dir, ".download-"));
+  try {
+    const response = await fetch(releaseBase2 + asset, { signal: AbortSignal.timeout(5 * 6e4) });
+    if (!response.ok || !response.body) throw new Error(`A cloudflared let\xF6lt\xE9se nem siker\xFClt (HTTP ${response.status}).`);
+    const total = Number(response.headers.get("content-length")) || 0;
+    let received = 0;
+    let shown = -1;
+    const progress = new Transform({
+      transform(chunk, _encoding, callback) {
+        received += chunk.length;
+        const percent = total ? Math.floor(received / total * 100) : 0;
+        if (process.stderr.isTTY && percent !== shown) {
+          shown = percent;
+          process.stderr.write(`\rcloudflared let\xF6lt\xE9se\u2026 ${total ? `${percent}%` : ""}`);
+        }
+        callback(null, chunk);
+      }
+    });
+    process.stderr.write("cloudflared let\xF6lt\xE9se\u2026");
+    const file = join7(stage, asset);
+    await pipeline(Readable.fromWeb(response.body), progress, createWriteStream(file));
+    process.stderr.write(" k\xE9sz.\n");
+    let binary = file;
+    if (asset.endsWith(".tgz")) {
+      execFileSync2("tar", ["-xzf", file, "-C", stage]);
+      binary = join7(stage, "cloudflared");
+    }
+    chmodSync2(binary, 493);
+    renameSync2(binary, target2);
+  } finally {
+    rmSync2(stage, { recursive: true, force: true });
+  }
+}
+async function findCloudflared() {
+  const name = process.platform === "win32" ? "cloudflared.exe" : "cloudflared";
+  const onPath = (process.env["PATH"] ?? "").split(delimiter).filter(Boolean).map((dir2) => join7(dir2, name)).find(executable);
+  if (onPath) return onPath;
+  const dir = join7(homedir6(), ".haszno", "bin");
+  const target2 = join7(dir, name);
+  if (executable(target2)) return target2;
+  const asset = cloudflaredAsset(process.platform, process.arch);
+  if (!asset) throw new Error(`Ehhez a platformhoz (${process.platform}/${process.arch}) telep\xEDtsd k\xE9zzel a cloudflared programot.`);
+  await download(asset, target2, dir);
+  return target2;
+}
+function runTunnel({ binary, host, port, hours, json }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn3(binary, ["tunnel", "--url", localUrl(host, port), "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
+    let log = "";
+    let url;
+    let stopping = false;
+    let failure;
+    let forceKill;
+    let healthCheck;
+    let expiry;
+    const stop = (message, error) => {
+      if (stopping) return;
+      stopping = true;
+      failure = error;
+      if (message) process.stderr.write(`
+${message}
+`);
+      child.kill("SIGTERM");
+      forceKill = setTimeout(() => child.kill("SIGKILL"), 5e3);
+    };
+    const onSignal = () => stop("El\u0151n\xE9zet le\xE1ll\xEDtva.");
+    const onExit = () => {
+      child.kill("SIGKILL");
+    };
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+    for (const signal of signals) process.on(signal, onSignal);
+    process.on("exit", onExit);
+    const urlTimeout = setTimeout(() => {
+      stop(void 0, new Error(`A cloudflared nem adott linket ${urlTimeoutMs / 1e3} m\xE1sodperc alatt.
+${log.trim().slice(-1e3)}`));
+    }, urlTimeoutMs);
+    const cleanup = () => {
+      clearTimeout(urlTimeout);
+      clearTimeout(forceKill);
+      clearTimeout(expiry);
+      clearInterval(healthCheck);
+      for (const signal of signals) process.off(signal, onSignal);
+      process.off("exit", onExit);
+    };
+    child.stderr.on("data", (chunk) => {
+      if (url || stopping) return;
+      log = (log + chunk.toString()).slice(-8e3);
+      url = parseTunnelUrl(log);
+      if (!url) return;
+      clearTimeout(urlTimeout);
+      if (json) {
+        console.log(JSON.stringify({ url, target: localUrl(host, port), expiresAt: new Date(Date.now() + hours * 36e5).toISOString() }));
+      } else {
+        console.log([
+          "",
+          "  Nyilv\xE1nos el\u0151n\xE9zeti link:",
+          "",
+          `    ${url}`,
+          "",
+          `A link addig \xE9l, am\xEDg az alkalmaz\xE1sod fut, legfeljebb ${hours} \xF3r\xE1ig.`,
+          "Aki ismeri a linket, el\xE9ri az alkalmaz\xE1sodat. Le\xE1ll\xEDt\xE1s: Ctrl+C"
+        ].join("\n"));
+      }
+    });
+    expiry = setTimeout(() => stop(`Lej\xE1rt a ${hours} \xF3ra, az el\u0151n\xE9zet le\xE1llt.`), hours * 36e5);
+    healthCheck = setInterval(() => {
+      void portAnswers(host, port).then((ok) => {
+        if (!ok) stop(`A(z) ${port} port m\xE1r nem v\xE1laszol, az el\u0151n\xE9zet le\xE1llt.`);
+      });
+    }, checkEveryMs);
+    child.once("error", (error) => {
+      cleanup();
+      reject(new Error(`A cloudflared nem ind\xEDthat\xF3: ${error.message}`));
+    });
+    child.once("close", (code) => {
+      cleanup();
+      if (failure) reject(failure);
+      else if (stopping) resolve();
+      else reject(new Error(`A cloudflared v\xE1ratlanul le\xE1llt (kil\xE9p\xE9si k\xF3d: ${code ?? "ismeretlen"}).
+${log.trim().slice(-1e3)}`));
+    });
+  });
+}
+function registerPreviewCommands(program2) {
+  program2.command("preview").description("Nyilv\xE1nos el\u0151n\xE9zeti link a helyben fut\xF3 alkalmaz\xE1sodhoz (legfeljebb 24 \xF3r\xE1ig)").option("--port <n>", "a helyi alkalmaz\xE1s portja (alapb\xF3l automatikusan keresi)").option("--host <h>", "a helyi alkalmaz\xE1s c\xEDme", "localhost").option("--max-hours <n>", "ennyi \xF3ra ut\xE1n le\xE1ll (legfeljebb 24)", String(MAX_HOURS)).action(async (opts, cmd) => {
+    const globals = cmd.optsWithGlobals();
+    const { apiKey: apiKey2, basicAuth: basicAuth2 } = resolveConnection({ baseUrl: globals.apiUrl, apiKey: globals.apiKey });
+    if (!apiKey2 && !basicAuth2) {
+      failCli("Az el\u0151n\xE9zethez be kell jelentkezned.", 1, {
+        code: "unauthenticated",
+        hint: "Futtasd: haszno login (ellen\u0151rz\xE9s: haszno whoami), majd ind\xEDtsd \xFAjra: haszno preview"
+      });
+    }
+    const hours = clampHours(opts.maxHours);
+    if (hours === void 0) failCli("A --max-hours pozit\xEDv sz\xE1m legyen (legfeljebb 24).", 2);
+    let port;
+    if (opts.port !== void 0) {
+      port = Number(opts.port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) failCli("A --port 1 \xE9s 65535 k\xF6z\xF6tti eg\xE9sz sz\xE1m legyen.", 2);
+      if (!await portAnswers(opts.host, port)) failCli(`Nem v\xE1laszol: ${localUrl(opts.host, port)}. ${startHint}`);
+    } else {
+      for (const candidate of candidatePorts(readPackageJson())) {
+        if (await portAnswers(opts.host, candidate)) {
+          port = candidate;
+          break;
+        }
+      }
+      if (port === void 0) failCli(`Nem tal\xE1ltam fut\xF3 helyi alkalmaz\xE1st. ${startHint}`);
+    }
+    try {
+      const binary = await findCloudflared();
+      process.stderr.write(`Alag\xFAt ind\xEDt\xE1sa: ${localUrl(opts.host, port)}\u2026
+`);
+      await runTunnel({ binary, host: opts.host, port, hours, json: globals.json === true });
+    } catch (error) {
+      failCli(error);
+    }
+  });
+}
+
 // src/commands/help.ts
 var examples = [
   { command: "haszno login", description: "Jelentkezz be a saj\xE1t Haszno-fi\xF3kodba." },
   { command: "haszno products list --json", description: "List\xE1zd a saj\xE1t bolt term\xE9keit." },
   { command: "haszno shop search ker\xE9kp\xE1r", description: "Keress a piact\xE9ri hirdet\xE9sek k\xF6z\xF6tt." },
   { command: "haszno account doctor --json", description: "Ellen\u0151rizd az API-t, a hiteles\xEDt\xE9st \xE9s az MCP-kapcsolatot." },
+  { command: "haszno preview", description: "K\xE9rj nyilv\xE1nos linket a helyben fut\xF3 alkalmaz\xE1sodhoz." },
   { command: "haszno update status", description: "N\xE9zd meg a helyi h\xE1tt\xE9rfriss\xEDt\u0151 \xE1llapot\xE1t." }
 ];
 var agentTips = [
@@ -8694,6 +8932,7 @@ registerApiCommands(program, sharedOpts);
 registerAdminCommands(program, sharedOpts);
 registerSupplierCommands(program, sharedOpts);
 registerUpdateCommands(program);
+registerPreviewCommands(program);
 registerHelpCommands(program);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
 function commandPath(action) {

@@ -278,6 +278,15 @@ A fájl `chmod 600` jogosultsággal íródik — csak a te felhasználód olvash
 
 ---
 
+## Előnézet — nyilvános link a helyi alkalmazásodhoz
+
+```bash
+haszno preview                          # megkeresi a futó alkalmazást (package.json szkriptek, majd a szokásos portok)
+haszno preview --port 5173 --max-hours 2
+```
+
+Futtasd a projekt mappájában, miközben fut az alkalmazás; be kell jelentkezned (`haszno login`). Cloudflare quick tunnelt nyit, és kiír egy `https://….trycloudflare.com` linket, amelyet **bárki megnyithat, aki ismeri**. A link addig él, amíg az alkalmazásod fut, legfeljebb 24 óráig; Ctrl+C-vel leállítható. Ha a `cloudflared` nincs a `PATH`-on, a hivatalos program a `~/.haszno/bin/` mappába töltődik le. A `--host` a helyi címet adja meg (alapból `localhost`).
+
 ## Étteremoldal
 
 A `haszno restaurant site --json` a Haszno MCP-n keresztül olvassa ki a bejelentkezett bolt saját éttermét, a közzététel állapotát, a rendelési és admincímet, valamint az étlapot. Bolt-token kell hozzá, adatot nem módosít. A rendelési cím közzétételig `null`. Munchi-integráció nélkül a listázás címe is `null`; a megadott cím önmagában nem jelenti, hogy a listázás már él.
