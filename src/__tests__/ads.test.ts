@@ -13,7 +13,7 @@ vi.mock('node:child_process', () => ({
 }))
 
 import { execFile } from 'node:child_process'
-import { registerAdsCommands, ADS_SKILLS, PINNED_SKILL_COMMITS, isSafeRelPath, toMicros, trimTo, deriveFromProducts, adsConfigPath, computeContextStats, renderProductMarketing, aggregateSpend, buildClickConversions, formatConversionDateTime, parsePartialFailure } from '../commands/ads.js'
+import { registerAdsCommands, ADS_SKILLS, PINNED_SKILL_COMMITS, isSafeRelPath, toMicros, trimTo, deriveFromProducts, adsConfigPath, computeContextStats, renderProductMarketing, aggregateSpend, buildClickConversions, formatConversionDateTime, parsePartialFailure, evaluateBudgetGuard, classifyPartialFailure, buildConversionAdjustments } from '../commands/ads.js'
 
 const SECRET = 'ya29.SUPER-SECRET-TOKEN'
 
@@ -42,13 +42,16 @@ const PRODUCTS: Product[] = [
   makeProduct({ id: 5, name: 'Nincs listán', margin: 90, listed: false }),
 ]
 
-let adsClient: { listConversions: ReturnType<typeof vi.fn>; pushSpend: ReturnType<typeof vi.fn> }
+let adsClient: Record<'listConversions' | 'pushSpend' | 'recordUploaded' | 'listAdjustments' | 'recordAdjusted', ReturnType<typeof vi.fn>>
 let productsForRun: Product[] = PRODUCTS
 
 function makeProgram(opts: { json?: boolean } = {}) {
   adsClient = {
     listConversions: vi.fn(() => Promise.resolve({ conversions: [], skipped: { noProfit: 0, cancelled: 0 } })),
     pushSpend: vi.fn(() => Promise.resolve({ inserted: 0, updated: 0, unknownSkus: [] })),
+    recordUploaded: vi.fn((items: unknown[]) => Promise.resolve({ recorded: items.length, unknownOrderIds: [] })),
+    listAdjustments: vi.fn(() => Promise.resolve({ adjustments: [] })),
+    recordAdjusted: vi.fn((items: unknown[]) => Promise.resolve({ recorded: items.length, unknownOrderIds: [] })),
   }
   const client = { products: { list: vi.fn(() => Promise.resolve(productsForRun)) }, ads: adsClient } as unknown as HasznoClient
   const program = new Command().exitOverride().option('--json', 'json')
@@ -101,6 +104,20 @@ afterEach(() => {
 
 const everything = () => out.join('\n') + '\n' + err.join('\n')
 const jsonResponse = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
+
+/** Answers GAQL searchStream calls by substring of the query; other calls go to `other`. */
+function mockGoogle(gaql: Array<[string, unknown[]]>, other: (url: string, body: any) => Response | undefined = () => undefined) {
+  fetchMock.mockImplementation(async (url: string, init: { body?: string }) => {
+    const body = init?.body ? JSON.parse(init.body) : {}
+    if (typeof body.query === 'string') {
+      const hit = gaql.find(([k]) => body.query.includes(k))
+      return jsonResponse([{ results: hit ? hit[1] : [] }])
+    }
+    return other(String(url), body) ?? jsonResponse({})
+  })
+}
+const budgetRows = (micros: string, shared = false) => [['FROM campaign_budget', [{ campaignBudget: { id: '9', amountMicros: micros, explicitlyShared: shared } }]]] as Array<[string, unknown[]]>
+const mutateCalls = () => fetchMock.mock.calls.filter((c) => !String(JSON.parse((c[1] as { body?: string }).body ?? '{}').query ?? ''))
 
 describe('helpers', () => {
   it('toMicros is exact', () => {
@@ -262,19 +279,128 @@ describe('other writes', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('budgets update --dry-run shows exact micros', async () => {
-    await run(['budgets', 'update', '9', '--amount', '12.5', '--customer', '1234567890', '--dry-run'])
+  it('budgets update --dry-run shows exact micros and the old → new guard', async () => {
+    mockGoogle(budgetRows('10000000'))
+    const r = await run(['budgets', 'update', '9', '--amount', '12.5', '--customer', '1234567890', '--dry-run'])
+    expect(r.code).toBe(0)
     const p = JSON.parse(out.join('\n'))
     expect(p.body.operations[0].update.amountMicros).toBe('12500000')
     expect(p.url).toContain('/campaignBudgets:mutate')
+    expect(p.guard).toMatchObject({ old: 10, new: 12.5, multiplier: 1.25, violations: [] })
+    expect(mutateCalls()).toHaveLength(0)
   })
 
-  it('negative keywords build campaignCriteria payload', async () => {
+  it('negative keywords build campaignCriteria payload with partialFailure and skip already-present ones', async () => {
+    mockGoogle([['FROM campaign_criterion', [{ campaignCriterion: { keyword: { text: 'Használt', matchType: 'PHRASE' } } }]]])
     await run(['keywords', 'negative', 'add', '42', '--keywords', 'ingyen,használt', '--customer', '1234567890', '--dry-run'])
     const p = JSON.parse(out.join('\n'))
     expect(p.url).toContain('/campaignCriteria:mutate')
-    expect(p.body.operations).toHaveLength(2)
+    expect(p.body.partialFailure).toBe(true)
+    expect(p.body.operations).toHaveLength(1)
     expect(p.body.operations[0].create).toMatchObject({ negative: true, campaign: 'customers/1234567890/campaigns/42', keyword: { text: 'ingyen', matchType: 'PHRASE' } })
+  })
+
+  it('negative add: duplicates count as already there (exit 0), real errors fail (exit 1)', async () => {
+    const dupErr = { message: 'exists', errorCode: { criterionError: 'CANNOT_ADD_ALREADY_EXISTS' }, location: { fieldPathElements: [{ fieldName: 'operations', index: 0 }] } }
+    mockGoogle([], () => jsonResponse({ results: [{}, { resourceName: 'x' }], partialFailureError: { message: 'p', details: [{ errors: [dupErr] }] } }))
+    expect((await run(['keywords', 'negative', 'add', '42', '--keywords', 'a,b', '--customer', '1234567890', '--yes'])).code).toBe(0)
+    expect(out.join('\n')).toContain('hozzáadva 1 · már szerepelt 1 · hiba 0')
+    const sent = JSON.parse((mutateCalls()[0]![1] as { body: string }).body)
+    expect(sent.partialFailure).toBe(true)
+
+    out.length = 0
+    const bad = { message: 'invalid keyword', errorCode: { criterionError: 'KEYWORD_TEXT_INVALID' }, location: { fieldPathElements: [{ fieldName: 'operations', index: 1 }] } }
+    mockGoogle([], () => jsonResponse({ results: [{ resourceName: 'x' }, {}], partialFailureError: { message: 'p', details: [{ errors: [bad] }] } }))
+    expect((await run(['keywords', 'negative', 'add', '42', '--keywords', 'a,b', '--customer', '1234567890', '--yes'])).code).toBe(1)
+    expect(out.join('\n')).toContain('hozzáadva 1 · már szerepelt 0 · hiba 1')
+    expect(out.join('\n')).toContain('invalid keyword')
+  })
+
+  it('classifyPartialFailure separates added / existing / failed', () => {
+    const e = (index: number, code: string, message = 'm') => ({ message, errorCode: { x: code }, location: { fieldPathElements: [{ fieldName: 'operations', index }] } })
+    const c = classifyPartialFailure({ partialFailureError: { details: [{ errors: [e(0, 'RESOURCE_ALREADY_EXISTS'), e(2, 'BAD', 'oops')] }] } }, 'operations', 4)
+    expect(c).toMatchObject({ added: 2, existing: 1, failed: 1, okIndex: [0, 1, 3], messages: ['oops'] })
+  })
+})
+
+describe('spend guard', () => {
+  const upd = (amount: string, extra: string[] = []) => ['budgets', 'update', '9', '--amount', amount, '--customer', '1234567890', ...extra]
+
+  it('evaluateBudgetGuard: 3× rule, cap, shared', () => {
+    expect(evaluateBudgetGuard({ oldMicros: '1000000', newMicros: '3000000' }).violations).toEqual([])
+    expect(evaluateBudgetGuard({ oldMicros: '1000000', newMicros: '3000001' }).violations.map((v) => v.code)).toEqual(['multiplier'])
+    expect(evaluateBudgetGuard({ newMicros: '5000000', maxDaily: { micros: 4000000n, source: 'env' } }).violations.map((v) => v.code)).toEqual(['max_daily'])
+    expect(evaluateBudgetGuard({ oldMicros: '1', newMicros: '1', shared: true, sharedCampaigns: ['A (#1)'] }).violations[0]!.message).toContain('A (#1)')
+  })
+
+  it('refuses a >3× increase with exit 2 budget_guard in --json, sends no mutate; --force-budget lets it through', async () => {
+    mockGoogle(budgetRows('1000000'))
+    expect((await run(upd('4', ['--yes']), { json: true })).code).toBe(2)
+    expect(err.join('')).toContain('"code":"budget_guard"')
+    expect(mutateCalls()).toHaveLength(0)
+
+    err.length = 0
+    mockGoogle(budgetRows('1000000'), () => jsonResponse({ results: [] }))
+    expect((await run(upd('4', ['--yes', '--force-budget']), { json: true })).code).toBe(0)
+    expect(mutateCalls()).toHaveLength(1)
+    const o = JSON.parse(out[out.length - 1]!)
+    expect(o.guard).toMatchObject({ old: 1, new: 4, multiplier: 4, forced: true })
+  })
+
+  it('HASZNO_ADS_MAX_DAILY_BUDGET caps the daily budget', async () => {
+    process.env['HASZNO_ADS_MAX_DAILY_BUDGET'] = '2000'
+    mockGoogle(budgetRows('1000000000'))
+    expect((await run(upd('2500', ['--yes']))).code).toBe(2)
+    expect(err.join('')).toContain('Költségkeret-védelem')
+    expect(mutateCalls()).toHaveLength(0)
+    err.length = 0
+    mockGoogle(budgetRows('1000000000'), () => jsonResponse({}))
+    expect((await run(upd('2000', ['--yes']))).code).toBe(0)
+  })
+
+  it('config monthlyBudget / 30.4 is the cap when no env is set (setup --monthly-budget)', async () => {
+    mockGoogle([['FROM customer', [{ customer: { id: '1' } }]]])
+    expect((await run(['setup', '--customer', '123-456-7890', '--monthly-budget', '30400'])).code).toBe(0)
+    expect(JSON.parse(fs.readFileSync(adsConfigPath(), 'utf8')).monthlyBudget).toBe(30400)
+    mockGoogle(budgetRows('1000000000'))
+    expect((await run(upd('1500', ['--yes']))).code).toBe(2)   // cap is 1000/day
+    expect(err.join('')).toContain('havi keret / 30,4')
+    // setup without the flag keeps the budget
+    mockGoogle([['FROM customer', [{ customer: { id: '1' } }]]])
+    await run(['setup', '--customer', '123-456-7890'])
+    expect(JSON.parse(fs.readFileSync(adsConfigPath(), 'utf8')).monthlyBudget).toBe(30400)
+  })
+
+  it('a shared budget needs --force-budget and names the campaigns', async () => {
+    mockGoogle([...budgetRows('1000000', true), ['FROM campaign WHERE campaign_budget', [{ campaign: { id: '7', name: 'Nyári' } }, { campaign: { id: '8', name: 'Téli' } }]]])
+    expect((await run(upd('1.5', ['--yes']))).code).toBe(2)
+    expect(err.join('')).toContain('Nyári (#7)')
+    expect(err.join('')).toContain('Téli (#8)')
+    expect(mutateCalls()).toHaveLength(0)
+    mockGoogle([...budgetRows('1000000', true), ['FROM campaign WHERE campaign_budget', [{ campaign: { id: '7', name: 'Nyári' } }]]], () => jsonResponse({}))
+    expect((await run(upd('1.5', ['--yes', '--force-budget']))).code).toBe(0)
+  })
+
+  it('campaigns enable reads the campaign budget, shows it in the dry-run, and applies the cap/shared rules', async () => {
+    mockGoogle([['FROM campaign WHERE campaign.id', [{ campaign: { id: '55', name: 'K' }, campaignBudget: { id: '9' } }]], ...budgetRows('5000000')])
+    expect((await run(['campaigns', 'enable', '55', '--customer', '1234567890', '--dry-run'])).code).toBe(0)
+    expect(JSON.parse(out.join('\n')).guard).toMatchObject({ old: 5, new: 5, multiplier: 1, violations: [] })
+
+    process.env['HASZNO_ADS_MAX_DAILY_BUDGET'] = '4'
+    expect((await run(['campaigns', 'enable', '55', '--customer', '1234567890', '--yes'])).code).toBe(2)
+    expect(mutateCalls()).toHaveLength(0)
+    expect((await run(['campaigns', 'enable', '55', '--customer', '1234567890', '--yes', '--force-budget'])).code).toBe(0)
+    expect(mutateCalls()).toHaveLength(1)
+  })
+
+  it('campaigns create is capped by the daily max (also PAUSED); --force-budget overrides; dry-run shows the budget', async () => {
+    process.env['HASZNO_ADS_MAX_DAILY_BUDGET'] = '1000'
+    expect((await run([...GOOD_CREATE, '--dry-run'])).code).toBe(2)   // 5000.5 > 1000
+    expect(err.join('')).toContain('Költségkeret-védelem')
+    expect(fetchMock).not.toHaveBeenCalled()
+    out.length = 0
+    expect((await run([...GOOD_CREATE, '--dry-run', '--force-budget'])).code).toBe(0)
+    expect(JSON.parse(out.join('\n')).guard).toMatchObject({ old: null, new: 5000.5, forced: true })
   })
 })
 
@@ -646,6 +772,91 @@ describe('ads conversions', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toContain('customers/1234567890:uploadClickConversions')
     expect(out.join('\n')).toContain('Feltöltve: 1 · korábban már feltöltve: 0 · részleges hiba: 1 · kihagyva: 3')
     expect(out.join('\n')).toContain('expired click')
+  })
+
+  it('upload records only accepted + already-existing conversions in the ledger (not failed, not dry-run/validate-only)', async () => {
+    const { program } = makeProgram()
+    adsClient.listConversions.mockResolvedValue({ conversions: [click({ orderId: 1 }), click({ orderId: 2, gclid: 'G2', valueHuf: 900 }), click({ orderId: 3, gclid: 'G3' })], skipped: { noProfit: 0, cancelled: 0 } })
+    const err2 = (index: number, code: string) => ({ message: 'm' + index, errorCode: { c: code }, location: { fieldPathElements: [{ fieldName: 'conversions', index }] } })
+    fetchMock.mockResolvedValueOnce(jsonResponse({ partialFailureError: { message: 'p', details: [{ errors: [err2(1, 'CLICK_CONVERSION_ALREADY_EXISTS'), err2(2, 'EXPIRED_EVENT')] }] }, results: [{}, {}, {}] }))
+    await expect(program.parseAsync(['node', 'haszno', 'ads', 'conversions', 'upload', '--customer', '1234567890', '--action', '55', '--since', '2026-12-01', '--yes']))
+      .rejects.toMatchObject({ code: 1 })
+    expect(adsClient.recordUploaded).toHaveBeenCalledOnce()
+    expect(adsClient.recordUploaded).toHaveBeenCalledWith([{ orderId: 1, valueHuf: 4250 }, { orderId: 2, valueHuf: 900 }])
+
+    adsClient.recordUploaded.mockClear()
+    fetchMock.mockResolvedValueOnce(jsonResponse({}))
+    await program.parseAsync(['node', 'haszno', 'ads', 'conversions', 'upload', '--customer', '1234567890', '--action', '55', '--since', '2026-12-01', '--validate-only', '--yes'])
+    await program.parseAsync(['node', 'haszno', 'ads', 'conversions', 'upload', '--customer', '1234567890', '--action', '55', '--since', '2026-12-01', '--dry-run'])
+    expect(adsClient.recordUploaded).not.toHaveBeenCalled()
+  })
+
+  it('upload: a later batch failing still prints the summary of the finished batches (aborted:true, exit 1)', async () => {
+    const many = Array.from({ length: 2001 }, (_, i) => click({ orderId: i + 1, gclid: `G${i}` }))
+    const { program } = makeProgram({ json: true })
+    adsClient.listConversions.mockResolvedValue({ conversions: many, skipped: { noProfit: 0, cancelled: 0 } })
+    fetchMock.mockResolvedValueOnce(jsonResponse({}))
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: { message: 'quota exceeded' } }, 429))
+    await expect(program.parseAsync(['node', 'haszno', 'ads', 'conversions', 'upload', '--customer', '1234567890', '--action', '55', '--since', '2026-12-01', '--yes']))
+      .rejects.toMatchObject({ code: 1 })
+    const summary = JSON.parse(out[out.length - 1]!)
+    expect(summary).toMatchObject({ uploaded: 2000, failed: 0, aborted: true, recorded: 2000 })
+    expect(summary.abortReason).toContain('quota exceeded')
+    expect(adsClient.recordUploaded).toHaveBeenCalledOnce()
+  })
+
+  describe('adjust', () => {
+    const adj = (o: Record<string, unknown> = {}) => ({ orderId: 1, gclid: 'G1', gbraid: null, wbraid: null, conversionDateTime: '2026-12-10T14:03:00.000Z', type: 'RESTATEMENT', valueHuf: 3900, previousValueHuf: 4250, currency: 'HUF', ...o })
+    const adjArgs = ['conversions', 'adjust', '--customer', '1234567890', '--action', '55', '--since', '2026-12-01']
+
+    it('payload shape: RETRACTION has no restatementValue, gclidDateTimePair only with gclid, UTC datetime', () => {
+      const now = new Date('2026-12-11T08:05:09.500Z')
+      const { adjustments, kept } = buildConversionAdjustments('1234567890', '55', [
+        adj(), adj({ orderId: 2, type: 'RETRACTION', valueHuf: undefined }), adj({ orderId: 3, gclid: null, gbraid: 'B' }),
+      ] as never, now)
+      expect(kept).toHaveLength(3)
+      expect(adjustments[0]).toEqual({
+        conversionAction: 'customers/1234567890/conversionActions/55', adjustmentType: 'RESTATEMENT', adjustmentDateTime: '2026-12-11 08:05:09+00:00',
+        gclidDateTimePair: { gclid: 'G1', conversionDateTime: '2026-12-10 14:03:00+00:00' }, orderId: '1', restatementValue: { adjustedValue: 3900, currencyCode: 'HUF' },
+      })
+      expect(adjustments[1]).not.toHaveProperty('restatementValue')
+      expect(adjustments[1]).toMatchObject({ adjustmentType: 'RETRACTION', orderId: '2' })
+      expect(adjustments[2]).not.toHaveProperty('gclidDateTimePair')
+      expect(adjustments[2]).toMatchObject({ orderId: '3' })
+    })
+
+    it('--dry-run: batches of ≤2000 to uploadConversionAdjustments, nothing sent', async () => {
+      const { program } = makeProgram()
+      adsClient.listAdjustments.mockResolvedValue({ adjustments: Array.from({ length: 2001 }, (_, i) => adj({ orderId: i + 1 })) })
+      await program.parseAsync(['node', 'haszno', 'ads', ...adjArgs, '--dry-run'])
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(adsClient.listAdjustments).toHaveBeenCalledWith({ since: '2026-12-01', until: undefined })
+      const objs = out.map((o) => JSON.parse(o))
+      expect(objs).toHaveLength(2)
+      expect(objs[0].url).toContain('/customers/1234567890:uploadConversionAdjustments')
+      expect(objs[0].body.partialFailure).toBe(true)
+      expect(objs[0].body.conversionAdjustments).toHaveLength(2000)
+      expect(objs[1].body.conversionAdjustments).toHaveLength(1)
+      expect(adsClient.recordAdjusted).not.toHaveBeenCalled()
+    })
+
+    it('--yes posts, then records only the accepted ones (RESTATEMENT with value, RETRACTION without)', async () => {
+      const { program } = makeProgram()
+      adsClient.listAdjustments.mockResolvedValue({ adjustments: [adj(), adj({ orderId: 2, type: 'RETRACTION', valueHuf: undefined }), adj({ orderId: 3 })] })
+      fetchMock.mockResolvedValueOnce(jsonResponse({ partialFailureError: { message: 'p', details: [{ errors: [{ message: 'no such conversion', errorCode: { c: 'CONVERSION_NOT_FOUND' }, location: { fieldPathElements: [{ fieldName: 'conversionAdjustments', index: 2 }] } }] }] } }))
+      await expect(program.parseAsync(['node', 'haszno', 'ads', ...adjArgs, '--yes'])).rejects.toMatchObject({ code: 1 })
+      expect(String(fetchMock.mock.calls[0]![0])).toContain('uploadConversionAdjustments')
+      expect(adsClient.recordAdjusted).toHaveBeenCalledWith([{ orderId: 1, type: 'RESTATEMENT', valueHuf: 3900 }, { orderId: 2, type: 'RETRACTION' }])
+      expect(out.join('\n')).toContain('no such conversion')
+    })
+
+    it('without --yes in --json mode → exit 2, nothing sent', async () => {
+      noTty()
+      const { program } = makeProgram({ json: true })
+      adsClient.listAdjustments.mockResolvedValue({ adjustments: [adj()] })
+      await expect(program.parseAsync(['node', 'haszno', 'ads', ...adjArgs])).rejects.toMatchObject({ code: 2 })
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
   })
 
   it('upload validates --action and --since (exit 2)', async () => {

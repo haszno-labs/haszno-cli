@@ -83,6 +83,10 @@ import type {
   AdSpendRow,
   AdSpendResult,
   AdConversionsResult,
+  AdUploadedItem,
+  AdAdjustedItem,
+  AdAdjustmentsResult,
+  AdLedgerResult,
 } from './types.js'
 
 export type { HttpOptions }
@@ -315,6 +319,9 @@ export interface HasznoClient {
   ads: {
     listConversions(params: { since: string; until?: string }): Promise<AdConversionsResult>
     pushSpend(rows: AdSpendRow[]): Promise<AdSpendResult>
+    recordUploaded(items: AdUploadedItem[]): Promise<AdLedgerResult>
+    listAdjustments(params: { since: string; until?: string }): Promise<AdAdjustmentsResult>
+    recordAdjusted(items: AdAdjustedItem[]): Promise<AdLedgerResult>
   }
 
   /**
@@ -520,6 +527,13 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
         return get(`/api/ads/conversions?${qs.toString()}`, o)
       },
       pushSpend: (rows: AdSpendRow[]) => post('/api/ads/spend', { rows }, { ...o, retry: false }),
+      recordUploaded: (items: AdUploadedItem[]) => post('/api/ads/conversions/uploaded', { items }, { ...o, retry: false }),
+      listAdjustments: (params: { since: string; until?: string }) => {
+        const qs = new URLSearchParams({ since: params.since })
+        if (params.until) qs.set('until', params.until)
+        return get(`/api/ads/conversions/adjustments?${qs.toString()}`, o)
+      },
+      recordAdjusted: (items: AdAdjustedItem[]) => post('/api/ads/conversions/adjusted', { items }, { ...o, retry: false }),
     },
 
     booking: {
@@ -750,6 +764,13 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
         return get(`/api/ads/conversions?${qs.toString()}`, o)
       },
       pushSpend: (rows: AdSpendRow[]) => post('/api/ads/spend', { rows }, { ...o, retry: false }),
+      recordUploaded: (items: AdUploadedItem[]) => post('/api/ads/conversions/uploaded', { items }, { ...o, retry: false }),
+      listAdjustments: (params: { since: string; until?: string }) => {
+        const qs = new URLSearchParams({ since: params.since })
+        if (params.until) qs.set('until', params.until)
+        return get(`/api/ads/conversions/adjustments?${qs.toString()}`, o)
+      },
+      recordAdjusted: (items: AdAdjustedItem[]) => post('/api/ads/conversions/adjusted', { items }, { ...o, retry: false }),
     },
 
     // booking.* requires a shop token — legacy keys have no access

@@ -355,10 +355,15 @@ haszno ads context --monthly-budget 150000                            # .agents/
 haszno ads sync-spend --days 30 --yes                                 # per-product Google Shopping spend → Haszno (HUF accounts only; --dry-run)
 haszno ads conversions setup --yes                                    # creates the "Haszno profit" UPLOAD_CLICKS conversion action (or prints the existing id)
 haszno ads conversions upload --action 123456789 --since 2026-12-01 --yes   # offline conversions valued by order profit (gclid/gbraid/wbraid, batches of 2000; --validate-only, --dry-run)
+haszno ads conversions adjust --action 123456789 --since 2026-12-01 --yes   # retract / restate already-uploaded conversions (cancelled, returned, changed profit); --validate-only, --dry-run
+haszno ads setup --customer 123-456-7890 --monthly-budget 300000     # daily spend cap = monthly / 30.4 (see Spend guard)
 ```
 
 - Token: `GOOGLE_ADS_TOKEN`, otherwise `gcloud auth application-default print-access-token`. Optional: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, `GOOGLE_CLOUD_PROJECT`.
-- Every write (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`, `conversions setup|upload`, `sync-spend`) needs `--yes` (or an interactive confirm; with `--json` always `--yes`). `--dry-run` prints the exact request with the token masked and sends nothing.
+- Every write (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`, `conversions setup|upload|adjust`, `sync-spend`) needs `--yes` (or an interactive confirm; with `--json` always `--yes`). `--dry-run` prints the exact request with the token masked and sends nothing.
+- **Spend guard** — `budgets update`, `campaigns enable` and `campaigns create` read the current daily budget and show `old → new (×multiplier)` in the confirm question, `--dry-run` and `--json`. They refuse with exit 2 (`budget_guard`) unless `--force-budget` when: the new daily budget is more than 3× the old one; it exceeds the daily cap (`HASZNO_ADS_MAX_DAILY_BUDGET`, else `monthlyBudget / 30.4` from `ads setup --monthly-budget <n>`, else no cap); or the budget is shared between campaigns (the campaigns are listed).
+- `keywords negative add` is idempotent: keywords already on the campaign are skipped, Google duplicates count as "already there", and only real errors give exit 1.
+- Conversion ledger: `conversions upload` records what Google accepted (or already had) in Haszno, so re-runs skip them; `conversions adjust` then retracts/restates uploads whose order was cancelled/returned or whose profit changed. If a later batch fails, the summary of the finished batches is still printed (`aborted: true`, exit 1).
 - `haszno ads --help` lists every command with an example. Adapted from [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
 
 ## Preview — a public link to your local app

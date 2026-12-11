@@ -14,12 +14,12 @@
  *   haszno ads account
  *   haszno ads query "<GAQL>"
  *   haszno ads campaigns list | performance | pause <id> | enable <id> | create
- *   haszno ads budgets update <budgetId> --amount <n>
+ *   haszno ads budgets update <budgetId> --amount <n> [--force-budget]
  *   haszno ads keywords performance | negative add <campaignId> --keywords "a,b"
  *   haszno ads report [--days 30]
  *   haszno ads context [--out] [--vat-basis gross|net] [--monthly-budget <n>] [--force] [--dry-run]
  *   haszno ads sync-spend [--days 30] [--dry-run] [--yes]
- *   haszno ads conversions setup | upload --action <id> --since <date>
+ *   haszno ads conversions setup | upload | adjust --action <id> --since <date>
  *
  * Exit codes: 0 ok · 1 futásidejű hiba · 2 hibás használat / validáció
  */
@@ -29,8 +29,8 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import * as readline from 'node:readline'
-import { exitCli, failCli, writeCliError } from '../client/cli-error.js'
-import type { HasznoClient, Product, AdConversion } from '../client/index.js'
+import { exitCli, failCli, failCli as failCliBase, writeCliError } from '../client/cli-error.js'
+import type { HasznoClient, Product, AdConversion, AdAdjustment, AdAdjustedItem } from '../client/index.js'
 
 export const ADS_API_BASE = 'https://googleads.googleapis.com/v24'
 export const GCLOUD_LOGIN_CMD =
@@ -147,7 +147,7 @@ export async function installSkills(opts: { dir: string; only?: string[]; force?
 // Config & auth (local only)
 // ---------------------------------------------------------------------------
 
-export interface AdsConfig { customerId: string; loginCustomerId?: string; projectId?: string }
+export interface AdsConfig { customerId: string; loginCustomerId?: string; projectId?: string; monthlyBudget?: number }
 
 export function adsConfigPath(): string {
   const base = process.env['XDG_CONFIG_HOME'] || path.join(os.homedir(), '.config')
@@ -238,11 +238,20 @@ function scrub(text: string, token?: string | null): string {
   return out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/g, 'Bearer ***')
 }
 
-interface DryRunPreview { _dry_run: true; method: string; url: string; headers: Record<string, string>; body?: unknown }
+interface DryRunPreview { _dry_run: true; method: string; url: string; headers: Record<string, string>; body?: unknown; guard?: unknown }
+
+/** Thrown instead of exiting when a caller (batch loops) wants to print a summary of what was already done. */
+export class AdsCallError extends Error {
+  constructor(message: string, readonly code: string) { super(message) }
+}
 
 async function adsSend(
-  ctx: AdsCtx, method: 'GET' | 'POST', apiPath: string, body: unknown, json: boolean,
+  ctx: AdsCtx, method: 'GET' | 'POST', apiPath: string, body: unknown, json: boolean, throws = false,
 ): Promise<unknown> {
+  const failCli: (msg: unknown, exitCode: number, o: { json: boolean; code: string }) => never = (msg, exitCode, o) => {
+    if (throws) throw new AdsCallError(String(msg), o.code)
+    return failCliBase(msg, exitCode, o)
+  }
   const token = await getAccessToken()
   if (!token) failCli(NO_TOKEN_MSG, 1, { json, code: 'no_token' })
   let res: Response
@@ -383,22 +392,120 @@ async function confirmWrite(json: boolean, opts: WriteOpts, question: string): P
 /** Common write path: dry-run prints the masked request; otherwise needs --yes / interactive y/N. */
 async function doWrite(o: {
   ctx: AdsCtx; json: boolean; opts: WriteOpts; question: string; apiPath: string; body: unknown; skipConfirm?: boolean
+  guard?: unknown; throws?: boolean
 }): Promise<unknown | undefined> {
   const url = `${ADS_API_BASE}${o.apiPath}`
   if (o.opts.dryRun) {
     const preview: DryRunPreview = {
       _dry_run: true, method: 'POST', url, headers: maskHeaders(buildHeaders(o.ctx, '***')), body: o.body,
+      ...(o.guard !== undefined && { guard: o.guard }),
     }
     console.log(JSON.stringify(preview, null, o.json ? undefined : 2))
     return undefined
   }
   if (!o.skipConfirm) await confirmWrite(o.json, o.opts, o.question)
-  return adsSend(o.ctx, 'POST', o.apiPath, o.body, o.json)
+  return adsSend(o.ctx, 'POST', o.apiPath, o.body, o.json, o.throws === true)
 }
 
 function emit(json: boolean, data: unknown, human: () => void): void {
   if (json) console.log(JSON.stringify(data))
   else human()
+}
+
+// ---------------------------------------------------------------------------
+// Spend guard (budgets update / campaigns enable / campaigns create)
+// ---------------------------------------------------------------------------
+
+export const BUDGET_MULTIPLIER_LIMIT = 3
+export const DAYS_PER_MONTH = 30.4
+
+export interface MaxDaily { micros: bigint; source: 'env' | 'monthlyBudget' }
+export interface BudgetGuardViolation { code: 'multiplier' | 'max_daily' | 'shared'; message: string }
+export interface BudgetGuardResult {
+  oldMicros: string | null
+  newMicros: string
+  old: number | null
+  new: number
+  multiplier: number | null
+  maxDaily: number | null
+  maxDailySource: 'env' | 'monthlyBudget' | null
+  shared: boolean
+  sharedCampaigns: string[]
+  violations: BudgetGuardViolation[]
+  forced: boolean
+}
+
+/** Absolute daily cap: env HASZNO_ADS_MAX_DAILY_BUDGET, else config monthlyBudget / 30.4, else none. */
+export function resolveMaxDaily(json: boolean, cfgMonthly?: number): MaxDaily | null {
+  const env = process.env['HASZNO_ADS_MAX_DAILY_BUDGET']?.trim()
+  if (env) {
+    const m = toMicros(env)
+    if (m === null || BigInt(m) <= 0n) failCli('Hiba: a HASZNO_ADS_MAX_DAILY_BUDGET pozitív szám legyen.', 2, { json })
+    return { micros: BigInt(m), source: 'env' }
+  }
+  if (typeof cfgMonthly === 'number' && Number.isFinite(cfgMonthly) && cfgMonthly > 0) {
+    return { micros: BigInt(Math.round((cfgMonthly / DAYS_PER_MONTH) * 1e6)), source: 'monthlyBudget' }
+  }
+  return null
+}
+
+export function evaluateBudgetGuard(i: {
+  oldMicros?: string | null; newMicros: string; shared?: boolean; sharedCampaigns?: string[]; maxDaily?: MaxDaily | null; force?: boolean
+}): BudgetGuardResult {
+  const oldMicros = i.oldMicros ?? null
+  const neu = BigInt(i.newMicros)
+  const old = oldMicros === null ? null : BigInt(oldMicros)
+  const multiplier = old !== null && old > 0n ? Number(neu) / Number(old) : null
+  const violations: BudgetGuardViolation[] = []
+  const fmt = (m: bigint | string) => (Number(m) / 1e6).toLocaleString('hu-HU', { maximumFractionDigits: 2 })
+  if (old !== null && old > 0n && neu > old * BigInt(BUDGET_MULTIPLIER_LIMIT)) {
+    violations.push({ code: 'multiplier', message: `a napi keret több mint ${BUDGET_MULTIPLIER_LIMIT}-szorosára nőne (${fmt(old)} → ${fmt(neu)}, ×${multiplier!.toFixed(2)})` })
+  }
+  if (i.maxDaily && neu > i.maxDaily.micros) {
+    violations.push({ code: 'max_daily', message: `a napi keret (${fmt(neu)}) meghaladja a napi felső korlátot (${fmt(i.maxDaily.micros)}; forrás: ${i.maxDaily.source === 'env' ? 'HASZNO_ADS_MAX_DAILY_BUDGET' : 'havi keret / 30,4'})` })
+  }
+  const sharedCampaigns = i.sharedCampaigns ?? []
+  if (i.shared) {
+    violations.push({ code: 'shared', message: `megosztott költségkeret${sharedCampaigns.length ? `, több kampány használja: ${sharedCampaigns.join(', ')}` : ''}` })
+  }
+  return {
+    oldMicros, newMicros: i.newMicros, old: old === null ? null : Number(old) / 1e6, new: Number(neu) / 1e6,
+    multiplier, maxDaily: i.maxDaily ? Number(i.maxDaily.micros) / 1e6 : null, maxDailySource: i.maxDaily?.source ?? null,
+    shared: i.shared === true, sharedCampaigns, violations, forced: false,
+  }
+}
+
+/** "napi keret: régi → új (×szorzó)" */
+export function guardLabel(g: BudgetGuardResult): string {
+  const f = (n: number) => n.toLocaleString('hu-HU', { maximumFractionDigits: 2 })
+  if (g.old === null) return `napi keret: ${f(g.new)}`
+  const mult = g.multiplier === null ? '' : ` (×${g.multiplier.toLocaleString('hu-HU', { maximumFractionDigits: 2 })})`
+  return `napi keret: ${f(g.old)} → ${f(g.new)}${mult}`
+}
+
+/** Refuses (exit 2, budget_guard) when a limit is exceeded, unless --force-budget. */
+function enforceBudgetGuard(json: boolean, g: BudgetGuardResult, force: boolean | undefined): BudgetGuardResult {
+  if (g.violations.length === 0) return g
+  if (!force) {
+    failCli(`Költségkeret-védelem: ${g.violations.map((v) => v.message).join('; ')}. Szándékos módosításhoz add meg: --force-budget`, 2, { json, code: 'budget_guard', hint: 'Újrafuttatás: --force-budget' })
+  }
+  if (!json) process.stderr.write(`Figyelem (--force-budget): ${g.violations.map((v) => v.message).join('; ')}\n`)
+  return { ...g, forced: true }
+}
+
+interface BudgetInfo { budgetId: string; amountMicros: string; shared: boolean; campaigns: string[] }
+
+async function readBudget(ctx: AdsCtx, budgetId: string, json: boolean): Promise<BudgetInfo> {
+  const rows = await gaqlRows(ctx, `SELECT campaign_budget.id, campaign_budget.amount_micros, campaign_budget.explicitly_shared FROM campaign_budget WHERE campaign_budget.id = ${budgetId}`, json)
+  const b = rows[0]?.campaignBudget
+  if (!b) failCli(`Hiba: a(z) ${budgetId} költségkeret nem található.`, 1, { json, code: 'budget_not_found' })
+  const shared = b.explicitlyShared === true
+  let campaigns: string[] = []
+  if (shared) {
+    const cr = await gaqlRows(ctx, `SELECT campaign.id, campaign.name FROM campaign WHERE campaign_budget.id = ${budgetId} AND campaign.status != 'REMOVED'`, json)
+    campaigns = cr.map((r) => `${r.campaign?.name ?? ''} (#${r.campaign?.id ?? '?'})`)
+  }
+  return { budgetId, amountMicros: String(b.amountMicros ?? '0'), shared, campaigns }
 }
 
 // ---------------------------------------------------------------------------
@@ -504,8 +611,9 @@ function buildSetup(): Command {
     .description('Google Ads ügyfél beállítása és ellenőrzése (a --customer a csoport kapcsolója)')
     .option('--login-customer <id>', 'manager (MCC) ügyfélazonosító')
     .option('--project <gcpProject>', 'Google Cloud projekt (x-goog-user-project)')
+    .option('--monthly-budget <n>', 'havi hirdetési keret a fiók pénznemében (a napi keret felső korlátja: keret/30,4)')
     .option('--no-check', 'ne hívja meg a Google Ads API-t ellenőrzésre')
-    .action(async (opts: { customer?: string; loginCustomer?: string; project?: string; check?: boolean }, cmd: Command) => {
+    .action(async (opts: { customer?: string; loginCustomer?: string; project?: string; monthlyBudget?: string; check?: boolean }, cmd: Command) => {
       const o = cmd.optsWithGlobals<typeof opts & { json?: boolean }>()
       const json = o.json === true
       if (!o.customer) failCli('Hiba: --customer <id> megadása kötelező (10 számjegy).', 2, { json })
@@ -516,7 +624,12 @@ function buildSetup(): Command {
         loginCustomerId = normalizeCustomerId(o.loginCustomer) ?? undefined
         if (!loginCustomerId) failCli('Hiba: a --login-customer 10 számjegy legyen.', 2, { json })
       }
-      const cfg: AdsConfig = { customerId, ...(loginCustomerId && { loginCustomerId }), ...(o.project && { projectId: o.project }) }
+      let monthlyBudget = readConfig().monthlyBudget
+      if (o.monthlyBudget !== undefined) {
+        monthlyBudget = Number(o.monthlyBudget)
+        if (o.monthlyBudget.trim() === '' || !Number.isFinite(monthlyBudget) || monthlyBudget <= 0) failCli('Hiba: --monthly-budget pozitív szám legyen.', 2, { json })
+      }
+      const cfg: AdsConfig = { customerId, ...(loginCustomerId && { loginCustomerId }), ...(o.project && { projectId: o.project }), ...(typeof monthlyBudget === 'number' && monthlyBudget > 0 && { monthlyBudget }) }
       writeConfig(cfg)
 
       let accessible: boolean | null = null
@@ -702,20 +815,39 @@ function buildCampaigns(client: HasznoClient): Command {
     }), 'haszno ads campaigns performance --days 14'))
 
   for (const [name, status, verb] of [['pause', 'PAUSED', 'leállítása'], ['enable', 'ENABLED', 'elindítása']] as const) {
-    campaigns.addCommand(addExample(new Command(name)
+    const sub = new Command(name)
       .description(`Kampány ${verb} (írás — szükséges --yes)`)
       .argument('<id>', 'kampányazonosító')
       .option('--yes', 'megerősítés nélkül fut le')
       .option('--dry-run', 'csak kiírja a kérést, nem küld semmit')
-      .action(async (id: string, opts: WriteOpts, cmd: Command) => {
+      .action(async (id: string, opts: WriteOpts & { forceBudget?: boolean }, cmd: Command) => {
         const json = isJson(cmd)
         requireId(id, 'a kampányazonosító', json)
         const ctx = resolveCtx(cmd.optsWithGlobals(), json)
+        let guard: BudgetGuardResult | undefined
+        if (status === 'ENABLED') {
+          // Starting a campaign spends its budget: read it first and apply the spend guard.
+          const rows = await gaqlRows(ctx, `SELECT campaign.id, campaign.name, campaign_budget.id FROM campaign WHERE campaign.id = ${id}`, json)
+          const budgetId = rows[0]?.campaignBudget?.id
+          if (!rows[0]) failCli(`Hiba: a(z) #${id} kampány nem található.`, 1, { json, code: 'campaign_not_found' })
+          if (budgetId === undefined) failCli(`Hiba: a(z) #${id} kampány költségkerete nem olvasható.`, 1, { json, code: 'budget_not_found' })
+          const b = await readBudget(ctx, String(budgetId), json)
+          guard = enforceBudgetGuard(json, evaluateBudgetGuard({
+            oldMicros: b.amountMicros, newMicros: b.amountMicros, shared: b.shared, sharedCampaigns: b.campaigns,
+            maxDaily: resolveMaxDaily(json, readConfig().monthlyBudget),
+          }), opts.forceBudget)
+        }
         const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaigns/${id}`, status }, updateMask: 'status' }] }
-        const out = await doWrite({ ctx, json, opts, question: `Kampány #${id} ${verb}?`, apiPath: `/customers/${ctx.customerId}/campaigns:mutate`, body })
+        const out = await doWrite({
+          ctx, json, opts, guard,
+          question: `Kampány #${id} ${verb}?${guard ? ` (${guardLabel(guard)})` : ''}`,
+          apiPath: `/customers/${ctx.customerId}/campaigns:mutate`, body,
+        })
         if (out === undefined) return
-        emit(json, out, () => console.log(`Kampány #${id}: ${status === 'PAUSED' ? 'leállítva' : 'elindítva'}.`))
-      }), `haszno ads campaigns ${name} 123456789 --yes`))
+        emit(json, guard ? { ...(out as object), guard } : out, () => console.log(`Kampány #${id}: ${status === 'PAUSED' ? 'leállítva' : 'elindítva'}.${guard ? ` (${guardLabel(guard)})` : ''}`))
+      })
+    if (status === 'ENABLED') sub.option('--force-budget', 'költségkeret-védelem felülírása (napi felső korlát, megosztott keret)')
+    campaigns.addCommand(addExample(sub, `haszno ads campaigns ${name} 123456789 --yes`))
   }
 
   campaigns.addCommand(buildCreate(client))
@@ -740,12 +872,13 @@ function buildCreate(client: HasznoClient): Command {
     .option('--top <n>', '--from-products: ennyi termékből (alapért.: 10)', '10')
     .option('--min-margin <pct>', '--from-products: minimális fedezet % ')
     .option('--validate-only', 'Google validateOnly: csak ellenőriztet, nem hoz létre')
+    .option('--force-budget', 'költségkeret-védelem felülírása (napi felső korlát)')
     .option('--yes', 'megerősítés nélkül fut le')
     .option('--dry-run', 'csak kiírja a kérést, nem küld semmit')
     .action(async (opts: {
       name?: string; dailyBudget?: string; finalUrl?: string; headline?: string[]; description?: string[]; keywords?: string
       match?: string; location?: string; language?: string; maxCpc?: string; enable?: boolean; fromProducts?: boolean
-      top?: string; minMargin?: string; validateOnly?: boolean; yes?: boolean; dryRun?: boolean
+      top?: string; minMargin?: string; validateOnly?: boolean; forceBudget?: boolean; yes?: boolean; dryRun?: boolean
     }, cmd: Command) => {
       const json = isJson(cmd)
       const fail = (m: string): never => failCli(`Hiba: ${m}`, 2, { json })
@@ -803,6 +936,10 @@ function buildCreate(client: HasznoClient): Command {
       }
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
       const body = buildCreateBody(ctx.customerId, plan, opts.validateOnly === true)
+      // A new campaign has no previous budget: only the absolute daily cap applies.
+      const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
+        newMicros: plan.dailyBudgetMicros, maxDaily: resolveMaxDaily(json, readConfig().monthlyBudget),
+      }), opts.forceBudget)
 
       if (derivedPlan && !json) {
         console.log(`Termékekből származtatott terv (${derivedPlan.products.length} termék):`)
@@ -814,15 +951,15 @@ function buildCreate(client: HasznoClient): Command {
       }
 
       const out = await doWrite({
-        ctx, json, opts,
-        question: `Létrehozzam a "${plan.name}" kampányt (${plan.enable ? 'ENABLED' : 'PAUSED'}, napi keret ${opts.dailyBudget})?`,
+        ctx, json, opts, guard,
+        question: `Létrehozzam a "${plan.name}" kampányt (${plan.enable ? 'ENABLED' : 'PAUSED'}, ${guardLabel(guard)})?`,
         apiPath: `/customers/${ctx.customerId}/googleAds:mutate`, body, skipConfirm: opts.validateOnly === true,
       })
       if (out === undefined) return
       const responses = ((out as { mutateOperationResponses?: Array<{ campaignResult?: { resourceName?: string } }> }).mutateOperationResponses ?? [])
       const campaignRn = responses.map((r) => r.campaignResult?.resourceName).find(Boolean)
       const campaignId = campaignRn?.split('/').pop()
-      emit(json, { validateOnly: opts.validateOnly === true, campaign: campaignRn ?? null, campaignId: campaignId ?? null, status: plan.enable ? 'ENABLED' : 'PAUSED', response: out }, () => {
+      emit(json, { validateOnly: opts.validateOnly === true, guard, campaign: campaignRn ?? null, campaignId: campaignId ?? null, status: plan.enable ? 'ENABLED' : 'PAUSED', response: out }, () => {
         if (opts.validateOnly) { console.log('Validálás sikeres — a kampány nem jött létre (--validate-only).'); return }
         console.log(`Kampány létrehozva: ${campaignRn ?? '(ismeretlen erőforrásnév)'}`)
         if (!plan.enable) console.log(`A kampány SZÜNETELVE van, amíg el nem indítod: haszno ads campaigns enable ${campaignId ?? '<id>'} --yes`)
@@ -836,18 +973,24 @@ function buildBudgets(): Command {
     .description('Napi költségkeret módosítása (írás — szükséges --yes)')
     .argument('<budgetId>', 'költségkeret-azonosító (lásd: campaigns list)')
     .requiredOption('--amount <n>', 'új napi keret a fiók pénznemében, pl. 5000 vagy 12.5')
+    .option('--force-budget', 'költségkeret-védelem felülírása (3× szabály, napi felső korlát, megosztott keret)')
     .option('--yes', 'megerősítés nélkül fut le')
     .option('--dry-run', 'csak kiírja a kérést, nem küld semmit')
-    .action(async (budgetId: string, opts: WriteOpts & { amount: string }, cmd: Command) => {
+    .action(async (budgetId: string, opts: WriteOpts & { amount: string; forceBudget?: boolean }, cmd: Command) => {
       const json = isJson(cmd)
       requireId(budgetId, 'a költségkeret-azonosító', json)
       const micros = toMicros(opts.amount)
       if (micros === null || BigInt(micros) <= 0n) failCli('Hiba: --amount pozitív, tizedesponttal írt szám legyen (max 6 tizedes).', 2, { json })
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
+      const current = await readBudget(ctx, budgetId, json)
+      const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
+        oldMicros: current.amountMicros, newMicros: micros!, shared: current.shared, sharedCampaigns: current.campaigns,
+        maxDaily: resolveMaxDaily(json, readConfig().monthlyBudget),
+      }), opts.forceBudget)
       const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaignBudgets/${budgetId}`, amountMicros: micros }, updateMask: 'amount_micros' }] }
-      const out = await doWrite({ ctx, json, opts, question: `A(z) ${budgetId} költségkeret napi összege legyen ${opts.amount}?`, apiPath: `/customers/${ctx.customerId}/campaignBudgets:mutate`, body })
+      const out = await doWrite({ ctx, json, opts, guard, question: `A(z) ${budgetId} költségkeret: ${guardLabel(guard)}?`, apiPath: `/customers/${ctx.customerId}/campaignBudgets:mutate`, body })
       if (out === undefined) return
-      emit(json, out, () => console.log(`Költségkeret ${budgetId}: napi ${opts.amount} beállítva.`))
+      emit(json, { ...(out as object), guard }, () => console.log(`Költségkeret ${budgetId}: ${guardLabel(guard)} beállítva.`))
     }), 'haszno ads budgets update 987654321 --amount 7500 --yes'))
   return budgets
 }
@@ -894,10 +1037,25 @@ function buildKeywords(): Command {
       const match = parseMatch(opts.match, json)
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
       const campaign = `customers/${ctx.customerId}/campaigns/${campaignId}`
-      const body = { operations: keywords.map((text) => ({ create: { campaign, negative: true, keyword: { text, matchType: match } } })) }
-      const out = await doWrite({ ctx, json, opts, question: `${keywords.length} kizáró kulcsszó hozzáadása a(z) #${campaignId} kampányhoz?`, apiPath: `/customers/${ctx.customerId}/campaignCriteria:mutate`, body })
+      // Skip keywords the campaign already excludes (same text + match type): re-running is idempotent.
+      const present = await gaqlRows(ctx, `SELECT campaign_criterion.keyword.text, campaign_criterion.keyword.match_type FROM campaign_criterion WHERE campaign.id = ${campaignId} AND campaign_criterion.negative = TRUE AND campaign_criterion.type = KEYWORD`, json)
+      const have = new Set(present.map((r) => `${String(r.campaignCriterion?.keyword?.text ?? '').toLowerCase()}|${String(r.campaignCriterion?.keyword?.matchType ?? '')}`))
+      const toAdd = keywords.filter((k) => !have.has(`${k.toLowerCase()}|${match}`))
+      const preExisting = keywords.length - toAdd.length
+      if (toAdd.length === 0) {
+        emit(json, { added: 0, existing: preExisting, failed: 0, errors: [] }, () => console.log(`Mind a ${preExisting} kizáró kulcsszó már szerepel a(z) #${campaignId} kampányban — nincs teendő.`))
+        return
+      }
+      const body = { operations: toAdd.map((text) => ({ create: { campaign, negative: true, keyword: { text, matchType: match } } })), partialFailure: true }
+      const out = await doWrite({ ctx, json, opts, question: `${toAdd.length} kizáró kulcsszó hozzáadása a(z) #${campaignId} kampányhoz?`, apiPath: `/customers/${ctx.customerId}/campaignCriteria:mutate`, body })
       if (out === undefined) return
-      emit(json, out, () => console.log(`${keywords.length} kizáró kulcsszó hozzáadva a(z) #${campaignId} kampányhoz.`))
+      const p = classifyPartialFailure(out, 'operations', toAdd.length)
+      const existing = preExisting + p.existing
+      emit(json, { added: p.added, existing, failed: p.failed, errors: p.messages, response: out }, () => {
+        console.log(`Kizáró kulcsszavak a(z) #${campaignId} kampányhoz: hozzáadva ${p.added} · már szerepelt ${existing} · hiba ${p.failed}`)
+        for (const m of p.messages) console.log(`  hiba: ${m}`)
+      })
+      if (p.failed > 0) exitCli(1)
     }), 'haszno ads keywords negative add 123456789 --keywords "ingyen,használt" --yes'))
   kw.addCommand(negative)
   return kw
@@ -1097,6 +1255,90 @@ export function chunk<T>(arr: T[], size: number): T[][] {
   return out
 }
 
+const ALREADY_THERE_CODE = /ALREADY_EXIST|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/
+const ALREADY_THERE_MSG = /already (exist|been|retracted|restated)|duplicate/i
+
+export interface PartialOutcome {
+  /** Items Google took (new) */
+  added: number
+  /** Items that were already there (duplicate / already-exists) — not a failure */
+  existing: number
+  failed: number
+  messages: string[]
+  /** Indexes (into the sent batch) that are done — accepted or already there; null when Google did not say which failed. */
+  okIndex: number[] | null
+}
+
+/**
+ * Classify a partialFailure:true response per item. `field` is the request field the error indexes point at
+ * (operations / conversions / conversionAdjustments). Duplicate / already-exists errors are "already there", not failures.
+ */
+export function classifyPartialFailure(resp: unknown, field: string, total: number): PartialOutcome {
+  type E = { message?: string; errorCode?: Record<string, string>; location?: { fieldPathElements?: Array<{ fieldName?: string; index?: number }> } }
+  const r = (resp ?? {}) as { partialFailureError?: { message?: string; details?: Array<{ errors?: E[] }> }; results?: unknown[] }
+  const err = r.partialFailureError
+  const all = Array.from({ length: total }, (_, i) => i)
+  if (!err) return { added: total, existing: 0, failed: 0, messages: [], okIndex: all }
+  const failSet = new Set<number>()
+  const dupSet = new Set<number>()
+  const messages: string[] = []
+  let unindexedFail = false
+  let unindexedDup = false
+  for (const d of err.details ?? []) for (const e of d.errors ?? []) {
+    const el = (e.location?.fieldPathElements ?? []).find((f) => f.fieldName === field)
+    const isDup = Object.values(e.errorCode ?? {}).some((c) => ALREADY_THERE_CODE.test(String(c))) || ALREADY_THERE_MSG.test(e.message ?? '')
+    const hasIdx = el !== undefined && typeof el.index === 'number'
+    if (hasIdx) (isDup ? dupSet : failSet).add(el!.index!)
+    else if (isDup) unindexedDup = true
+    else unindexedFail = true
+    if (!isDup && e.message) messages.push(e.message)
+  }
+  for (const i of failSet) dupSet.delete(i)
+  if (!failSet.size && !dupSet.size && !unindexedDup && !unindexedFail) unindexedFail = true // an error with no details
+  if (messages.length === 0 && unindexedFail && err.message) messages.push(err.message)
+  const uniq = [...new Set(messages)].slice(0, 10)
+  if (unindexedFail || unindexedDup) {
+    const ok = (r.results ?? []).filter((x) => x && typeof x === 'object' && Object.keys(x as object).length > 0).length
+    const failed = unindexedFail ? Math.min(total, Math.max(failSet.size, 1, total - ok - dupSet.size)) : failSet.size
+    const existing = Math.min(total - failed, Math.max(dupSet.size, unindexedDup ? 1 : 0))
+    return { added: total - failed - existing, existing, failed, messages: uniq, okIndex: null }
+  }
+  return {
+    added: total - failSet.size - dupSet.size, existing: dupSet.size, failed: failSet.size, messages: uniq,
+    okIndex: all.filter((i) => !failSet.has(i)),
+  }
+}
+
+/** Google's conversion adjustments (retraction / restatement) for the Haszno ledger rows. */
+export function buildConversionAdjustments(
+  customerId: string, actionId: string, items: AdAdjustment[], now = new Date(),
+): { adjustments: Array<Record<string, unknown>>; kept: AdAdjustment[]; skipped: { badDate: number; badValue: number } } {
+  const adjustments: Array<Record<string, unknown>> = []
+  const kept: AdAdjustment[] = []
+  const skipped = { badDate: 0, badValue: 0 }
+  const adjustmentDateTime = formatConversionDateTime(now.toISOString())!
+  for (const a of items) {
+    const row: Record<string, unknown> = {
+      conversionAction: `customers/${customerId}/conversionActions/${actionId}`,
+      adjustmentType: a.type,
+      adjustmentDateTime,
+    }
+    if (a.gclid) {
+      const dt = formatConversionDateTime(a.conversionDateTime)
+      if (!dt) { skipped.badDate++; continue }
+      row['gclidDateTimePair'] = { gclid: a.gclid, conversionDateTime: dt }
+    }
+    row['orderId'] = String(a.orderId)
+    if (a.type === 'RESTATEMENT') {
+      if (typeof a.valueHuf !== 'number' || !Number.isFinite(a.valueHuf) || a.valueHuf <= 0) { skipped.badValue++; continue }
+      row['restatementValue'] = { adjustedValue: a.valueHuf, currencyCode: 'HUF' }
+    }
+    adjustments.push(row)
+    kept.push(a)
+  }
+  return { adjustments, kept, skipped }
+}
+
 /** Read uploadClickConversions response: how many of the batch went in, how many failed, and Google's messages. */
 /** Google's answer for a conversion that an earlier run already uploaded: not a failure on a re-run. */
 const ALREADY_UPLOADED_CODES = new Set(['CLICK_CONVERSION_ALREADY_EXISTS', 'DUPLICATE_CLICK_CONVERSION_IN_REQUEST', 'DUPLICATE_ORDER_ID'])
@@ -1135,6 +1377,16 @@ function isRealDate(v: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
   const d = new Date(v + 'T00:00:00Z')
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
+}
+
+function validateWindow(opts: { since: string; until?: string }, json: boolean): void {
+  if (!isRealDate(opts.since)) failCli('Hiba: --since formátuma YYYY-MM-DD legyen.', 2, { json })
+  if (opts.until !== undefined && !isRealDate(opts.until)) failCli('Hiba: --until formátuma YYYY-MM-DD legyen.', 2, { json })
+  const untilDay = opts.until ?? new Date().toISOString().slice(0, 10)
+  if (untilDay < opts.since) failCli('Hiba: --until nem lehet korábbi, mint --since.', 2, { json })
+  if ((Date.parse(`${untilDay}T00:00:00Z`) - Date.parse(`${opts.since}T00:00:00Z`)) / 86_400_000 > 90) {
+    failCli('Hiba: legfeljebb 90 napos időszak adható meg.', 2, { json })
+  }
 }
 
 function printDryRun(method: string, urlPath: string, body: unknown, json: boolean): void {
@@ -1278,13 +1530,7 @@ function buildConversions(client: HasznoClient): Command {
     .action(async (opts: WriteOpts & { action: string; since: string; until?: string; validateOnly?: boolean }, cmd: Command) => {
       const json = isJson(cmd)
       requireId(opts.action, 'a konverziós művelet azonosítója', json)
-      if (!isRealDate(opts.since)) failCli('Hiba: --since formátuma YYYY-MM-DD legyen.', 2, { json })
-      if (opts.until !== undefined && !isRealDate(opts.until)) failCli('Hiba: --until formátuma YYYY-MM-DD legyen.', 2, { json })
-      const untilDay = opts.until ?? new Date().toISOString().slice(0, 10)
-      if (untilDay < opts.since) failCli('Hiba: --until nem lehet korábbi, mint --since.', 2, { json })
-      if ((Date.parse(`${untilDay}T00:00:00Z`) - Date.parse(`${opts.since}T00:00:00Z`)) / 86_400_000 > 90) {
-        failCli('Hiba: legfeljebb 90 napos időszak adható meg.', 2, { json })
-      }
+      validateWindow(opts, json)
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
       let res
       try { res = await client.ads.listConversions({ since: opts.since, until: opts.until }) } catch (err: unknown) { failCli(err, 1, { json }) }
@@ -1298,17 +1544,27 @@ function buildConversions(client: HasznoClient): Command {
       let uploaded = 0
       let failed = 0
       let alreadyUploaded = 0
+      let recorded = 0
+      let aborted: string | null = null
       const messages: string[] = []
+      const ledgerErrors: string[] = []
       let first = true
       for (const batch of chunk(conversions, CONVERSION_BATCH_SIZE)) {
         const body: Record<string, unknown> = { conversions: batch, partialFailure: true }
         if (opts.validateOnly) body['validateOnly'] = true
-        const out = await doWrite({
-          ctx, json, opts,
-          question: `${conversions.length} offline konverzió feltöltése a Google Ads-be (művelet: ${opts.action})?`,
-          apiPath: `/customers/${ctx.customerId}:uploadClickConversions`, body,
-          skipConfirm: opts.validateOnly === true || !first,
-        })
+        let out: unknown
+        try {
+          out = await doWrite({
+            ctx, json, opts, throws: true,
+            question: `${conversions.length} offline konverzió feltöltése a Google Ads-be (művelet: ${opts.action})?`,
+            apiPath: `/customers/${ctx.customerId}:uploadClickConversions`, body,
+            skipConfirm: opts.validateOnly === true || !first,
+          })
+        } catch (e) {
+          if (!(e instanceof AdsCallError)) throw e
+          aborted = e.message
+          break
+        }
         first = false
         if (out === undefined) continue
         const p = parsePartialFailure(out, batch.length)
@@ -1316,19 +1572,115 @@ function buildConversions(client: HasznoClient): Command {
         failed += p.failed
         alreadyUploaded += p.alreadyUploaded
         messages.push(...p.messages)
+        if (!opts.validateOnly) {
+          // Ledger: what Google accepted plus what it already had, so the next run skips them and `adjust` can follow them.
+          const cl = classifyPartialFailure(out, 'conversions', batch.length)
+          if (cl.okIndex === null) ledgerErrors.push('a Google nem jelölte meg a hibás elemeket — a köteg nem került a Haszno nyilvántartásába')
+          else if (cl.okIndex.length > 0) {
+            const items = cl.okIndex.map((i) => ({ orderId: Number(batch[i]!['orderId']), valueHuf: Number(batch[i]!['conversionValue']) }))
+            try { recorded += (await client.ads.recordUploaded(items)).recorded ?? items.length } catch (err: unknown) {
+              ledgerErrors.push(`Haszno nyilvántartás: ${err instanceof Error ? err.message : String(err)}`)
+            }
+          }
+        }
         // Progress on stderr: if a later batch fails, what was already sent stays visible.
         if (conversions.length > CONVERSION_BATCH_SIZE) process.stderr.write(`Köteg kész: eddig feltöltve ${uploaded}, korábban már fent ${alreadyUploaded}, hiba ${failed}\n`)
       }
       if (opts.dryRun) return
       const validateOnly = opts.validateOnly === true
-      emit(json, { validateOnly, uploaded, alreadyUploaded, failed, skipped, errors: [...new Set(messages)].slice(0, 20) }, () => {
+      const errors = [...new Set(messages)].slice(0, 20)
+      emit(json, { validateOnly, uploaded, alreadyUploaded, failed, skipped, recorded, errors, ...(ledgerErrors.length && { ledgerErrors }), ...(aborted !== null && { aborted: true, abortReason: aborted }) }, () => {
         const parts = Object.entries(skipped).filter(([, n]) => n > 0).map(([k, n]) => `${SKIP_LABEL[k] ?? k}: ${n}`)
         console.log(`${validateOnly ? 'Validálva (nem töltődött fel)' : 'Feltöltve'}: ${uploaded} · korábban már feltöltve: ${alreadyUploaded} · részleges hiba: ${failed} · kihagyva: ${skippedTotal}` +
           (parts.length ? ` (${parts.join(', ')})` : ''))
         for (const m of [...new Set(messages)].slice(0, 10)) console.log(`  hiba: ${m}`)
+        for (const m of ledgerErrors) console.log(`  figyelem: ${m}`)
+        if (aborted !== null) console.log(`MEGSZAKADT — a további kötegek nem mentek el: ${aborted}`)
       })
-      if (failed > 0) exitCli(1)
+      if (failed > 0 || aborted !== null) exitCli(1)
     }), 'haszno ads conversions upload --action 123456789 --since 2026-12-01 --dry-run'))
+
+  conv.addCommand(addExample(new Command('adjust')
+    .description('Feltöltött konverziók visszavonása / értékének módosítása (storno, visszaküldés, változott profit) — írás a Google-be, szükséges --yes')
+    .requiredOption('--action <conversionActionId>', 'konverziós művelet azonosító (lásd: conversions setup)')
+    .requiredOption('--since <YYYY-MM-DD>', 'ettől a naptól feltöltött konverziók (max. 90 napos tartomány)')
+    .option('--until <YYYY-MM-DD>', 'eddig a napig')
+    .option('--validate-only', 'Google validateOnly: csak ellenőriztet, nem módosít')
+    .option('--yes', 'megerősítés nélkül fut le')
+    .option('--dry-run', 'csak kiírja a kéréseket, nem küld a Google-nek')
+    .action(async (opts: WriteOpts & { action: string; since: string; until?: string; validateOnly?: boolean }, cmd: Command) => {
+      const json = isJson(cmd)
+      requireId(opts.action, 'a konverziós művelet azonosítója', json)
+      validateWindow(opts, json)
+      const ctx = resolveCtx(cmd.optsWithGlobals(), json)
+      let res
+      try { res = await client.ads.listAdjustments({ since: opts.since, until: opts.until }) } catch (err: unknown) { failCli(err, 1, { json }) }
+      const { adjustments, kept, skipped } = buildConversionAdjustments(ctx.customerId, opts.action, res.adjustments ?? [])
+      const validateOnly = opts.validateOnly === true
+      const retractions = kept.filter((a) => a.type === 'RETRACTION').length
+      const restatements = kept.length - retractions
+      if (adjustments.length === 0) {
+        emit(json, { adjusted: 0, alreadyAdjusted: 0, failed: 0, retractions: 0, restatements: 0, skipped, validateOnly }, () => console.log('Nincs módosítandó konverzió.'))
+        return
+      }
+      let adjusted = 0
+      let alreadyAdjusted = 0
+      let failed = 0
+      let recorded = 0
+      let aborted: string | null = null
+      const messages: string[] = []
+      const ledgerErrors: string[] = []
+      let first = true
+      let offset = 0
+      for (const batch of chunk(adjustments, CONVERSION_BATCH_SIZE)) {
+        const batchItems = kept.slice(offset, offset + batch.length)
+        offset += batch.length
+        const body: Record<string, unknown> = { conversionAdjustments: batch, partialFailure: true }
+        if (validateOnly) body['validateOnly'] = true
+        let out: unknown
+        try {
+          out = await doWrite({
+            ctx, json, opts, throws: true,
+            question: `${adjustments.length} konverzió módosítása a Google Ads-ben (${retractions} visszavonás, ${restatements} értékmódosítás; művelet: ${opts.action})?`,
+            apiPath: `/customers/${ctx.customerId}:uploadConversionAdjustments`, body,
+            skipConfirm: validateOnly || !first,
+          })
+        } catch (e) {
+          if (!(e instanceof AdsCallError)) throw e
+          aborted = e.message
+          break
+        }
+        first = false
+        if (out === undefined) continue
+        const cl = classifyPartialFailure(out, 'conversionAdjustments', batch.length)
+        adjusted += cl.added
+        alreadyAdjusted += cl.existing
+        failed += cl.failed
+        messages.push(...cl.messages)
+        if (!validateOnly) {
+          if (cl.okIndex === null) ledgerErrors.push('a Google nem jelölte meg a hibás elemeket — a köteg nem került a Haszno nyilvántartásába')
+          else if (cl.okIndex.length > 0) {
+            const items: AdAdjustedItem[] = cl.okIndex.map((i) => {
+              const a = batchItems[i]!
+              return a.type === 'RESTATEMENT' ? { orderId: a.orderId, type: a.type, valueHuf: a.valueHuf } : { orderId: a.orderId, type: a.type }
+            })
+            try { recorded += (await client.ads.recordAdjusted(items)).recorded ?? items.length } catch (err: unknown) {
+              ledgerErrors.push(`Haszno nyilvántartás: ${err instanceof Error ? err.message : String(err)}`)
+            }
+          }
+        }
+        if (adjustments.length > CONVERSION_BATCH_SIZE) process.stderr.write(`Köteg kész: eddig módosítva ${adjusted}, korábban már ${alreadyAdjusted}, hiba ${failed}\n`)
+      }
+      if (opts.dryRun) return
+      const errors = [...new Set(messages)].slice(0, 20)
+      emit(json, { validateOnly, adjusted, alreadyAdjusted, failed, retractions, restatements, skipped, recorded, errors, ...(ledgerErrors.length && { ledgerErrors }), ...(aborted !== null && { aborted: true, abortReason: aborted }) }, () => {
+        console.log(`${validateOnly ? 'Validálva (nem módosult)' : 'Módosítva'}: ${adjusted} (visszavonás ${retractions}, értékmódosítás ${restatements}) · korábban már: ${alreadyAdjusted} · részleges hiba: ${failed}`)
+        for (const m of errors.slice(0, 10)) console.log(`  hiba: ${m}`)
+        for (const m of ledgerErrors) console.log(`  figyelem: ${m}`)
+        if (aborted !== null) console.log(`MEGSZAKADT — a további kötegek nem mentek el: ${aborted}`)
+      })
+      if (failed > 0 || aborted !== null) exitCli(1)
+    }), 'haszno ads conversions adjust --action 123456789 --since 2026-12-01 --dry-run'))
   return conv
 }
 
@@ -1341,7 +1693,7 @@ export function registerAdsCommands(program: Command, client: HasznoClient): voi
     .description('Google Ads kampányok beállítása és kezelése a helyi gépről (a Google adatok nem hagyják el a gépet)')
     .option('--customer <id>', 'Google Ads ügyfélazonosító (felülírja a konfigot és a GOOGLE_ADS_CUSTOMER_ID-t)')
   addExample(ads, 'haszno ads setup --customer 123-456-7890 && haszno ads report --json')
-  ads.addHelpText('after', '\nHaszno-adatok és offline konverziók:\n  haszno ads context --monthly-budget 150000      (.agents/product-marketing.md)\n  haszno ads sync-spend --days 30 --yes           (Shopping költség → Haszno)\n  haszno ads conversions upload --action <id> --since 2026-12-01 --yes\n')
+  ads.addHelpText('after', '\nHaszno-adatok és offline konverziók:\n  haszno ads context --monthly-budget 150000      (.agents/product-marketing.md)\n  haszno ads sync-spend --days 30 --yes           (Shopping költség → Haszno)\n  haszno ads conversions upload --action <id> --since 2026-12-01 --yes\n  haszno ads conversions adjust --action <id> --since 2026-12-01 --yes   (storno / változott profit)\n')
 
   ads.addCommand(buildSetup())
   ads.addCommand(buildStatus())
