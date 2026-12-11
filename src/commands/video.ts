@@ -40,28 +40,31 @@ export interface VideoDeps {
 
 export class MissingBinaryError extends Error {}
 
-function resolveWindowsHiggsfield(env: NodeJS.ProcessEnv, existsSync: typeof fs.existsSync): string | undefined {
+/** win32: the npm shim's JS entry (`{ entry }`, run with node), or a native `higgsfield.exe` (`{ exe }`, run directly). */
+function resolveWindowsHiggsfield(env: NodeJS.ProcessEnv, existsSync: typeof fs.existsSync): { entry?: string; exe?: string } | undefined {
   const allowCmdShim = (env.PATHEXT ?? '.CMD').split(';').some((ext) => ext.trim().toLowerCase() === '.cmd')
   for (const dir of (env.PATH ?? env.Path ?? '').split(';')) {
     const value = dir.trim().replace(/^"(.*)"$/, '$1')
     if (!value) continue
     const prefix = path.win32.resolve(value)
     const shim = path.win32.join(prefix, 'higgsfield')
+    if (existsSync(`${shim}.exe`)) return { exe: `${shim}.exe` } // non-npm install: a real executable needs no shell
     if (!existsSync(shim) && !(allowCmdShim && existsSync(`${shim}.cmd`))) continue
     const entry = path.win32.join(prefix, 'node_modules', '@higgsfield', 'cli', 'bin', 'higgsfield.js')
-    if (existsSync(entry)) return entry
+    if (existsSync(entry)) return { entry }
   }
   return undefined
 }
 
 export function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync = fs.existsSync } = {}): HiggsfieldRunner {
   return async (args, opts = {}) => {
-    const entry = platform === 'win32' ? resolveWindowsHiggsfield(env, existsSync) : undefined
-    if (platform === 'win32' && !entry) {
+    const win = platform === 'win32' ? resolveWindowsHiggsfield(env, existsSync) : undefined
+    const entry = win?.entry
+    if (platform === 'win32' && !win) {
       throw new PrereqError('A Higgsfield CLI Windows-indítófájlja (higgsfield.js) nem található. Ellenőrizd a PATH beállítását, vagy telepítsd újra: npm i -g @higgsfield/cli')
     }
     return new Promise((resolve, reject) => {
-      const child = spawn(entry ? process.execPath : 'higgsfield', entry ? [entry, ...args] : args, { stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(entry ? process.execPath : win?.exe ?? 'higgsfield', entry ? [entry, ...args] : args, { stdio: ['ignore', 'pipe', 'pipe'] })
       let stdout = ''
       let stderr = ''
       child.stdout.on('data', (d: Buffer) => { stdout += d.toString() })
@@ -94,7 +97,7 @@ export function extractVideoUrl(value: unknown): string | undefined {
       if (!isUrl(v)) return
       let pathname: string
       try { pathname = new URL(v).pathname } catch { return }
-      const videoExtension = /\.(mp4|mov|webm)$/i.exec(pathname)?.[1].toLowerCase()
+      const videoExtension = /\.(mp4|mov)$/i.exec(pathname)?.[1].toLowerCase()
       const urlKey = /^(?:(?:video|result|raw|min|download)[_-]?)?url$/i.test(key)
       const preview = /\.(png|jpe?g|webp|gif)$/i.test(pathname) || /thumb|preview|poster/i.test(key)
       if (!videoExtension && !(inVideo && (urlKey || /^video$/i.test(key)) && !preview)) return

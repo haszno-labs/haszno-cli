@@ -10362,20 +10362,22 @@ function resolveWindowsHiggsfield(env, existsSync5) {
     if (!value) continue;
     const prefix = path2.win32.resolve(value);
     const shim = path2.win32.join(prefix, "higgsfield");
+    if (existsSync5(`${shim}.exe`)) return { exe: `${shim}.exe` };
     if (!existsSync5(shim) && !(allowCmdShim && existsSync5(`${shim}.cmd`))) continue;
     const entry = path2.win32.join(prefix, "node_modules", "@higgsfield", "cli", "bin", "higgsfield.js");
-    if (existsSync5(entry)) return entry;
+    if (existsSync5(entry)) return { entry };
   }
   return void 0;
 }
 function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync5 = fs2.existsSync } = {}) {
   return async (args, opts = {}) => {
-    const entry = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync5) : void 0;
-    if (platform === "win32" && !entry) {
+    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync5) : void 0;
+    const entry = win?.entry;
+    if (platform === "win32" && !win) {
       throw new PrereqError("A Higgsfield CLI Windows-ind\xEDt\xF3f\xE1jlja (higgsfield.js) nem tal\xE1lhat\xF3. Ellen\u0151rizd a PATH be\xE1ll\xEDt\xE1s\xE1t, vagy telep\xEDtsd \xFAjra: npm i -g @higgsfield/cli");
     }
     return new Promise((resolve2, reject) => {
-      const child = spawn4(entry ? process.execPath : "higgsfield", entry ? [entry, ...args] : args, { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn4(entry ? process.execPath : win?.exe ?? "higgsfield", entry ? [entry, ...args] : args, { stdio: ["ignore", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", (d) => {
@@ -10419,7 +10421,7 @@ function extractVideoUrl(value) {
       } catch {
         return;
       }
-      const videoExtension = /\.(mp4|mov|webm)$/i.exec(pathname)?.[1].toLowerCase();
+      const videoExtension = /\.(mp4|mov)$/i.exec(pathname)?.[1].toLowerCase();
       const urlKey = /^(?:(?:video|result|raw|min|download)[_-]?)?url$/i.test(key);
       const preview = /\.(png|jpe?g|webp|gif)$/i.test(pathname) || /thumb|preview|poster/i.test(key);
       if (!videoExtension && !(inVideo && (urlKey || /^video$/i.test(key)) && !preview)) return;

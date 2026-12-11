@@ -184,6 +184,16 @@ describe('Higgsfield runner', () => {
     expect(spawn).not.toHaveBeenCalled()
   })
 
+  it('runs a native higgsfield.exe directly on win32 (non-npm install)', async () => {
+    const exe = `${prefix}\\higgsfield.exe`
+    const runner = createHiggsfieldRunner({ platform: 'win32', env: { PATH: prefix, PATHEXT: '.EXE' }, existsSync: (f) => String(f) === exe })
+    const child = mockChild()
+    const result = runner(args)
+    expect(spawn).toHaveBeenCalledWith(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    child.emit('close', 0)
+    await expect(result).resolves.toMatchObject({ code: 0 })
+  })
+
   it.each(['linux', 'darwin'] as const)('spawns higgsfield directly on %s', async (platform) => {
     const existsSync = vi.fn()
     const runner = createHiggsfieldRunner({ platform, existsSync })
@@ -211,9 +221,13 @@ describe('helpers', () => {
     expect(extractVideoUrl({ result: { url } })).toBeUndefined()
   })
 
-  it.each(['mp4', 'mov', 'webm'])('extractVideoUrl accepts a signed .%s URL', (ext) => {
+  it.each(['mp4', 'mov'])('extractVideoUrl accepts a signed .%s URL', (ext) => {
     const url = `https://cdn.example/out.${ext}?token=example`
     expect(extractVideoUrl({ result: [url] })).toBe(url)
+  })
+
+  it('extractVideoUrl ignores .webm (no MP4 ftyp box, the upload is video/mp4)', () => {
+    expect(extractVideoUrl({ result: ['https://cdn.example/out.webm?token=example'] })).toBeUndefined()
   })
 
   it('extractVideoUrl accepts an extensionless URL inside a video object', () => {
