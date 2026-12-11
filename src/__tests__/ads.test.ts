@@ -152,6 +152,18 @@ describe('ads campaigns create', () => {
     expect(preview.body.mutateOperations[1].campaignOperation.create.status).toBe('ENABLED')
   })
 
+  it('a write without --yes and without a TTY (agent/CI) exits 2 and sends nothing', async () => {
+    const tty = process.stdin.isTTY
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true })
+    try {
+      const r = await run(['campaigns', 'pause', '123', '--customer', '1234567890'])
+      expect(r.code).toBe(2)
+      expect(fetchMock).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(process.stdin, 'isTTY', { value: tty, configurable: true })
+    }
+  })
+
   it('rejects a headline over 30 chars with exit 2 before any request', async () => {
     const args = GOOD_CREATE.map((a) => (a === 'Kedvező árak' ? 'x'.repeat(31) : a))
     const r = await run(args)
@@ -260,8 +272,9 @@ describe('other writes', () => {
 
 describe('setup / auth', () => {
   it('setup writes 0600 config without dashes and checks accessibility', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ resourceNames: ['customers/1234567890'] }))
+    fetchMock.mockResolvedValue(jsonResponse([{ results: [{ customer: { id: '1234567890' } }] }]))
     const r = await run(['setup', '--customer', '123-456-7890', '--project', 'my-proj'])
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('/customers/1234567890/googleAds:searchStream')
     expect(r.code).toBe(0)
     const file = adsConfigPath()
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ customerId: '1234567890', projectId: 'my-proj' })
@@ -333,9 +346,12 @@ describe('skills install', () => {
       { path: 'skills/cro/SKILL.md', type: 'blob' },
     ],
   }
+  const SHA = 'a'.repeat(40)
   function mockGithub() {
     fetchMock.mockImplementation(async (u: string) => {
-      if (u.includes('api.github.com')) return jsonResponse(TREE)
+      if (u.includes('/commits/HEAD')) return jsonResponse({ sha: SHA })
+      if (u.includes(`/git/trees/${SHA}`)) return jsonResponse(TREE)
+      if (u.includes('api.github.com')) return jsonResponse({ message: 'unexpected' }, 404)
       return new Response(`content of ${u}`)
     })
   }
@@ -360,6 +376,9 @@ describe('skills install', () => {
     const urls = fetchMock.mock.calls.map((c) => String(c[0]))
     expect(urls.some((u) => u.includes('skills/cro/'))).toBe(false)
     expect(urls.some((u) => u.includes('evil'))).toBe(false)
+    // every raw download is pinned to the one resolved commit, and the commit is recorded
+    expect(urls.filter((u) => u.includes('raw.githubusercontent.com')).every((u) => u.includes(`/${SHA}/`))).toBe(true)
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'ads', '.haszno-source.json'), 'utf8')).commit).toBe(SHA)
   })
 
   it('--force overwrites an existing skill and sends GITHUB_TOKEN as bearer', async () => {

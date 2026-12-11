@@ -8845,11 +8845,15 @@ async function installSkills(opts) {
   const loadTree = (repo) => {
     if (!trees.has(repo)) {
       trees.set(repo, (async () => {
-        const res = await fetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, { headers: githubHeaders() });
+        const c = await fetch(`https://api.github.com/repos/${repo}/commits/HEAD`, { headers: githubHeaders() });
+        if (!c.ok) throw new Error(`GitHub commit-lek\xE9rdez\xE9si hiba (${repo}): HTTP ${c.status}`);
+        const sha = (await c.json()).sha ?? "";
+        if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`\xC9rv\xE9nytelen commit SHA (${repo})`);
+        const res = await fetch(`https://api.github.com/repos/${repo}/git/trees/${sha}?recursive=1`, { headers: githubHeaders() });
         if (!res.ok) throw new Error(`GitHub f\xE1jllista hiba (${repo}): HTTP ${res.status}`);
         const data = await res.json();
         if (data.truncated) throw new Error(`A GitHub f\xE1jllista csonkolt (${repo}) \u2014 pr\xF3b\xE1ld GITHUB_TOKEN-nel vagy k\xE9s\u0151bb.`);
-        return data.tree ?? [];
+        return { sha, tree: data.tree ?? [] };
       })());
     }
     return trees.get(repo);
@@ -8863,7 +8867,7 @@ async function installSkills(opts) {
       continue;
     }
     try {
-      const tree = await loadTree(skill.repo);
+      const { sha, tree } = await loadTree(skill.repo);
       const prefix = skill.path + "/";
       const blobs = tree.filter((e) => e.type === "blob" && e.path.startsWith(prefix));
       if (blobs.length === 0) throw new Error(`nem tal\xE1lhat\xF3 a ${skill.repo}/${skill.path} \xFAtvonal`);
@@ -8875,11 +8879,12 @@ async function installSkills(opts) {
       }
       const downloaded = [];
       for (const f of files) {
-        const url = `https://raw.githubusercontent.com/${skill.repo}/HEAD/${f.src.split("/").map(encodeURIComponent).join("/")}`;
+        const url = `https://raw.githubusercontent.com/${skill.repo}/${sha}/${f.src.split("/").map(encodeURIComponent).join("/")}`;
         const res = await fetch(url, { headers: githubHeaders() });
         if (!res.ok) throw new Error(`let\xF6lt\xE9si hiba (${f.src}): HTTP ${res.status}`);
         downloaded.push({ abs: path.resolve(target2, f.rel), data: Buffer.from(await res.arrayBuffer()) });
       }
+      downloaded.push({ abs: path.join(target2, ".haszno-source.json"), data: Buffer.from(JSON.stringify({ repo: skill.repo, path: skill.path, commit: sha }, null, 2) + "\n") });
       if (opts.force) fs.rmSync(target2, { recursive: true, force: true });
       for (const d of downloaded) {
         fs.mkdirSync(path.dirname(d.abs), { recursive: true });
@@ -8918,7 +8923,7 @@ function writeConfig(cfg) {
 function gcloudToken() {
   return new Promise((resolve2) => {
     try {
-      execFile("gcloud", ["auth", "application-default", "print-access-token"], { timeout: 3e4 }, (err, stdout) => {
+      execFile("gcloud", ["auth", "application-default", "print-access-token"], { timeout: 3e4, shell: process.platform === "win32" }, (err, stdout) => {
         const t = err ? "" : String(stdout ?? "").trim();
         resolve2(t || null);
       });
@@ -9095,12 +9100,14 @@ async function doWrite(o) {
     return void 0;
   }
   if (!o.skipConfirm) {
-    const ok = o.opts.yes ? true : o.json ? false : await confirm2(o.question);
+    const interactive = !o.json && process.stdin.isTTY === true;
+    const ok = o.opts.yes ? true : interactive ? await confirm2(o.question) : false;
     if (!ok) {
       const msg = "Megszak\xEDtva: \xEDr\xE1si m\u0171velethez --yes kapcsol\xF3 (vagy interakt\xEDv igen) sz\xFCks\xE9ges.";
       if (o.json) writeCliError(msg, { json: true, code: "confirmation_required" });
-      else console.log(msg);
-      exitCli(o.json ? 2 : 0);
+      else if (interactive) console.log(msg);
+      else writeCliError(msg, { json: false, code: "confirmation_required" });
+      exitCli(interactive ? 0 : 2);
     }
   }
   return adsSend(o.ctx, "POST", o.apiPath, o.body, o.json);
@@ -9206,8 +9213,12 @@ function buildSetup() {
     let accessible = null;
     if (o.check !== false) {
       const ctx = { customerId, loginCustomerId, projectId: process.env["GOOGLE_CLOUD_PROJECT"] || o.project };
-      const out = await adsSend(ctx, "GET", "/customers:listAccessibleCustomers", void 0, json);
-      accessible = (out.resourceNames ?? []).some((r) => r === `customers/${customerId}`);
+      try {
+        const rows = await gaqlRows(ctx, "SELECT customer.id FROM customer LIMIT 1", json);
+        accessible = rows.length > 0;
+      } catch {
+        accessible = false;
+      }
     }
     emit(json, { configPath: adsConfigPath(), config: cfg, accessible }, () => {
       console.log(`Be\xE1ll\xEDt\xE1s mentve: ${adsConfigPath()}`);
@@ -9433,7 +9444,7 @@ function buildCreate(client2) {
     for (const d of descriptions) if (chars(d) === 0 || chars(d) > 90) fail(`a le\xEDr\xE1s max 90 karakter lehet: "${d}" (${chars(d)})`);
     if (keywords.length === 0) fail("--keywords k\xF6telez\u0151 (vessz\u0151vel elv\xE1lasztva).");
     const plan = {
-      name: opts.name?.trim() || `Haszno keres\u0151 ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}`,
+      name: opts.name?.trim() || `Haszno keres\u0151 ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ")}`,
       dailyBudgetMicros: budgetMicros,
       enable: opts.enable === true,
       locationId: opts.location,

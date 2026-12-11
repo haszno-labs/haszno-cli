@@ -67,15 +67,21 @@ export function defaultSkillsDir(): string {
 
 export async function installSkills(opts: { dir: string; only?: string[]; force?: boolean }): Promise<SkillResult[]> {
   const selected = opts.only ? ADS_SKILLS.filter((s) => opts.only!.includes(s.name)) : ADS_SKILLS
-  const trees = new Map<string, Promise<Array<{ path: string; type: string }>>>()
+  // Resolve HEAD to one commit SHA per repo and use it for both the listing and every download, so a push
+  // in between cannot produce a mixed skill. The SHA is recorded in <skill>/.haszno-source.json.
+  const trees = new Map<string, Promise<{ sha: string; tree: Array<{ path: string; type: string }> }>>()
   const loadTree = (repo: string) => {
     if (!trees.has(repo)) {
       trees.set(repo, (async () => {
-        const res = await fetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, { headers: githubHeaders() })
+        const c = await fetch(`https://api.github.com/repos/${repo}/commits/HEAD`, { headers: githubHeaders() })
+        if (!c.ok) throw new Error(`GitHub commit-lekérdezési hiba (${repo}): HTTP ${c.status}`)
+        const sha = ((await c.json()) as { sha?: string }).sha ?? ''
+        if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`Érvénytelen commit SHA (${repo})`)
+        const res = await fetch(`https://api.github.com/repos/${repo}/git/trees/${sha}?recursive=1`, { headers: githubHeaders() })
         if (!res.ok) throw new Error(`GitHub fájllista hiba (${repo}): HTTP ${res.status}`)
         const data = (await res.json()) as { tree?: Array<{ path: string; type: string }>; truncated?: boolean }
         if (data.truncated) throw new Error(`A GitHub fájllista csonkolt (${repo}) — próbáld GITHUB_TOKEN-nel vagy később.`)
-        return data.tree ?? []
+        return { sha, tree: data.tree ?? [] }
       })())
     }
     return trees.get(repo)!
@@ -89,7 +95,7 @@ export async function installSkills(opts: { dir: string; only?: string[]; force?
       continue
     }
     try {
-      const tree = await loadTree(skill.repo)
+      const { sha, tree } = await loadTree(skill.repo)
       const prefix = skill.path + '/'
       const blobs = tree.filter((e) => e.type === 'blob' && e.path.startsWith(prefix))
       if (blobs.length === 0) throw new Error(`nem található a ${skill.repo}/${skill.path} útvonal`)
@@ -102,11 +108,12 @@ export async function installSkills(opts: { dir: string; only?: string[]; force?
       // Download everything first, write afterwards: a failed download leaves no half-installed skill.
       const downloaded: Array<{ abs: string; data: Buffer }> = []
       for (const f of files) {
-        const url = `https://raw.githubusercontent.com/${skill.repo}/HEAD/${f.src.split('/').map(encodeURIComponent).join('/')}`
+        const url = `https://raw.githubusercontent.com/${skill.repo}/${sha}/${f.src.split('/').map(encodeURIComponent).join('/')}`
         const res = await fetch(url, { headers: githubHeaders() })
         if (!res.ok) throw new Error(`letöltési hiba (${f.src}): HTTP ${res.status}`)
         downloaded.push({ abs: path.resolve(target, f.rel), data: Buffer.from(await res.arrayBuffer()) })
       }
+      downloaded.push({ abs: path.join(target, '.haszno-source.json'), data: Buffer.from(JSON.stringify({ repo: skill.repo, path: skill.path, commit: sha }, null, 2) + '\n') })
       if (opts.force) fs.rmSync(target, { recursive: true, force: true })
       for (const d of downloaded) {
         fs.mkdirSync(path.dirname(d.abs), { recursive: true })
@@ -157,7 +164,7 @@ function writeConfig(cfg: AdsConfig): void {
 function gcloudToken(): Promise<string | null> {
   return new Promise((resolve) => {
     try {
-      execFile('gcloud', ['auth', 'application-default', 'print-access-token'], { timeout: 30000 }, (err, stdout) => {
+      execFile('gcloud', ['auth', 'application-default', 'print-access-token'], { timeout: 30000, shell: process.platform === 'win32' }, (err, stdout) => {
         const t = err ? '' : String(stdout ?? '').trim()
         resolve(t || null)
       })
@@ -357,12 +364,15 @@ async function doWrite(o: {
     return undefined
   }
   if (!o.skipConfirm) {
-    const ok = o.opts.yes ? true : o.json ? false : await confirm(o.question)
+    // Agents / CI (no TTY) can never answer the prompt: fail with exit 2 instead of hanging or "succeeding".
+    const interactive = !o.json && process.stdin.isTTY === true
+    const ok = o.opts.yes ? true : interactive ? await confirm(o.question) : false
     if (!ok) {
       const msg = 'Megszakítva: írási művelethez --yes kapcsoló (vagy interaktív igen) szükséges.'
       if (o.json) writeCliError(msg, { json: true, code: 'confirmation_required' })
-      else console.log(msg)
-      exitCli(o.json ? 2 : 0)
+      else if (interactive) console.log(msg)
+      else writeCliError(msg, { json: false, code: 'confirmation_required' })
+      exitCli(interactive ? 0 : 2)
     }
   }
   return adsSend(o.ctx, 'POST', o.apiPath, o.body, o.json)
@@ -494,8 +504,14 @@ function buildSetup(): Command {
       let accessible: boolean | null = null
       if (o.check !== false) {
         const ctx: AdsCtx = { customerId, loginCustomerId, projectId: process.env['GOOGLE_CLOUD_PROJECT'] || o.project }
-        const out = (await adsSend(ctx, 'GET', '/customers:listAccessibleCustomers', undefined, json)) as { resourceNames?: string[] }
-        accessible = (out.resourceNames ?? []).some((r) => r === `customers/${customerId}`)
+        // A GAQL read on the customer itself also works for client accounts reached through a manager (MCC),
+        // which customers:listAccessibleCustomers does not list.
+        try {
+          const rows = await gaqlRows(ctx, 'SELECT customer.id FROM customer LIMIT 1', json)
+          accessible = rows.length > 0
+        } catch {
+          accessible = false
+        }
       }
       emit(json, { configPath: adsConfigPath(), config: cfg, accessible }, () => {
         console.log(`Beállítás mentve: ${adsConfigPath()}`)
@@ -763,7 +779,7 @@ function buildCreate(client: HasznoClient): Command {
       if (keywords.length === 0) fail('--keywords kötelező (vesszővel elválasztva).')
 
       const plan: CreatePlan = {
-        name: opts.name?.trim() || `Haszno kereső ${new Date().toISOString().slice(0, 10)}`,
+        name: opts.name?.trim() || `Haszno kereső ${new Date().toISOString().slice(0, 19).replace('T', ' ')}`,
         dailyBudgetMicros: budgetMicros!, enable: opts.enable === true, locationId: opts.location!, languageId: opts.language!,
         finalUrl: opts.finalUrl!, headlines, descriptions, keywords, match, maxCpcMicros,
       }
