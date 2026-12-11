@@ -8950,7 +8950,7 @@ function createAdsMcpServer(client2, version) {
     const dir = path.resolve(defaultSkillsDir());
     return {
       configPath: adsConfigPath(),
-      customerId: process.env["GOOGLE_ADS_CUSTOMER_ID"] ?? cfg.customerId ?? null,
+      customerId: normalizeCustomerId(mcpCustomer) ?? process.env["GOOGLE_ADS_CUSTOMER_ID"] ?? cfg.customerId ?? null,
       loginCustomerId: process.env["GOOGLE_ADS_LOGIN_CUSTOMER_ID"] ?? cfg.loginCustomerId ?? null,
       projectId: process.env["GOOGLE_CLOUD_PROJECT"] || cfg.projectId || null,
       tokenAvailable: Boolean(token),
@@ -8994,9 +8994,12 @@ function createAdsMcpServer(client2, version) {
     if (!/^\s*select\b/i.test(gaql)) throw new ToolError("invalid_input", "Csak SELECT GAQL lek\xE9rdez\xE9s enged\xE9lyezett.");
     const ctx = mcpCtx();
     const trimmed = gaql.trim().replace(/;\s*$/, "");
-    const q = /\blimit\s+\d+\s*$/i.test(trimmed) ? trimmed.replace(/\blimit\s+(\d+)\s*$/i, (m, n) => Number(n) > QUERY_ROW_CAP + 1 ? `LIMIT ${QUERY_ROW_CAP + 1}` : m) : `${trimmed} LIMIT ${QUERY_ROW_CAP + 1}`;
+    const params = trimmed.match(/\s+parameters\b[\s\S]*$/i)?.[0] ?? "";
+    const head = params ? trimmed.slice(0, -params.length) : trimmed;
+    const limited = /\blimit\s+\d+\s*$/i.test(head) ? head.replace(/\blimit\s+(\d+)\s*$/i, (m, n) => Number(n) > QUERY_ROW_CAP + 1 ? `LIMIT ${QUERY_ROW_CAP + 1}` : m) : `${head} LIMIT ${QUERY_ROW_CAP + 1}`;
+    const q = limited + params;
     const rows = await gaqlRows(ctx, q, true);
-    return { rows: rows.slice(0, QUERY_ROW_CAP), total: rows.length, truncated: rows.length > QUERY_ROW_CAP };
+    return { rows: rows.slice(0, QUERY_ROW_CAP), returned: Math.min(rows.length, QUERY_ROW_CAP), truncated: rows.length > QUERY_ROW_CAP };
   }));
   server.registerTool("ads_context_preview", { description: "Preview of the product-marketing.md context (margin, breakeven/target ROAS) built from the shop products. Dry-run: nothing is written to disk.", inputSchema: {}, annotations: READ }, () => guarded(async () => {
     const customer = normalizeCustomerId(mcpCustomer) ?? normalizeCustomerId(process.env["GOOGLE_ADS_CUSTOMER_ID"]) ?? readConfig().customerId;

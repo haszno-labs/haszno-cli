@@ -119,9 +119,15 @@ describe('read tools', () => {
     const r = await call('ads_query', { gaql: 'SELECT x FROM y' })
     expect(r.data.rows).toHaveLength(1000)
     expect(r.data.truncated).toBe(true)
-    expect(r.data.total).toBe(1200)
+    expect(r.data.returned).toBe(1000)
     const sent = JSON.parse(String((fetchMock.mock.calls.at(-1)![1] as RequestInit).body)).query as string
     expect(sent).toBe('SELECT x FROM y LIMIT 1001')
+  })
+
+  it('ads_query puts LIMIT before PARAMETERS', async () => {
+    await call('ads_query', { gaql: 'SELECT x FROM y PARAMETERS include_drafts=true' })
+    const sent = JSON.parse(String((fetchMock.mock.calls.at(-1)![1] as RequestInit).body)).query as string
+    expect(sent).toBe('SELECT x FROM y LIMIT 1001 PARAMETERS include_drafts=true')
   })
 
   it('ads_query keeps an explicit LIMIT', async () => {
