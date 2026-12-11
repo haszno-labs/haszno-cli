@@ -10478,7 +10478,7 @@ async function downloadVideo(url, fetchFn, dest) {
   const declared = Number(res.headers.get("content-length") ?? 0);
   if (declared > MAX_VIDEO_BYTES) throw new Error(`A vide\xF3 t\xFAl nagy (${Math.round(declared / 1048576)} MB, max 60 MB).`);
   const contentType = res.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() ?? "";
-  if (!/^video\/[^\s/]+$/.test(contentType) && !["application/octet-stream", "application/binary", "binary/octet-stream"].includes(contentType)) {
+  if (!/^video\/[^\s/]+$/.test(contentType) && !["", "application/mp4", "application/octet-stream", "application/binary", "binary/octet-stream"].includes(contentType)) {
     throw new Error("A let\xF6lt\xF6tt f\xE1jl tartalomt\xEDpusa nem vide\xF3.");
   }
   const buf = Buffer.from(await res.arrayBuffer());

@@ -154,8 +154,9 @@ async function downloadVideo(url: string, fetchFn: typeof fetch, dest: string): 
   if (!res.ok) throw new Error(`A videó letöltése nem sikerült (HTTP ${res.status}).`)
   const declared = Number(res.headers.get('content-length') ?? 0)
   if (declared > MAX_VIDEO_BYTES) throw new Error(`A videó túl nagy (${Math.round(declared / 1048576)} MB, max 60 MB).`)
+  // A missing type or application/mp4 is fine: the ftyp check below is what proves it is an MP4.
   const contentType = res.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? ''
-  if (!/^video\/[^\s/]+$/.test(contentType) && !['application/octet-stream', 'application/binary', 'binary/octet-stream'].includes(contentType)) {
+  if (!/^video\/[^\s/]+$/.test(contentType) && !['', 'application/mp4', 'application/octet-stream', 'application/binary', 'binary/octet-stream'].includes(contentType)) {
     throw new Error('A letöltött fájl tartalomtípusa nem videó.')
   }
   const buf = Buffer.from(await res.arrayBuffer())
