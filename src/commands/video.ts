@@ -40,16 +40,42 @@ export interface VideoDeps {
 
 export class MissingBinaryError extends Error {}
 
-export const spawnHiggsfield: HiggsfieldRunner = (args, opts = {}) =>
-  new Promise((resolve, reject) => {
-    const child = spawn('higgsfield', args, { stdio: ['ignore', 'pipe', 'pipe'] })
-    let stdout = ''
-    let stderr = ''
-    child.stdout.on('data', (d: Buffer) => { stdout += d.toString() })
-    child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); if (opts.stream) process.stderr.write(d) })
-    child.on('error', (e: NodeJS.ErrnoException) => reject(e.code === 'ENOENT' ? new MissingBinaryError('higgsfield') : e))
-    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }))
-  })
+/** win32: the npm shim's JS entry (`{ entry }`, run with node), or a native `higgsfield.exe` (`{ exe }`, run directly). */
+function resolveWindowsHiggsfield(env: NodeJS.ProcessEnv, existsSync: typeof fs.existsSync): { entry?: string; exe?: string } | undefined {
+  const allowCmdShim = (env.PATHEXT ?? '.CMD').split(';').some((ext) => ext.trim().toLowerCase() === '.cmd')
+  for (const dir of (env.PATH ?? env.Path ?? '').split(';')) {
+    const value = dir.trim().replace(/^"(.*)"$/, '$1')
+    if (!value) continue
+    const prefix = path.win32.resolve(value)
+    const shim = path.win32.join(prefix, 'higgsfield')
+    if (existsSync(`${shim}.exe`)) return { exe: `${shim}.exe` } // non-npm install: a real executable needs no shell
+    if (!existsSync(shim) && !(allowCmdShim && existsSync(`${shim}.cmd`))) continue
+    const entry = path.win32.join(prefix, 'node_modules', '@higgsfield', 'cli', 'bin', 'higgsfield.js')
+    if (existsSync(entry)) return { entry }
+  }
+  return undefined
+}
+
+export function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync = fs.existsSync } = {}): HiggsfieldRunner {
+  return async (args, opts = {}) => {
+    const win = platform === 'win32' ? resolveWindowsHiggsfield(env, existsSync) : undefined
+    const entry = win?.entry
+    if (platform === 'win32' && !win) {
+      throw new PrereqError('A Higgsfield CLI Windows-indítófájlja (higgsfield.js) nem található. Ellenőrizd a PATH beállítását, vagy telepítsd újra: npm i -g @higgsfield/cli')
+    }
+    return new Promise((resolve, reject) => {
+      const child = spawn(entry ? process.execPath : win?.exe ?? 'higgsfield', entry ? [entry, ...args] : args, { stdio: ['ignore', 'pipe', 'pipe'] })
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (d: Buffer) => { stdout += d.toString() })
+      child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); if (opts.stream) process.stderr.write(d) })
+      child.on('error', (e: NodeJS.ErrnoException) => reject(!entry && e.code === 'ENOENT' ? new MissingBinaryError('higgsfield') : e))
+      child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }))
+    })
+  }
+}
+
+export const spawnHiggsfield = createHiggsfieldRunner()
 
 function parseJson(text: string): unknown {
   const t = text.trim()
@@ -62,23 +88,32 @@ function parseJson(text: string): unknown {
   return items.length ? items : undefined
 }
 
-/** Collects http(s) URLs from an unknown JSON shape, best candidates (video-looking) first. */
+/** Ranks HTTP(S) video files and URLs identified by their video object. */
 export function extractVideoUrl(value: unknown): string | undefined {
   const urls: Array<{ url: string; score: number }> = []
-  const walk = (v: unknown, key: string, depth: number) => {
+  const walk = (v: unknown, key: string, depth: number, inVideo: boolean) => {
     if (depth > 8) return
     if (typeof v === 'string') {
-      if (!/^https?:\/\//i.test(v)) return
-      let score = 0
-      if (/\.mp4(\?|#|$)/i.test(v)) score += 4
+      if (!isUrl(v)) return
+      let pathname: string
+      try { pathname = new URL(v).pathname } catch { return }
+      const videoExtension = /\.(mp4|mov)$/i.exec(pathname)?.[1].toLowerCase()
+      const urlKey = /^(?:(?:video|result|raw|min|download)[_-]?)?url$/i.test(key)
+      const preview = /\.(png|jpe?g|webp|gif)$/i.test(pathname) || /thumb|preview|poster/i.test(key)
+      const explicitVideoKey = /^video[_-]?(?:url|download[_-]?url)$/i.test(key)
+      if (!videoExtension && !((explicitVideoKey || (inVideo && (urlKey || /^video$/i.test(key)))) && !preview)) return
+      let score = videoExtension === 'mp4' ? 4 : 0
       if (/video/i.test(key)) score += 2
-      if (/^(url|result_url|raw_url|min_url)$/i.test(key) || /url$/i.test(key)) score += 1
-      if (/\.(png|jpe?g|webp|gif)(\?|#|$)/i.test(v) || /thumb|preview|poster/i.test(key)) score -= 5
+      if (/url$/i.test(key)) score += 1
+      if (preview) score -= 5
       urls.push({ url: v, score })
-    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1))
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k, depth + 1)
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1, inVideo))
+    else if (v && typeof v === 'object') {
+      const isVideoObject = inVideo || /^videos?$/i.test(key)
+      for (const [k, x] of Object.entries(v)) walk(x, k, depth + 1, isVideoObject)
+    }
   }
-  walk(value, '', 0)
+  walk(value, '', 0, false)
   urls.sort((a, b) => b.score - a.score)
   return urls[0] && urls[0].score >= 0 ? urls[0].url : undefined
 }
@@ -120,8 +155,14 @@ async function downloadVideo(url: string, fetchFn: typeof fetch, dest: string): 
   if (!res.ok) throw new Error(`A videó letöltése nem sikerült (HTTP ${res.status}).`)
   const declared = Number(res.headers.get('content-length') ?? 0)
   if (declared > MAX_VIDEO_BYTES) throw new Error(`A videó túl nagy (${Math.round(declared / 1048576)} MB, max 60 MB).`)
+  // A missing type or application/mp4 is fine: the ftyp check below is what proves it is an MP4.
+  const contentType = res.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? ''
+  if (!/^video\/[^\s/]+$/.test(contentType) && !['', 'application/mp4', 'application/octet-stream', 'application/binary', 'binary/octet-stream'].includes(contentType)) {
+    throw new Error('A letöltött fájl tartalomtípusa nem videó.')
+  }
   const buf = Buffer.from(await res.arrayBuffer())
   if (buf.length > MAX_VIDEO_BYTES) throw new Error(`A videó túl nagy (${Math.round(buf.length / 1048576)} MB, max 60 MB).`)
+  if (buf.toString('latin1', 4, 8) !== 'ftyp') throw new Error('A letöltött fájl nem MP4-videó.')
   fs.writeFileSync(dest, buf)
   return buf.length
 }
