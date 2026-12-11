@@ -774,7 +774,7 @@ describe('ads conversions', () => {
     expect(out.join('\n')).toContain('expired click')
   })
 
-  it('upload records only accepted + already-existing conversions in the ledger (not failed, not dry-run/validate-only)', async () => {
+  it('upload records only conversions Google accepted in this run in the ledger (not duplicates, not failed, not dry-run/validate-only) (not failed, not dry-run/validate-only)', async () => {
     const { program } = makeProgram()
     adsClient.listConversions.mockResolvedValue({ conversions: [click({ orderId: 1 }), click({ orderId: 2, gclid: 'G2', valueHuf: 900 }), click({ orderId: 3, gclid: 'G3' })], skipped: { noProfit: 0, cancelled: 0 } })
     const err2 = (index: number, code: string) => ({ message: 'm' + index, errorCode: { c: code }, location: { fieldPathElements: [{ fieldName: 'conversions', index }] } })
@@ -782,7 +782,7 @@ describe('ads conversions', () => {
     await expect(program.parseAsync(['node', 'haszno', 'ads', 'conversions', 'upload', '--customer', '1234567890', '--action', '55', '--since', '2026-12-01', '--yes']))
       .rejects.toMatchObject({ code: 1 })
     expect(adsClient.recordUploaded).toHaveBeenCalledOnce()
-    expect(adsClient.recordUploaded).toHaveBeenCalledWith([{ orderId: 1, valueHuf: 4250 }, { orderId: 2, valueHuf: 900 }])
+    expect(adsClient.recordUploaded).toHaveBeenCalledWith([{ orderId: 1, valueHuf: 4250 }])
 
     adsClient.recordUploaded.mockClear()
     fetchMock.mockResolvedValueOnce(jsonResponse({}))

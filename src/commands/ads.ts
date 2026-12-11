@@ -624,7 +624,9 @@ function buildSetup(): Command {
         loginCustomerId = normalizeCustomerId(o.loginCustomer) ?? undefined
         if (!loginCustomerId) failCli('Hiba: a --login-customer 10 számjegy legyen.', 2, { json })
       }
-      let monthlyBudget = readConfig().monthlyBudget
+      const prevCfg = readConfig()
+      // A cap belongs to one account (and its currency): switching --customer drops it unless given again.
+      let monthlyBudget = prevCfg.customerId === customerId ? prevCfg.monthlyBudget : undefined
       if (o.monthlyBudget !== undefined) {
         monthlyBudget = Number(o.monthlyBudget)
         if (o.monthlyBudget.trim() === '' || !Number.isFinite(monthlyBudget) || monthlyBudget <= 0) failCli('Hiba: --monthly-budget pozitív szám legyen.', 2, { json })
@@ -1259,6 +1261,8 @@ const ALREADY_THERE_CODE = /ALREADY_EXIST|ALREADY_RETRACTED|ALREADY_RESTATED|DUP
 const ALREADY_THERE_MSG = /already (exist|been|retracted|restated)|duplicate/i
 
 export interface PartialOutcome {
+  /** Indexes Google reported as already there (empty when it did not say which) */
+  dupIndex?: number[]
   /** Items Google took (new) */
   added: number
   /** Items that were already there (duplicate / already-exists) — not a failure */
@@ -1306,6 +1310,7 @@ export function classifyPartialFailure(resp: unknown, field: string, total: numb
   return {
     added: total - failSet.size - dupSet.size, existing: dupSet.size, failed: failSet.size, messages: uniq,
     okIndex: all.filter((i) => !failSet.has(i)),
+    dupIndex: [...dupSet],
   }
 }
 
@@ -1562,6 +1567,8 @@ function buildConversions(client: HasznoClient): Command {
           })
         } catch (e) {
           if (!(e instanceof AdsCallError)) throw e
+          // Nothing sent yet: a plain structured error, not an "aborted" summary.
+          if (first) failCli(e, 1, { json })
           aborted = e.message
           break
         }
@@ -1577,7 +1584,10 @@ function buildConversions(client: HasznoClient): Command {
           const cl = classifyPartialFailure(out, 'conversions', batch.length)
           if (cl.okIndex === null) ledgerErrors.push('a Google nem jelölte meg a hibás elemeket — a köteg nem került a Haszno nyilvántartásába')
           else if (cl.okIndex.length > 0) {
-            const items = cl.okIndex.map((i) => ({ orderId: Number(batch[i]!['orderId']), valueHuf: Number(batch[i]!['conversionValue']) }))
+            // Only conversions Google took in THIS run: for an "already exists" one the value Google holds is unknown,
+            // and recording ours would hide a later RESTATEMENT.
+            const dups = new Set(cl.dupIndex ?? [])
+            const items = cl.okIndex.filter((i) => !dups.has(i)).map((i) => ({ orderId: Number(batch[i]!['orderId']), valueHuf: Number(batch[i]!['conversionValue']) }))
             try { recorded += (await client.ads.recordUploaded(items)).recorded ?? items.length } catch (err: unknown) {
               ledgerErrors.push(`Haszno nyilvántartás: ${err instanceof Error ? err.message : String(err)}`)
             }
@@ -1620,7 +1630,12 @@ function buildConversions(client: HasznoClient): Command {
       const retractions = kept.filter((a) => a.type === 'RETRACTION').length
       const restatements = kept.length - retractions
       if (adjustments.length === 0) {
-        emit(json, { adjusted: 0, alreadyAdjusted: 0, failed: 0, retractions: 0, restatements: 0, skipped, validateOnly }, () => console.log('Nincs módosítandó konverzió.'))
+        const skippedTotal = Object.values(skipped as Record<string, number>).reduce((a, n) => a + n, 0)
+        emit(json, { adjusted: 0, alreadyAdjusted: 0, failed: 0, retractions: 0, restatements: 0, skipped, validateOnly }, () => console.log(skippedTotal
+          ? `Nincs küldhető módosítás — de ${skippedTotal} kimaradt (${Object.entries(skipped as Record<string, number>).filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`).join(', ')}); ezek nem jutottak el a Google-höz.`
+          : 'Nincs módosítandó konverzió.'))
+        // Dropped returns/cancellations mean Google keeps a wrong value: not a clean success.
+        if (skippedTotal > 0) exitCli(1)
         return
       }
       let adjusted = 0
@@ -1647,6 +1662,8 @@ function buildConversions(client: HasznoClient): Command {
           })
         } catch (e) {
           if (!(e instanceof AdsCallError)) throw e
+          // Nothing sent yet: a plain structured error, not an "aborted" summary.
+          if (first) failCli(e, 1, { json })
           aborted = e.message
           break
         }

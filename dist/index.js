@@ -9330,7 +9330,8 @@ function buildSetup() {
       loginCustomerId = normalizeCustomerId(o.loginCustomer) ?? void 0;
       if (!loginCustomerId) failCli("Hiba: a --login-customer 10 sz\xE1mjegy legyen.", 2, { json });
     }
-    let monthlyBudget = readConfig().monthlyBudget;
+    const prevCfg = readConfig();
+    let monthlyBudget = prevCfg.customerId === customerId ? prevCfg.monthlyBudget : void 0;
     if (o.monthlyBudget !== void 0) {
       monthlyBudget = Number(o.monthlyBudget);
       if (o.monthlyBudget.trim() === "" || !Number.isFinite(monthlyBudget) || monthlyBudget <= 0) failCli("Hiba: --monthly-budget pozit\xEDv sz\xE1m legyen.", 2, { json });
@@ -9937,7 +9938,8 @@ function classifyPartialFailure(resp, field, total) {
     existing: dupSet.size,
     failed: failSet.size,
     messages: uniq,
-    okIndex: all.filter((i) => !failSet.has(i))
+    okIndex: all.filter((i) => !failSet.has(i)),
+    dupIndex: [...dupSet]
   };
 }
 function buildConversionAdjustments(customerId, actionId, items, now = /* @__PURE__ */ new Date()) {
@@ -10185,6 +10187,7 @@ function buildConversions(client2) {
         });
       } catch (e) {
         if (!(e instanceof AdsCallError)) throw e;
+        if (first) failCli(e, 1, { json });
         aborted = e.message;
         break;
       }
@@ -10199,7 +10202,8 @@ function buildConversions(client2) {
         const cl = classifyPartialFailure(out, "conversions", batch.length);
         if (cl.okIndex === null) ledgerErrors.push("a Google nem jel\xF6lte meg a hib\xE1s elemeket \u2014 a k\xF6teg nem ker\xFClt a Haszno nyilv\xE1ntart\xE1s\xE1ba");
         else if (cl.okIndex.length > 0) {
-          const items = cl.okIndex.map((i) => ({ orderId: Number(batch[i]["orderId"]), valueHuf: Number(batch[i]["conversionValue"]) }));
+          const dups = new Set(cl.dupIndex ?? []);
+          const items = cl.okIndex.filter((i) => !dups.has(i)).map((i) => ({ orderId: Number(batch[i]["orderId"]), valueHuf: Number(batch[i]["conversionValue"]) }));
           try {
             recorded += (await client2.ads.recordUploaded(items)).recorded ?? items.length;
           } catch (err) {
@@ -10238,7 +10242,9 @@ function buildConversions(client2) {
     const retractions = kept.filter((a) => a.type === "RETRACTION").length;
     const restatements = kept.length - retractions;
     if (adjustments.length === 0) {
-      emit(json, { adjusted: 0, alreadyAdjusted: 0, failed: 0, retractions: 0, restatements: 0, skipped, validateOnly }, () => console.log("Nincs m\xF3dos\xEDtand\xF3 konverzi\xF3."));
+      const skippedTotal = Object.values(skipped).reduce((a, n) => a + n, 0);
+      emit(json, { adjusted: 0, alreadyAdjusted: 0, failed: 0, retractions: 0, restatements: 0, skipped, validateOnly }, () => console.log(skippedTotal ? `Nincs k\xFCldhet\u0151 m\xF3dos\xEDt\xE1s \u2014 de ${skippedTotal} kimaradt (${Object.entries(skipped).filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`).join(", ")}); ezek nem jutottak el a Google-h\xF6z.` : "Nincs m\xF3dos\xEDtand\xF3 konverzi\xF3."));
+      if (skippedTotal > 0) exitCli(1);
       return;
     }
     let adjusted = 0;
@@ -10269,6 +10275,7 @@ function buildConversions(client2) {
         });
       } catch (e) {
         if (!(e instanceof AdsCallError)) throw e;
+        if (first) failCli(e, 1, { json });
         aborted = e.message;
         break;
       }
