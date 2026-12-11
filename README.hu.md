@@ -311,6 +311,19 @@ haszno ads setup --customer 123-456-7890 --monthly-budget 300000     # napi fels
 - Konverzió-nyilvántartás: a `conversions upload` rögzíti a Haszno-ban, amit a Google elfogadott (vagy már ismert), így az újrafuttatás kihagyja; a `conversions adjust` visszavonja / módosítja azokat, ahol a rendelés törölt/visszaküldött lett, vagy változott a profit. Ha egy későbbi köteg hibázik, a kész kötegek összegzése akkor is kiíródik (`aborted: true`, 1-es kilépési kód).
 - A `haszno ads --help` minden parancsot példával listáz. Forrás: [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
 
+### Google Ads MCP (helyi)
+
+A `haszno ads mcp` egy helyi **stdio MCP szervert** (`haszno-ads`) indít, amellyel a Claude olvashatja a Google Ads fiókodat, és — csak kifejezett `execute: true` esetén — módosíthatja is. Ugyanazt a helyi hitelesítést/konfigot használja, mint a `haszno ads` (a tokent soha nem adja vissza), a költség-szinkronhoz és konverziókhoz a Haszno API klienst. A stdout a protokollé; a naplók a stderr-re mennek.
+
+```bash
+claude mcp add haszno-ads -- haszno ads mcp
+```
+
+- **Olvasó eszközök** (`readOnlyHint`): `ads_status`, `ads_account`, `ads_report`, `ads_campaigns_list`, `ads_campaigns_performance`, `ads_keywords_performance`, `ads_query` (csak SELECT, max 1000 sor), `ads_context_preview` (dry-run, nem ír fájlt).
+- **Író eszközök** (`destructiveHint`): `ads_campaign_pause`, `ads_campaign_enable`, `ads_budget_update`, `ads_negative_keywords_add`, `ads_sync_spend`, `ads_conversions_upload`, `ads_conversions_adjust`. Mindegyik `execute` paramétert kap (alapért. `false`): nélküle csak `{ dryRun: true, plan, request }` jön vissza, semmi nem megy ki.
+- A költségkeret-védelem (3× szabály, napi korlát, megosztott keret) érvényes, és MCP-n **nincs force kapcsoló**: a visszautasítás `{ error: "budget_guard", … }`; felülírni emberként a CLI-ben lehet, `--force-budget` kapcsolóval.
+- MCP-n nem elérhető: kampány létrehozás, skills install, setup, context írás. A hibák `isError` eredmények `{ error: kód, message }` formában (`no_token`, `google_ads_error`, `budget_guard`, `currency_mismatch`, …).
+
 ## Előnézet — nyilvános link a helyi alkalmazásodhoz
 
 ```bash
