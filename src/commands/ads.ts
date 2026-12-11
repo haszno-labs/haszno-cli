@@ -1096,16 +1096,25 @@ export function chunk<T>(arr: T[], size: number): T[][] {
 }
 
 /** Read uploadClickConversions response: how many of the batch went in, how many failed, and Google's messages. */
-export function parsePartialFailure(resp: unknown, batchLen: number): { uploaded: number; failed: number; messages: string[] } {
-  const r = (resp ?? {}) as { partialFailureError?: { message?: string; details?: Array<{ errors?: Array<{ message?: string; location?: { fieldPathElements?: Array<{ fieldName?: string; index?: number }> } }> }> }; results?: unknown[] }
+/** Google's answer for a conversion that an earlier run already uploaded: not a failure on a re-run. */
+const ALREADY_UPLOADED_CODES = new Set(['CLICK_CONVERSION_ALREADY_EXISTS', 'DUPLICATE_CLICK_CONVERSION_IN_REQUEST', 'DUPLICATE_ORDER_ID'])
+
+export function parsePartialFailure(resp: unknown, batchLen: number): { uploaded: number; failed: number; alreadyUploaded: number; messages: string[] } {
+  const r = (resp ?? {}) as { partialFailureError?: { message?: string; details?: Array<{ errors?: Array<{ message?: string; errorCode?: Record<string, string>; location?: { fieldPathElements?: Array<{ fieldName?: string; index?: number }> } }> }> }; results?: unknown[] }
   const err = r.partialFailureError
-  if (!err) return { uploaded: batchLen, failed: 0, messages: [] }
+  if (!err) return { uploaded: batchLen, failed: 0, alreadyUploaded: 0, messages: [] }
   const idx = new Set<number>()
+  const dupIdx = new Set<number>()
   const messages: string[] = []
   for (const d of err.details ?? []) for (const e of d.errors ?? []) {
-    if (e.message) messages.push(e.message)
     const el = (e.location?.fieldPathElements ?? []).find((f) => f.fieldName === 'conversions')
-    if (el && typeof el.index === 'number') idx.add(el.index)
+    const isDup = Object.values(e.errorCode ?? {}).some((c) => ALREADY_UPLOADED_CODES.has(c))
+    if (el && typeof el.index === 'number') (isDup ? dupIdx : idx).add(el.index)
+    if (e.message && !isDup) messages.push(e.message)
+  }
+  for (const i of idx) dupIdx.delete(i)
+  if (idx.size === 0 && dupIdx.size > 0) {
+    return { uploaded: batchLen - dupIdx.size, failed: 0, alreadyUploaded: dupIdx.size, messages: [] }
   }
   if (messages.length === 0 && err.message) messages.push(err.message)
   let failed = idx.size
@@ -1114,8 +1123,11 @@ export function parsePartialFailure(resp: unknown, batchLen: number): { uploaded
     failed = Math.max(1, batchLen - ok)
   }
   failed = Math.min(failed, batchLen)
-  return { uploaded: batchLen - failed, failed, messages: [...new Set(messages)].slice(0, 10) }
+  const alreadyUploaded = Math.min(dupIdx.size, batchLen - failed)
+  return { uploaded: batchLen - failed - alreadyUploaded, failed, alreadyUploaded, messages: [...new Set(messages)].slice(0, 10) }
 }
+
+const SKIP_LABEL: Record<string, string> = { noProfit: 'profit nélkül / veszteséges', cancelled: 'törölt', noClickId: 'kattintásazonosító nélkül', badDate: 'hibás dátum' }
 
 function isRealDate(v: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
@@ -1230,9 +1242,13 @@ function buildConversions(client: HasznoClient): Command {
       if (!name || chars(name) > 100 || /['"\\\n\r]/.test(name)) failCli('Hiba: --name 1–100 karakter, idézőjel és fordított törtvonal nélkül.', 2, { json })
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
       const found = await gaqlRows(ctx,
-        `SELECT conversion_action.id, conversion_action.name, conversion_action.status FROM conversion_action WHERE conversion_action.name = '${name}' AND conversion_action.status != 'REMOVED'`, json)
+        `SELECT conversion_action.id, conversion_action.name, conversion_action.status, conversion_action.type FROM conversion_action WHERE conversion_action.name = '${name}' AND conversion_action.status != 'REMOVED'`, json)
       const existing = found[0]?.conversionAction
       if (existing?.id !== undefined) {
+        const type = (existing as { type?: string }).type
+        if (type && type !== 'UPLOAD_CLICKS') {
+          failCli(`Hiba: a „${name}” nevű konverziós művelet típusa ${type}, nem offline (UPLOAD_CLICKS). Adj meg más --name-et.`, 1, { json, code: 'conversion_action_type' })
+        }
         const id = String(existing.id)
         emit(json, { id, name, created: false }, () => console.log(`Már létezik: „${name}” — konverziós művelet azonosító: ${id}`))
         return
@@ -1278,6 +1294,7 @@ function buildConversions(client: HasznoClient): Command {
       }
       let uploaded = 0
       let failed = 0
+      let alreadyUploaded = 0
       const messages: string[] = []
       let first = true
       for (const batch of chunk(conversions, CONVERSION_BATCH_SIZE)) {
@@ -1294,13 +1311,15 @@ function buildConversions(client: HasznoClient): Command {
         const p = parsePartialFailure(out, batch.length)
         uploaded += p.uploaded
         failed += p.failed
+        alreadyUploaded += p.alreadyUploaded
         messages.push(...p.messages)
       }
       if (opts.dryRun) return
       const validateOnly = opts.validateOnly === true
-      emit(json, { validateOnly, uploaded, failed, skipped, errors: [...new Set(messages)].slice(0, 20) }, () => {
-        console.log(`${validateOnly ? 'Validálva (nem töltődött fel)' : 'Feltöltve'}: ${uploaded} · részleges hiba: ${failed} · kihagyva: ${skippedTotal} ` +
-          `(profit nélkül: ${skipped.noProfit}, törölt: ${skipped.cancelled}, kattintásazonosító nélkül: ${skipped.noClickId})`)
+      emit(json, { validateOnly, uploaded, alreadyUploaded, failed, skipped, errors: [...new Set(messages)].slice(0, 20) }, () => {
+        const parts = Object.entries(skipped).filter(([, n]) => n > 0).map(([k, n]) => `${SKIP_LABEL[k] ?? k}: ${n}`)
+        console.log(`${validateOnly ? 'Validálva (nem töltődött fel)' : 'Feltöltve'}: ${uploaded} · korábban már feltöltve: ${alreadyUploaded} · részleges hiba: ${failed} · kihagyva: ${skippedTotal}` +
+          (parts.length ? ` (${parts.join(', ')})` : ''))
         for (const m of [...new Set(messages)].slice(0, 10)) console.log(`  hiba: ${m}`)
       })
       if (failed > 0) exitCli(1)

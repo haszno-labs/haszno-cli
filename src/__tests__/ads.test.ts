@@ -492,6 +492,22 @@ describe('ads context', () => {
   })
 })
 
+describe('parsePartialFailure — re-run duplicates', () => {
+  it('counts already-uploaded conversions apart from real failures', () => {
+    const resp = { partialFailureError: { message: 'x', details: [{ errors: [
+      { message: 'exists', errorCode: { conversionUploadError: 'CLICK_CONVERSION_ALREADY_EXISTS' }, location: { fieldPathElements: [{ fieldName: 'conversions', index: 0 }] } },
+      { message: 'bad gclid', errorCode: { conversionUploadError: 'UNPARSEABLE_GCLID' }, location: { fieldPathElements: [{ fieldName: 'conversions', index: 2 }] } },
+    ] }] } }
+    expect(parsePartialFailure(resp, 3)).toEqual({ uploaded: 1, failed: 1, alreadyUploaded: 1, messages: ['bad gclid'] })
+  })
+  it('a re-run with only duplicates is not a failure', () => {
+    const resp = { partialFailureError: { details: [{ errors: [
+      { errorCode: { conversionUploadError: 'CLICK_CONVERSION_ALREADY_EXISTS' }, location: { fieldPathElements: [{ fieldName: 'conversions', index: 1 }] } },
+    ] }] } }
+    expect(parsePartialFailure(resp, 2)).toEqual({ uploaded: 1, failed: 0, alreadyUploaded: 1, messages: [] })
+  })
+})
+
 describe('ads sync-spend', () => {
   const customerResp = (cur: string) => jsonResponse([{ results: [{ customer: { currencyCode: cur } }] }])
   const spendResp = () => jsonResponse([{ results: [
@@ -583,12 +599,12 @@ describe('ads conversions', () => {
   })
 
   it('parsePartialFailure counts failed indexes and messages', () => {
-    expect(parsePartialFailure({}, 5)).toEqual({ uploaded: 5, failed: 0, messages: [] })
+    expect(parsePartialFailure({}, 5)).toEqual({ uploaded: 5, failed: 0, alreadyUploaded: 0, messages: [] })
     const p = parsePartialFailure({ partialFailureError: { message: 'x', details: [{ errors: [
       { message: 'bad gclid', location: { fieldPathElements: [{ fieldName: 'conversions', index: 1 }] } },
       { message: 'bad gclid', location: { fieldPathElements: [{ fieldName: 'conversions', index: 3 }] } },
     ] }] } }, 5)
-    expect(p).toEqual({ uploaded: 3, failed: 2, messages: ['bad gclid'] })
+    expect(p).toEqual({ uploaded: 3, failed: 2, alreadyUploaded: 0, messages: ['bad gclid'] })
   })
 
   it('upload --dry-run: payload shape, batches of ≤2000, sends nothing to Google', async () => {
@@ -628,7 +644,7 @@ describe('ads conversions', () => {
       .rejects.toMatchObject({ code: 1 })
     expect(fetchMock).toHaveBeenCalledOnce()
     expect(String(fetchMock.mock.calls[0]![0])).toContain('customers/1234567890:uploadClickConversions')
-    expect(out.join('\n')).toContain('Feltöltve: 1 · részleges hiba: 1 · kihagyva: 3')
+    expect(out.join('\n')).toContain('Feltöltve: 1 · korábban már feltöltve: 0 · részleges hiba: 1 · kihagyva: 3')
     expect(out.join('\n')).toContain('expired click')
   })
 
