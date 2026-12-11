@@ -17,6 +17,9 @@
  *   haszno ads budgets update <budgetId> --amount <n>
  *   haszno ads keywords performance | negative add <campaignId> --keywords "a,b"
  *   haszno ads report [--days 30]
+ *   haszno ads context [--out] [--vat-basis gross|net] [--monthly-budget <n>] [--force] [--dry-run]
+ *   haszno ads sync-spend [--days 30] [--dry-run] [--yes]
+ *   haszno ads conversions setup | upload --action <id> --since <date>
  *
  * Exit codes: 0 ok · 1 futásidejű hiba · 2 hibás használat / validáció
  */
@@ -27,7 +30,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import * as readline from 'node:readline'
 import { exitCli, failCli, writeCliError } from '../client/cli-error.js'
-import type { HasznoClient, Product } from '../client/index.js'
+import type { HasznoClient, Product, AdConversion } from '../client/index.js'
 
 export const ADS_API_BASE = 'https://googleads.googleapis.com/v24'
 export const GCLOUD_LOGIN_CMD =
@@ -364,6 +367,19 @@ function addExample(cmd: Command, example: string): Command {
 
 interface WriteOpts { yes?: boolean; dryRun?: boolean }
 
+/** Interactive y/N (or --yes). Agents / CI (no TTY) can never answer the prompt: exit 2 instead of hanging or "succeeding". */
+async function confirmWrite(json: boolean, opts: WriteOpts, question: string): Promise<void> {
+  const interactive = !json && process.stdin.isTTY === true
+  const ok = opts.yes ? true : interactive ? await confirm(question) : false
+  if (!ok) {
+    const msg = 'Megszakítva: írási művelethez --yes kapcsoló (vagy interaktív igen) szükséges.'
+    if (json) writeCliError(msg, { json: true, code: 'confirmation_required' })
+    else if (interactive) console.log(msg)
+    else writeCliError(msg, { json: false, code: 'confirmation_required' })
+    exitCli(interactive ? 0 : 2)
+  }
+}
+
 /** Common write path: dry-run prints the masked request; otherwise needs --yes / interactive y/N. */
 async function doWrite(o: {
   ctx: AdsCtx; json: boolean; opts: WriteOpts; question: string; apiPath: string; body: unknown; skipConfirm?: boolean
@@ -376,18 +392,7 @@ async function doWrite(o: {
     console.log(JSON.stringify(preview, null, o.json ? undefined : 2))
     return undefined
   }
-  if (!o.skipConfirm) {
-    // Agents / CI (no TTY) can never answer the prompt: fail with exit 2 instead of hanging or "succeeding".
-    const interactive = !o.json && process.stdin.isTTY === true
-    const ok = o.opts.yes ? true : interactive ? await confirm(o.question) : false
-    if (!ok) {
-      const msg = 'Megszakítva: írási művelethez --yes kapcsoló (vagy interaktív igen) szükséges.'
-      if (o.json) writeCliError(msg, { json: true, code: 'confirmation_required' })
-      else if (interactive) console.log(msg)
-      else writeCliError(msg, { json: false, code: 'confirmation_required' })
-      exitCli(interactive ? 0 : 2)
-    }
-  }
+  if (!o.skipConfirm) await confirmWrite(o.json, o.opts, o.question)
   return adsSend(o.ctx, 'POST', o.apiPath, o.body, o.json)
 }
 
@@ -921,6 +926,373 @@ function buildReport(): Command {
 }
 
 // ---------------------------------------------------------------------------
+// Context (.agents/product-marketing.md), spend sync, offline conversions
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_CONTEXT_PATH = '.agents/product-marketing.md'
+export const VAT_FACTOR = 1.27
+export const TARGET_ROAS_FACTOR = 1.3
+const MISSING = 'HIÁNYZIK – kérdezd meg'
+
+export type VatBasis = 'gross' | 'net'
+
+export interface ContextStats {
+  productCount: number
+  inStockCount: number
+  avgMarginPct: number | null
+  medianMarginPct: number | null
+  breakevenRoas: number | null
+  targetRoas: number | null
+  hardFloorRoas: number | null
+  topSuppliers: Array<{ name: string; count: number }>
+  topProducts: Array<{ name: string; marginPct: number; priceGross: number; stock: number }>
+}
+
+/** Pure math for the product-marketing context. breakeven ROAS = 1 / margin (× 1.27 on a gross, VAT-inclusive basis). */
+export function computeContextStats(products: Product[], vatBasis: VatBasis): ContextStats {
+  const listed = products.filter((p) => p.listed)
+  const margins = listed.map((p) => p.current?.marginPct).filter((m): m is number => typeof m === 'number' && Number.isFinite(m))
+  const avg = margins.length ? margins.reduce((a, b) => a + b, 0) / margins.length : null
+  const sorted = [...margins].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  const median = sorted.length ? (sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2) : null
+  const breakeven = avg !== null && avg > 0 ? (1 / (avg / 100)) * (vatBasis === 'gross' ? VAT_FACTOR : 1) : null
+  const counts = new Map<string, number>()
+  for (const p of listed) if (p.supplierName) counts.set(p.supplierName, (counts.get(p.supplierName) ?? 0) + 1)
+  const inStock = listed.filter((p) => p.stock > 0)
+  return {
+    productCount: listed.length,
+    inStockCount: inStock.length,
+    avgMarginPct: avg,
+    medianMarginPct: median,
+    breakevenRoas: breakeven,
+    targetRoas: breakeven === null ? null : breakeven * TARGET_ROAS_FACTOR,
+    hardFloorRoas: breakeven,
+    topSuppliers: [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([name, count]) => ({ name, count })),
+    topProducts: inStock
+      .filter((p) => typeof p.current?.marginPct === 'number')
+      .sort((a, b) => b.current.marginPct - a.current.marginPct)
+      .slice(0, 10)
+      .map((p) => ({ name: p.name, marginPct: p.current.marginPct, priceGross: p.priceGross, stock: p.stock })),
+  }
+}
+
+const cell = (v: string) => v.replace(/\|/g, '/').replace(/\s+/g, ' ').trim()
+
+export function renderProductMarketing(stats: ContextStats, o: { vatBasis: VatBasis; monthlyBudget?: number; date: string }): string {
+  const x = (n: number | null) => (n === null ? 'HIÁNYZIK' : `${n.toFixed(2)}×`)
+  const pct = (n: number | null) => (n === null ? 'HIÁNYZIK' : `${n.toFixed(1)}%`)
+  const basisText = o.vatBasis === 'gross'
+    ? `bruttó (ÁFA-s) alapon: a Google Ads konverziós érték ÁFA-val együtt értendő, ezért a 1 / fedezet érték ${VAT_FACTOR}-szeresével számolunk`
+    : 'nettó alapon: 1 / fedezet (ÁFA nélküli konverziós érték esetén)'
+  const L: string[] = []
+  L.push('# Product Marketing Context', '')
+  L.push('## Product Overview', '')
+  L.push('- Bolt: HIÁNYZIK – kérdezd meg')
+  L.push(`- Listázott termékek: ${stats.productCount > 0 ? `${stats.productCount} (ebből készleten: ${stats.inStockCount})` : 'HIÁNYZIK – nincs listázott termék'}`)
+  L.push(`- Fő beszállítók (kategóriaadat nincs, a beszállító szerint): ${stats.topSuppliers.length ? stats.topSuppliers.map((t) => `${t.name} (${t.count})`).join(', ') : 'HIÁNYZIK'}`, '')
+  L.push('## Target Audience', '', '- TODO – tulajdonos tölti ki', '')
+  L.push('## Differentiation', '', '- TODO – tulajdonos tölti ki (mi tesz minket mássá, mint a versenytársak?)', '')
+  L.push('## Goals', '', '- TODO – tulajdonos tölti ki (pl. havi profit, új vásárlók száma)', '')
+  L.push('## Paid Ads (optional)', '')
+  L.push(`- Átlagos bruttó fedezet: ${pct(stats.avgMarginPct)}`)
+  L.push(`- Medián bruttó fedezet: ${pct(stats.medianMarginPct)}`)
+  L.push(`- Fedezeti ROAS (breakeven = 1 / fedezet): ${x(stats.breakevenRoas)} — ${basisText}`)
+  L.push(`- Cél-ROAS (target = breakeven × ${TARGET_ROAS_FACTOR}): ${x(stats.targetRoas)}`)
+  L.push(`- Alsó határ (hard floor = breakeven): ${x(stats.hardFloorRoas)}`)
+  L.push(`- Havi költségkeret: ${o.monthlyBudget === undefined ? MISSING : `${o.monthlyBudget.toLocaleString('hu-HU')} HUF`}`, '')
+  L.push('### Conversions', '', '| Konverzió | Érték | Alap | Elsődleges |', '|---|---|---|---|', '| Haszno profit (offline upload) | rendelés haszna | profit_net | igen |', '')
+  L.push('### Top 10 legjobb fedezetű készleten lévő termék', '')
+  if (stats.topProducts.length) {
+    L.push('| Termék | Fedezet | Bruttó ár | Készlet |', '|---|---|---|---|')
+    for (const p of stats.topProducts) L.push(`| ${cell(p.name)} | ${p.marginPct.toFixed(1)}% | ${p.priceGross} | ${p.stock} |`)
+  } else L.push('HIÁNYZIK – nincs készleten lévő, listázott termék fedezettel')
+  L.push('', '### Agent permissions', '')
+  L.push('- Agent may: read, compare, flag, draft, recommend')
+  L.push('- Agent may not (without approval): change budgets or bids, pause or launch, edit tracking, publish ads', '')
+  L.push('## Learnings', '', '| Dátum | Tanulság | Forrás |', '|---|---|---|', '')
+  L.push('## Changelog', '', `- v1 (${o.date}) — Haszno-adatokból generálva (haszno ads context)`, '')
+  return L.join('\n')
+}
+
+export interface SpendRow { sku: string; platform: 'google'; periodFrom: string; periodTo: string; spendHuf: number; clicks: number; impressions: number }
+
+/** Sum shopping_performance_view rows per product item id (ids sent as returned by Google). */
+export function aggregateSpend(rows: Array<Record<string, any>>, periodFrom: string, periodTo: string): SpendRow[] {
+  const acc = new Map<string, { micros: number; clicks: number; impressions: number }>()
+  for (const r of rows) {
+    const id = String(r.segments?.productItemId ?? '').trim()
+    if (!id) continue
+    const a = acc.get(id) ?? { micros: 0, clicks: 0, impressions: 0 }
+    a.micros += num(r.metrics?.costMicros)
+    a.clicks += num(r.metrics?.clicks)
+    a.impressions += num(r.metrics?.impressions)
+    acc.set(id, a)
+  }
+  return [...acc.entries()].map(([sku, a]) => ({
+    sku, platform: 'google' as const, periodFrom, periodTo,
+    spendHuf: Math.round(a.micros / 1e6), clicks: a.clicks, impressions: a.impressions,
+  }))
+}
+
+const fmtDate = (d: Date): string => {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** Last N full days ending yesterday (same window as dateFilter). */
+export function lastDaysRange(daysRaw: string | undefined, json: boolean, now = new Date()): { from: string; to: string } {
+  const raw = daysRaw ?? '30'
+  const d = Number(raw)
+  if (!/^\d+$/.test(raw) || d < 1 || d > 3650) failCli('Hiba: --days 1 és 3650 közötti egész szám legyen.', 2, { json })
+  const end = new Date(now)
+  end.setDate(end.getDate() - 1)
+  const start = new Date(end)
+  start.setDate(start.getDate() - (d - 1))
+  return { from: fmtDate(start), to: fmtDate(end) }
+}
+
+export const CONVERSION_BATCH_SIZE = 2000
+const SPEND_BATCH_SIZE = 5000
+
+/** ISO UTC → "yyyy-mm-dd hh:mm:ss+00:00" (Google offline conversion format); null if unparsable. */
+export function formatConversionDateTime(iso: string): string | null {
+  const t = new Date(iso)
+  if (Number.isNaN(t.getTime())) return null
+  return t.toISOString().slice(0, 19).replace('T', ' ') + '+00:00'
+}
+
+export function buildClickConversions(
+  customerId: string, actionId: string, items: AdConversion[],
+): { conversions: Array<Record<string, unknown>>; skipped: { noClickId: number; badDate: number } } {
+  const conversions: Array<Record<string, unknown>> = []
+  const skipped = { noClickId: 0, badDate: 0 }
+  for (const c of items) {
+    const click = c.gclid ? { gclid: c.gclid } : c.gbraid ? { gbraid: c.gbraid } : c.wbraid ? { wbraid: c.wbraid } : null
+    if (!click) { skipped.noClickId++; continue }
+    const dt = formatConversionDateTime(c.conversionDateTime)
+    if (!dt) { skipped.badDate++; continue }
+    conversions.push({
+      ...click,
+      conversionAction: `customers/${customerId}/conversionActions/${actionId}`,
+      conversionDateTime: dt,
+      conversionValue: c.valueHuf,
+      currencyCode: 'HUF',
+      orderId: String(c.orderId),
+    })
+  }
+  return { conversions, skipped }
+}
+
+export function chunk<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size))
+  return out
+}
+
+/** Read uploadClickConversions response: how many of the batch went in, how many failed, and Google's messages. */
+export function parsePartialFailure(resp: unknown, batchLen: number): { uploaded: number; failed: number; messages: string[] } {
+  const r = (resp ?? {}) as { partialFailureError?: { message?: string; details?: Array<{ errors?: Array<{ message?: string; location?: { fieldPathElements?: Array<{ fieldName?: string; index?: number }> } }> }> }; results?: unknown[] }
+  const err = r.partialFailureError
+  if (!err) return { uploaded: batchLen, failed: 0, messages: [] }
+  const idx = new Set<number>()
+  const messages: string[] = []
+  for (const d of err.details ?? []) for (const e of d.errors ?? []) {
+    if (e.message) messages.push(e.message)
+    const el = (e.location?.fieldPathElements ?? []).find((f) => f.fieldName === 'conversions')
+    if (el && typeof el.index === 'number') idx.add(el.index)
+  }
+  if (messages.length === 0 && err.message) messages.push(err.message)
+  let failed = idx.size
+  if (failed === 0) {
+    const ok = (r.results ?? []).filter((x) => x && typeof x === 'object' && Object.keys(x as object).length > 0).length
+    failed = Math.max(1, batchLen - ok)
+  }
+  failed = Math.min(failed, batchLen)
+  return { uploaded: batchLen - failed, failed, messages: [...new Set(messages)].slice(0, 10) }
+}
+
+function isRealDate(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+  const d = new Date(v + 'T00:00:00Z')
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
+}
+
+function printDryRun(method: string, urlPath: string, body: unknown, json: boolean): void {
+  console.log(JSON.stringify({ _dry_run: true, method, url: urlPath, body }, null, json ? undefined : 2))
+}
+
+function buildContext(client: HasznoClient): Command {
+  return addExample(new Command('context')
+    .description('A bolt termékeiből .agents/product-marketing.md készítése a marketing skilleknek (fedezet, breakeven ROAS)')
+    .option('--out <path>', `kimeneti fájl (alapért.: ${DEFAULT_CONTEXT_PATH})`)
+    .option('--vat-basis <basis>', 'gross (bruttó, alapért.: ×1,27) | net', 'gross')
+    .option('--monthly-budget <n>', 'havi hirdetési keret HUF-ban')
+    .option('--force', 'meglévő fájl felülírása')
+    .option('--dry-run', 'csak kiírja a tartalmat, nem ír fájlt')
+    .action(async (opts: { out?: string; vatBasis?: string; monthlyBudget?: string; force?: boolean; dryRun?: boolean }, cmd: Command) => {
+      const json = isJson(cmd)
+      const basis = (opts.vatBasis ?? 'gross').toLowerCase()
+      if (basis !== 'gross' && basis !== 'net') failCli('Hiba: --vat-basis értéke gross vagy net lehet.', 2, { json })
+      let budget: number | undefined
+      if (opts.monthlyBudget !== undefined) {
+        budget = Number(opts.monthlyBudget)
+        if (opts.monthlyBudget.trim() === '' || !Number.isFinite(budget) || budget <= 0) failCli('Hiba: --monthly-budget pozitív szám legyen.', 2, { json })
+      }
+      const target = path.resolve(opts.out ?? DEFAULT_CONTEXT_PATH)
+      if (!opts.dryRun && fs.existsSync(target) && !opts.force) {
+        failCli(`Hiba: ${target} már létezik — felülírás: --force (vagy nézd meg előbb: --dry-run).`, 2, { json, code: 'file_exists' })
+      }
+      let products: Product[]
+      try { products = await client.products.list() } catch (err: unknown) { failCli(err, 1, { json }) }
+      const stats = computeContextStats(products, basis as VatBasis)
+      const content = renderProductMarketing(stats, { vatBasis: basis as VatBasis, monthlyBudget: budget, date: new Date().toISOString().slice(0, 10) })
+      if (opts.dryRun) {
+        if (json) console.log(JSON.stringify({ _dry_run: true, path: target, stats, content }))
+        else console.log(content)
+        return
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, content)
+      emit(json, { path: target, written: true, stats }, () => {
+        console.log(`Kész: ${target}`)
+        console.log(stats.breakevenRoas === null ? 'Fedezeti ROAS: HIÁNYZIK (nincs fedezetadat)' : `Fedezeti ROAS: ${stats.breakevenRoas.toFixed(2)}× (${basis}) · cél-ROAS: ${stats.targetRoas!.toFixed(2)}×`)
+        if (budget === undefined) console.log('Havi keret nincs megadva — add meg: --monthly-budget <n>')
+      })
+    }), 'haszno ads context --monthly-budget 150000 --dry-run')
+}
+
+function buildSyncSpend(client: HasznoClient): Command {
+  return addExample(new Command('sync-spend')
+    .description('Google Shopping költség termékenként → Haszno (írás a Haszno API-ba — szükséges --yes)')
+    .option('--days <n>', 'napok száma (1–3650)', '30')
+    .option('--yes', 'megerősítés nélkül fut le')
+    .option('--dry-run', 'csak kiírja a Haszno-nak küldendő kérést, nem küld semmit')
+    .action(async (opts: WriteOpts & { days?: string }, cmd: Command) => {
+      const json = isJson(cmd)
+      const { from, to } = lastDaysRange(opts.days, json)
+      const ctx = resolveCtx(cmd.optsWithGlobals(), json)
+      const cur = await customerCurrency(ctx, json)
+      if (cur !== 'HUF') failCli(`Hiba: a Google Ads fiók pénzneme ${cur || 'ismeretlen'}, a költség-szinkronhoz HUF szükséges.`, 1, { json, code: 'currency_mismatch' })
+      const gaql = await gaqlRows(ctx,
+        `SELECT segments.product_item_id, metrics.cost_micros, metrics.clicks, metrics.impressions FROM shopping_performance_view WHERE segments.date BETWEEN '${from}' AND '${to}'`, json)
+      const rows = aggregateSpend(gaql, from, to)
+      if (rows.length === 0) {
+        emit(json, { periodFrom: from, periodTo: to, rows: 0, inserted: 0, updated: 0, unknownSkus: [] }, () => console.log(`Nincs Shopping költségadat (${from} – ${to}).`))
+        return
+      }
+      const batches = chunk(rows, SPEND_BATCH_SIZE)
+      if (opts.dryRun) {
+        for (const b of batches) printDryRun('POST', '/api/ads/spend', { rows: b }, json)
+        return
+      }
+      await confirmWrite(json, opts, `${rows.length} termék Google-költségének (${from} – ${to}) mentése a Haszno-ba?`)
+      let inserted = 0
+      let updated = 0
+      const unknown = new Set<string>()
+      for (const b of batches) {
+        let res
+        try { res = await client.ads.pushSpend(b) } catch (err: unknown) { failCli(err, 1, { json }) }
+        inserted += res.inserted ?? 0
+        updated += res.updated ?? 0
+        for (const u of res.unknownSkus ?? []) unknown.add(u)
+      }
+      const unknownSkus = [...unknown]
+      emit(json, { periodFrom: from, periodTo: to, rows: rows.length, inserted, updated, unknownSkus }, () => {
+        console.log(`Költség szinkronizálva (${from} – ${to}): ${rows.length} termék — új: ${inserted}, frissítve: ${updated}.`)
+        if (unknownSkus.length) console.log(`Ismeretlen SKU-k (${unknownSkus.length}): ${unknownSkus.slice(0, 20).join(', ')}${unknownSkus.length > 20 ? ', …' : ''}`)
+      })
+    }), 'haszno ads sync-spend --days 30 --dry-run')
+}
+
+function buildConversions(client: HasznoClient): Command {
+  const conv = new Command('conversions').description('Offline konverziók: Haszno profit feltöltése a Google Ads-be')
+
+  conv.addCommand(addExample(new Command('setup')
+    .description('„Haszno profit” konverziós művelet létrehozása (UPLOAD_CLICKS) vagy a meglévő azonosítójának kiírása')
+    .option('--name <name>', 'a konverziós művelet neve', 'Haszno profit')
+    .option('--yes', 'megerősítés nélkül fut le')
+    .option('--dry-run', 'csak kiírja a kérést, nem küld semmit')
+    .action(async (opts: WriteOpts & { name?: string }, cmd: Command) => {
+      const json = isJson(cmd)
+      const name = (opts.name ?? 'Haszno profit').trim()
+      if (!name || chars(name) > 100 || /['"\\\n\r]/.test(name)) failCli('Hiba: --name 1–100 karakter, idézőjel és fordított törtvonal nélkül.', 2, { json })
+      const ctx = resolveCtx(cmd.optsWithGlobals(), json)
+      const found = await gaqlRows(ctx,
+        `SELECT conversion_action.id, conversion_action.name, conversion_action.status FROM conversion_action WHERE conversion_action.name = '${name}' AND conversion_action.status != 'REMOVED'`, json)
+      const existing = found[0]?.conversionAction
+      if (existing?.id !== undefined) {
+        const id = String(existing.id)
+        emit(json, { id, name, created: false }, () => console.log(`Már létezik: „${name}” — konverziós művelet azonosító: ${id}`))
+        return
+      }
+      const body = { operations: [{ create: {
+        name, type: 'UPLOAD_CLICKS', category: 'PURCHASE', status: 'ENABLED',
+        valueSettings: { defaultCurrencyCode: 'HUF', alwaysUseDefaultValue: false },
+      } }] }
+      const out = await doWrite({ ctx, json, opts, question: `Létrehozzam a „${name}” konverziós műveletet?`, apiPath: `/customers/${ctx.customerId}/conversionActions:mutate`, body })
+      if (out === undefined) return
+      const rn = (out as { results?: Array<{ resourceName?: string }> }).results?.[0]?.resourceName
+      const id = rn?.split('/').pop() ?? null
+      emit(json, { id, name, created: true, resourceName: rn ?? null }, () => console.log(`Konverziós művelet létrehozva: „${name}” — azonosító: ${id ?? '(ismeretlen)'}`))
+    }), 'haszno ads conversions setup --name "Haszno profit" --dry-run'))
+
+  conv.addCommand(addExample(new Command('upload')
+    .description('Haszno-rendelések profitjának feltöltése offline konverzióként (írás a Google-be — szükséges --yes)')
+    .requiredOption('--action <conversionActionId>', 'konverziós művelet azonosító (lásd: conversions setup)')
+    .requiredOption('--since <YYYY-MM-DD>', 'ettől a naptól (max. 90 napos tartomány)')
+    .option('--until <YYYY-MM-DD>', 'eddig a napig')
+    .option('--validate-only', 'Google validateOnly: csak ellenőriztet, nem tölt fel')
+    .option('--yes', 'megerősítés nélkül fut le')
+    .option('--dry-run', 'csak kiírja a kéréseket, nem küld a Google-nek')
+    .action(async (opts: WriteOpts & { action: string; since: string; until?: string; validateOnly?: boolean }, cmd: Command) => {
+      const json = isJson(cmd)
+      requireId(opts.action, 'a konverziós művelet azonosítója', json)
+      if (!isRealDate(opts.since)) failCli('Hiba: --since formátuma YYYY-MM-DD legyen.', 2, { json })
+      if (opts.until !== undefined && !isRealDate(opts.until)) failCli('Hiba: --until formátuma YYYY-MM-DD legyen.', 2, { json })
+      const ctx = resolveCtx(cmd.optsWithGlobals(), json)
+      let res
+      try { res = await client.ads.listConversions({ since: opts.since, until: opts.until }) } catch (err: unknown) { failCli(err, 1, { json }) }
+      const { conversions, skipped: localSkipped } = buildClickConversions(ctx.customerId, opts.action, res.conversions ?? [])
+      const skipped = { ...(res.skipped ?? { noProfit: 0, cancelled: 0 }), ...localSkipped }
+      const skippedTotal = Object.values(skipped).reduce((a, b) => a + b, 0)
+      if (conversions.length === 0) {
+        emit(json, { uploaded: 0, failed: 0, skipped, validateOnly: opts.validateOnly === true }, () => console.log(`Nincs feltölthető konverzió (kihagyva: ${skippedTotal}).`))
+        return
+      }
+      let uploaded = 0
+      let failed = 0
+      const messages: string[] = []
+      let first = true
+      for (const batch of chunk(conversions, CONVERSION_BATCH_SIZE)) {
+        const body: Record<string, unknown> = { conversions: batch, partialFailure: true }
+        if (opts.validateOnly) body['validateOnly'] = true
+        const out = await doWrite({
+          ctx, json, opts,
+          question: `${conversions.length} offline konverzió feltöltése a Google Ads-be (művelet: ${opts.action})?`,
+          apiPath: `/customers/${ctx.customerId}:uploadClickConversions`, body,
+          skipConfirm: opts.validateOnly === true || !first,
+        })
+        first = false
+        if (out === undefined) continue
+        const p = parsePartialFailure(out, batch.length)
+        uploaded += p.uploaded
+        failed += p.failed
+        messages.push(...p.messages)
+      }
+      if (opts.dryRun) return
+      const validateOnly = opts.validateOnly === true
+      emit(json, { validateOnly, uploaded, failed, skipped, errors: [...new Set(messages)].slice(0, 20) }, () => {
+        console.log(`${validateOnly ? 'Validálva (nem töltődött fel)' : 'Feltöltve'}: ${uploaded} · részleges hiba: ${failed} · kihagyva: ${skippedTotal} ` +
+          `(profit nélkül: ${skipped.noProfit}, törölt: ${skipped.cancelled}, kattintásazonosító nélkül: ${skipped.noClickId})`)
+        for (const m of [...new Set(messages)].slice(0, 10)) console.log(`  hiba: ${m}`)
+      })
+      if (failed > 0) exitCli(1)
+    }), 'haszno ads conversions upload --action 123456789 --since 2026-12-01 --dry-run'))
+  return conv
+}
+
+// ---------------------------------------------------------------------------
 // Register
 // ---------------------------------------------------------------------------
 
@@ -929,6 +1301,7 @@ export function registerAdsCommands(program: Command, client: HasznoClient): voi
     .description('Google Ads kampányok beállítása és kezelése a helyi gépről (a Google adatok nem hagyják el a gépet)')
     .option('--customer <id>', 'Google Ads ügyfélazonosító (felülírja a konfigot és a GOOGLE_ADS_CUSTOMER_ID-t)')
   addExample(ads, 'haszno ads setup --customer 123-456-7890 && haszno ads report --json')
+  ads.addHelpText('after', '\nHaszno-adatok és offline konverziók:\n  haszno ads context --monthly-budget 150000      (.agents/product-marketing.md)\n  haszno ads sync-spend --days 30 --yes           (Shopping költség → Haszno)\n  haszno ads conversions upload --action <id> --since 2026-12-01 --yes\n')
 
   ads.addCommand(buildSetup())
   ads.addCommand(buildStatus())
@@ -939,6 +1312,9 @@ export function registerAdsCommands(program: Command, client: HasznoClient): voi
   ads.addCommand(buildBudgets())
   ads.addCommand(buildKeywords())
   ads.addCommand(buildReport())
+  ads.addCommand(buildContext(client))
+  ads.addCommand(buildSyncSpend(client))
+  ads.addCommand(buildConversions(client))
 
   program.addCommand(ads)
 }

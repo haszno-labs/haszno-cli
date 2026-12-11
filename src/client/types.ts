@@ -706,3 +706,38 @@ export interface BookingAppointment {
   notes?: string | null
   createdAt: string
 }
+
+// ── Ads (Google Ads ↔ Haszno) ───────────────────────────────────────────────
+
+export interface AdSpendRow {
+  sku: string
+  platform: 'google' | 'meta' | 'egyeb'
+  periodFrom: string
+  periodTo: string
+  spendHuf: number
+  clicks?: number
+  impressions?: number
+}
+
+export interface AdSpendResult {
+  inserted: number
+  updated: number
+  unknownSkus: string[]
+}
+
+export interface AdConversion {
+  orderId: number
+  externalId: string | null
+  gclid: string | null
+  gbraid: string | null
+  wbraid: string | null
+  conversionDateTime: string
+  valueHuf: number
+  valueBasis: string
+  currency: string
+}
+
+export interface AdConversionsResult {
+  conversions: AdConversion[]
+  skipped: { noProfit: number; cancelled: number }
+}
