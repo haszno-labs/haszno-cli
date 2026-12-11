@@ -430,7 +430,6 @@ function createLegacyClient(opts) {
       cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
       resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o)
     },
-    // booking.* requires a shop token — legacy keys have no access
     ads: {
       listConversions: (params) => {
         const qs = new URLSearchParams({ since: params.since });
@@ -439,6 +438,7 @@ function createLegacyClient(opts) {
       },
       pushSpend: (rows) => post("/api/ads/spend", { rows }, { ...o, retry: false })
     },
+    // booking.* requires a shop token — legacy keys have no access
     booking: {
       getSetup: notSupportedLegacy("booking.getSetup"),
       applySetup: notSupportedLegacy("booking.applySetup"),
@@ -9761,7 +9761,7 @@ function parsePartialFailure(resp, batchLen) {
     if (e.message && !isDup) messages.push(e.message);
   }
   for (const i of idx) dupIdx.delete(i);
-  if (idx.size === 0 && dupIdx.size > 0) {
+  if (idx.size === 0 && dupIdx.size > 0 && messages.length === 0) {
     return { uploaded: batchLen - dupIdx.size, failed: 0, alreadyUploaded: dupIdx.size, messages: [] };
   }
   if (messages.length === 0 && err.message) messages.push(err.message);

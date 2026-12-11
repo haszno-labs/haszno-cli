@@ -1115,7 +1115,7 @@ export function parsePartialFailure(resp: unknown, batchLen: number): { uploaded
     if (e.message && !isDup) messages.push(e.message)
   }
   for (const i of idx) dupIdx.delete(i)
-  if (idx.size === 0 && dupIdx.size > 0) {
+  if (idx.size === 0 && dupIdx.size > 0 && messages.length === 0) {
     return { uploaded: batchLen - dupIdx.size, failed: 0, alreadyUploaded: dupIdx.size, messages: [] }
   }
   if (messages.length === 0 && err.message) messages.push(err.message)

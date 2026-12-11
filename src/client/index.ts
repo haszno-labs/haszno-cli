@@ -743,7 +743,6 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       resume: (moduleId: string) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
     },
 
-    // booking.* requires a shop token — legacy keys have no access
     ads: {
       listConversions: (params: { since: string; until?: string }) => {
         const qs = new URLSearchParams({ since: params.since })
@@ -753,6 +752,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       pushSpend: (rows: AdSpendRow[]) => post('/api/ads/spend', { rows }, { ...o, retry: false }),
     },
 
+    // booking.* requires a shop token — legacy keys have no access
     booking: {
       getSetup: notSupportedLegacy('booking.getSetup'),
       applySetup: notSupportedLegacy('booking.applySetup'),
