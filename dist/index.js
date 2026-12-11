@@ -54,7 +54,7 @@ var package_default = {
     test: "vitest run --passWithNoTests"
   },
   dependencies: {
-    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@vercel/blob": "^2.9.0",
     commander: "^12.1.0",
     zod: "^4.0"
@@ -8989,11 +8989,12 @@ function createAdsMcpServer(client2, version) {
   server.registerTool("ads_query", { description: `Run a read-only GAQL query. Only SELECT statements are accepted; at most ${QUERY_ROW_CAP} rows are returned.`, inputSchema: { gaql: z.string().describe("GAQL SELECT query") }, annotations: READ }, ({ gaql }) => guarded(async () => {
     if (!/^\s*select\b/i.test(gaql)) throw new ToolError("invalid_input", "Csak SELECT GAQL lek\xE9rdez\xE9s enged\xE9lyezett.");
     const ctx = mcpCtx();
-    const rows = await gaqlRows(ctx, gaql, true);
+    const q = /\blimit\s+\d+\s*$/i.test(gaql.trim()) ? gaql : `${gaql.trim()} LIMIT ${QUERY_ROW_CAP + 1}`;
+    const rows = await gaqlRows(ctx, q, true);
     return { rows: rows.slice(0, QUERY_ROW_CAP), total: rows.length, truncated: rows.length > QUERY_ROW_CAP };
   }));
   server.registerTool("ads_context_preview", { description: "Preview of the product-marketing.md context (margin, breakeven/target ROAS) built from the shop products. Dry-run: nothing is written to disk.", inputSchema: {}, annotations: READ }, () => guarded(async () => {
-    const customer = readConfig().customerId;
+    const customer = normalizeCustomerId(process.env["GOOGLE_ADS_CUSTOMER_ID"]) ?? readConfig().customerId;
     const products = await client2.products.list();
     const stats = computeContextStats(products, "gross");
     const content = renderProductMarketing(stats, { vatBasis: "gross", monthlyBudget: customer ? monthlyBudgetFor(customer) : void 0, date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) });
@@ -9032,6 +9033,7 @@ function createAdsMcpServer(client2, version) {
   }));
   server.registerTool("ads_negative_keywords_add", { description: "Add negative keywords to a campaign (idempotent: keywords already excluded are skipped). execute=false returns the dry-run plan.", inputSchema: { campaignId: idField("Campaign id"), keywords: z.array(z.string()).min(1).describe("Negative keywords"), match: z.enum(["phrase", "exact", "broad"]).default("phrase"), execute }, annotations: WRITE }, ({ campaignId, keywords, match: m, execute: run2 }) => guarded(async () => {
     const cid = requireId(id(campaignId), "a kamp\xE1nyazonos\xEDt\xF3", true);
+    if (keywords.some((k) => k.includes(","))) throw new ToolError("invalid_input", "Egy kulcssz\xF3 nem tartalmazhat vessz\u0151t \u2014 add meg k\xFCl\xF6n elemk\xE9nt.");
     const list = parseKeywordList(keywords.join(","), true);
     if (list.length === 0) throw new ToolError("invalid_input", "Legal\xE1bb egy kiz\xE1r\xF3 kulcssz\xF3 sz\xFCks\xE9ges.");
     const match = parseMatch(m, true);

@@ -24,7 +24,7 @@ import {
   buildClickConversions, buildConversionAdjustments, buildDryRunPreview, campaignEnableGuard, chunk, classifyPartialFailure,
   computeContextStats, customerCurrency, dateFilter, defaultSkillsDir, evaluateBudgetGuard, fetchPerf, gaqlRows, getAccessToken,
   guardLabel, keywordPerformanceGaql, lastDaysRange, loadSpendRows, monthlyBudgetFor, parseKeywordList, parseMatch,
-  parsePartialFailure, readBudget, readConfig, renderProductMarketing, reportTotals, requireId, resolveCtx, resolveMaxDaily,
+  parsePartialFailure, normalizeCustomerId, readBudget, readConfig, renderProductMarketing, reportTotals, requireId, resolveCtx, resolveMaxDaily,
   shapeCampaignList, shapeKeywords, toMicros, validateWindow, DEFAULT_CONTEXT_PATH,
 } from './ads.js'
 import type { AdsCtx, BudgetGuardResult } from './ads.js'
@@ -165,12 +165,14 @@ export function createAdsMcpServer(client: HasznoClient, version: string): McpSe
   server.registerTool('ads_query', { description: `Run a read-only GAQL query. Only SELECT statements are accepted; at most ${QUERY_ROW_CAP} rows are returned.`, inputSchema: { gaql: z.string().describe('GAQL SELECT query') }, annotations: READ }, ({ gaql }) => guarded(async () => {
     if (!/^\s*select\b/i.test(gaql)) throw new ToolError('invalid_input', 'Csak SELECT GAQL lekérdezés engedélyezett.')
     const ctx = mcpCtx()
-    const rows = await gaqlRows(ctx, gaql, true)
+    // Cap at the source: without its own LIMIT, an agent's SELECT would page through the whole result set.
+    const q = /\blimit\s+\d+\s*$/i.test(gaql.trim()) ? gaql : `${gaql.trim()} LIMIT ${QUERY_ROW_CAP + 1}`
+    const rows = await gaqlRows(ctx, q, true)
     return { rows: rows.slice(0, QUERY_ROW_CAP), total: rows.length, truncated: rows.length > QUERY_ROW_CAP }
   }))
 
   server.registerTool('ads_context_preview', { description: 'Preview of the product-marketing.md context (margin, breakeven/target ROAS) built from the shop products. Dry-run: nothing is written to disk.', inputSchema: {}, annotations: READ }, () => guarded(async () => {
-    const customer = readConfig().customerId
+    const customer = normalizeCustomerId(process.env['GOOGLE_ADS_CUSTOMER_ID']) ?? readConfig().customerId
     const products = await client.products.list()
     const stats = computeContextStats(products, 'gross')
     const content = renderProductMarketing(stats, { vatBasis: 'gross', monthlyBudget: customer ? monthlyBudgetFor(customer) : undefined, date: new Date().toISOString().slice(0, 10) })
@@ -211,6 +213,8 @@ export function createAdsMcpServer(client: HasznoClient, version: string): McpSe
 
   server.registerTool('ads_negative_keywords_add', { description: 'Add negative keywords to a campaign (idempotent: keywords already excluded are skipped). execute=false returns the dry-run plan.', inputSchema: { campaignId: idField('Campaign id'), keywords: z.array(z.string()).min(1).describe('Negative keywords'), match: z.enum(['phrase', 'exact', 'broad']).default('phrase'), execute }, annotations: WRITE }, ({ campaignId, keywords, match: m, execute: run }) => guarded(async () => {
     const cid = requireId(id(campaignId), 'a kampányazonosító', true)
+    // Each array element is one keyword: a comma inside it is rejected, never split into several negatives.
+    if (keywords.some((k) => k.includes(','))) throw new ToolError('invalid_input', 'Egy kulcsszó nem tartalmazhat vesszőt — add meg külön elemként.')
     const list = parseKeywordList(keywords.join(','), true)
     if (list.length === 0) throw new ToolError('invalid_input', 'Legalább egy kizáró kulcsszó szükséges.')
     const match = parseMatch(m, true)

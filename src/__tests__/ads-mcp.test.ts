@@ -120,6 +120,20 @@ describe('read tools', () => {
     expect(r.data.rows).toHaveLength(1000)
     expect(r.data.truncated).toBe(true)
     expect(r.data.total).toBe(1200)
+    const sent = JSON.parse(String((fetchMock.mock.calls.at(-1)![1] as RequestInit).body)).query as string
+    expect(sent).toBe('SELECT x FROM y LIMIT 1001')
+  })
+
+  it('ads_query keeps an explicit LIMIT', async () => {
+    await call('ads_query', { gaql: 'SELECT x FROM y LIMIT 5' })
+    const sent = JSON.parse(String((fetchMock.mock.calls.at(-1)![1] as RequestInit).body)).query as string
+    expect(sent).toBe('SELECT x FROM y LIMIT 5')
+  })
+
+  it('a negative keyword with a comma is rejected, not split', async () => {
+    const r = await call('ads_negative_keywords_add', { campaignId: '7', keywords: ['olcsó, használt'] })
+    expect(r.isError).toBe(true)
+    expect(r.data.error).toBe('invalid_input')
   })
 
   it('ads_report returns campaigns, wasteful flag and conversionTracking', async () => {
