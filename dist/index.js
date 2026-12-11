@@ -10424,7 +10424,8 @@ function extractVideoUrl(value) {
       const videoExtension = /\.(mp4|mov)$/i.exec(pathname)?.[1].toLowerCase();
       const urlKey = /^(?:(?:video|result|raw|min|download)[_-]?)?url$/i.test(key);
       const preview = /\.(png|jpe?g|webp|gif)$/i.test(pathname) || /thumb|preview|poster/i.test(key);
-      if (!videoExtension && !(inVideo && (urlKey || /^video$/i.test(key)) && !preview)) return;
+      const explicitVideoKey = /^video[_-]?(?:url|download[_-]?url)$/i.test(key);
+      if (!videoExtension && !((explicitVideoKey || inVideo && (urlKey || /^video$/i.test(key))) && !preview)) return;
       let score = videoExtension === "mp4" ? 4 : 0;
       if (/video/i.test(key)) score += 2;
       if (/url$/i.test(key)) score += 1;

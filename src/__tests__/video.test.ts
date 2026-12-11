@@ -230,6 +230,10 @@ describe('helpers', () => {
     expect(extractVideoUrl({ result: ['https://cdn.example/out.webm?token=example'] })).toBeUndefined()
   })
 
+  it('extractVideoUrl accepts an extensionless URL under an explicit video_url key', () => {
+    expect(extractVideoUrl({ video_url: 'https://cdn.example/signed-download' })).toBe('https://cdn.example/signed-download')
+  })
+
   it('extractVideoUrl accepts an extensionless URL inside a video object', () => {
     const url = 'https://cdn.example/signed-download'
     expect(extractVideoUrl({ result: { videos: [{ page_url: 'https://higgsfield.ai/jobs/j1', url }] } })).toBe(url)
