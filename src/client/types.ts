@@ -739,5 +739,37 @@ export interface AdConversion {
 
 export interface AdConversionsResult {
   conversions: AdConversion[]
-  skipped: { noProfit: number; cancelled: number }
+  skipped: { noProfit: number; cancelled: number; alreadyUploaded?: number }
+}
+
+export interface AdUploadedItem {
+  orderId: number
+  valueHuf: number
+}
+
+export interface AdAdjustment {
+  orderId: number
+  gclid: string | null
+  gbraid: string | null
+  wbraid: string | null
+  conversionDateTime: string
+  type: 'RETRACTION' | 'RESTATEMENT'
+  valueHuf?: number
+  previousValueHuf?: number
+  currency: string
+}
+
+export interface AdAdjustmentsResult {
+  adjustments: AdAdjustment[]
+}
+
+export interface AdAdjustedItem {
+  orderId: number
+  type: 'RETRACTION' | 'RESTATEMENT'
+  valueHuf?: number
+}
+
+export interface AdLedgerResult {
+  recorded: number
+  unknownOrderIds: number[]
 }

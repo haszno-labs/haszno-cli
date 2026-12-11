@@ -300,10 +300,15 @@ haszno ads context --monthly-budget 150000                            # .agents/
 haszno ads sync-spend --days 30 --yes                                 # termékenkénti Google Shopping költség → Haszno (csak HUF fiók; --dry-run)
 haszno ads conversions setup --yes                                    # létrehozza a „Haszno profit” UPLOAD_CLICKS konverziós műveletet (vagy kiírja a meglévő azonosítóját)
 haszno ads conversions upload --action 123456789 --since 2026-12-01 --yes   # offline konverziók a rendelés profitjával (gclid/gbraid/wbraid, 2000-es kötegek; --validate-only, --dry-run)
+haszno ads conversions adjust --action 123456789 --since 2026-12-01 --yes   # már feltöltött konverziók visszavonása / értékmódosítása (storno, visszaküldés, változott profit); --validate-only, --dry-run
+haszno ads setup --customer 123-456-7890 --monthly-budget 300000     # napi felső korlát = havi / 30,4 (lásd Költségkeret-védelem)
 ```
 
 - Token: `GOOGLE_ADS_TOKEN`, különben `gcloud auth application-default print-access-token`. Opcionális: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, `GOOGLE_CLOUD_PROJECT`.
-- Minden írás (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`, `conversions setup|upload`, `sync-spend`) `--yes`-t kér (vagy interaktív megerősítést; `--json` módban mindig `--yes`). A `--dry-run` a pontos kérést írja ki maszkolt tokennel, és semmit nem küld.
+- Minden írás (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`, `conversions setup|upload|adjust`, `sync-spend`) `--yes`-t kér (vagy interaktív megerősítést; `--json` módban mindig `--yes`). A `--dry-run` a pontos kérést írja ki maszkolt tokennel, és semmit nem küld.
+- **Költségkeret-védelem** — a `budgets update`, `campaigns enable` és `campaigns create` beolvassa a jelenlegi napi keretet, és a megerősítő kérdésben, a `--dry-run`-ban és a `--json`-ban `régi → új (×szorzó)` formában mutatja. 2-es kilépési kóddal (`budget_guard`) elutasít, hacsak nincs `--force-budget`, ha: az új napi keret több mint 3×-osa a réginek; meghaladja a napi felső korlátot (`HASZNO_ADS_MAX_DAILY_BUDGET`, különben az `ads setup --monthly-budget <n>` által mentett `monthlyBudget / 30,4`, különben nincs korlát); vagy a költségkeret több kampány között megosztott (kiírja a kampányokat).
+- A `keywords negative add` idempotens: a kampányban már szereplő kulcsszavakat kihagyja, a Google duplikátum-hibáit „már szerepelt”-nek veszi, csak valódi hiba ad 1-es kilépési kódot.
+- Konverzió-nyilvántartás: a `conversions upload` rögzíti a Haszno-ban, amit a Google elfogadott (vagy már ismert), így az újrafuttatás kihagyja; a `conversions adjust` visszavonja / módosítja azokat, ahol a rendelés törölt/visszaküldött lett, vagy változott a profit. Ha egy későbbi köteg hibázik, a kész kötegek összegzése akkor is kiíródik (`aborted: true`, 1-es kilépési kód).
 - A `haszno ads --help` minden parancsot példával listáz. Forrás: [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
 
 ## Előnézet — nyilvános link a helyi alkalmazásodhoz

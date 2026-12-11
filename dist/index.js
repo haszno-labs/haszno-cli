@@ -25,7 +25,7 @@ import { Command as Command4, CommanderError } from "commander";
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.12.0",
+  version: "0.13.0",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -241,7 +241,14 @@ function createShopTokenClient(opts) {
         if (params.until) qs.set("until", params.until);
         return get(`/api/ads/conversions?${qs.toString()}`, o);
       },
-      pushSpend: (rows) => post("/api/ads/spend", { rows }, { ...o, retry: false })
+      pushSpend: (rows) => post("/api/ads/spend", { rows }, { ...o, retry: false }),
+      recordUploaded: (items) => post("/api/ads/conversions/uploaded", { items }, { ...o, retry: false }),
+      listAdjustments: (params) => {
+        const qs = new URLSearchParams({ since: params.since });
+        if (params.until) qs.set("until", params.until);
+        return get(`/api/ads/conversions/adjustments?${qs.toString()}`, o);
+      },
+      recordAdjusted: (items) => post("/api/ads/conversions/adjusted", { items }, { ...o, retry: false })
     },
     booking: {
       getSetup: () => get("/api/agent/booking/setup", o),
@@ -437,7 +444,14 @@ function createLegacyClient(opts) {
         if (params.until) qs.set("until", params.until);
         return get(`/api/ads/conversions?${qs.toString()}`, o);
       },
-      pushSpend: (rows) => post("/api/ads/spend", { rows }, { ...o, retry: false })
+      pushSpend: (rows) => post("/api/ads/spend", { rows }, { ...o, retry: false }),
+      recordUploaded: (items) => post("/api/ads/conversions/uploaded", { items }, { ...o, retry: false }),
+      listAdjustments: (params) => {
+        const qs = new URLSearchParams({ since: params.since });
+        if (params.until) qs.set("until", params.until);
+        return get(`/api/ads/conversions/adjustments?${qs.toString()}`, o);
+      },
+      recordAdjusted: (items) => post("/api/ads/conversions/adjusted", { items }, { ...o, retry: false })
     },
     // booking.* requires a shop token — legacy keys have no access
     booking: {
@@ -8996,9 +9010,20 @@ function scrub(text, token) {
   }
   return out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer ***");
 }
-async function adsSend(ctx, method, apiPath, body, json) {
+var AdsCallError = class extends Error {
+  constructor(message, code) {
+    super(message);
+    this.code = code;
+  }
+  code;
+};
+async function adsSend(ctx, method, apiPath, body, json, throws = false) {
+  const failCli2 = (msg, exitCode, o) => {
+    if (throws) throw new AdsCallError(String(msg), o.code);
+    return failCli(msg, exitCode, o);
+  };
   const token = await getAccessToken();
-  if (!token) failCli(NO_TOKEN_MSG, 1, { json, code: "no_token" });
+  if (!token) failCli2(NO_TOKEN_MSG, 1, { json, code: "no_token" });
   let res;
   let text;
   try {
@@ -9010,7 +9035,7 @@ async function adsSend(ctx, method, apiPath, body, json) {
     });
     text = await res.text();
   } catch (err) {
-    failCli(scrub(err instanceof Error ? err.message : String(err), token), 1, { json, code: "network_error" });
+    failCli2(scrub(err instanceof Error ? err.message : String(err), token), 1, { json, code: "network_error" });
   }
   let parsed;
   try {
@@ -9022,7 +9047,7 @@ async function adsSend(ctx, method, apiPath, body, json) {
     const e = (Array.isArray(parsed) ? parsed[0] : parsed)?.error;
     const details = (e?.details ?? []).flatMap((d) => d.errors ?? []).map((x) => x.message).filter(Boolean);
     const msg = [e?.message ?? text.slice(0, 300), ...details].join(" \u2014 ");
-    failCli(`Google Ads API hiba (HTTP ${res.status}): ${scrub(msg, token)}`, 1, { json, code: "google_ads_error" });
+    failCli2(`Google Ads API hiba (HTTP ${res.status}): ${scrub(msg, token)}`, 1, { json, code: "google_ads_error" });
   }
   return parsed;
 }
@@ -9129,17 +9154,94 @@ async function doWrite(o) {
       method: "POST",
       url,
       headers: maskHeaders(buildHeaders(o.ctx, "***")),
-      body: o.body
+      body: o.body,
+      ...o.guard !== void 0 && { guard: o.guard }
     };
     console.log(JSON.stringify(preview, null, o.json ? void 0 : 2));
     return void 0;
   }
   if (!o.skipConfirm) await confirmWrite(o.json, o.opts, o.question);
-  return adsSend(o.ctx, "POST", o.apiPath, o.body, o.json);
+  return adsSend(o.ctx, "POST", o.apiPath, o.body, o.json, o.throws === true);
 }
 function emit(json, data, human) {
   if (json) console.log(JSON.stringify(data));
   else human();
+}
+var BUDGET_MULTIPLIER_LIMIT = 3;
+var DAYS_PER_MONTH = 30.4;
+function monthlyBudgetFor(customerId) {
+  const cfg = readConfig();
+  return cfg.customerId === customerId ? cfg.monthlyBudget : void 0;
+}
+function resolveMaxDaily(json, cfgMonthly) {
+  const env = process.env["HASZNO_ADS_MAX_DAILY_BUDGET"]?.trim();
+  if (env) {
+    const m = toMicros(env);
+    if (m === null || BigInt(m) <= 0n) failCli("Hiba: a HASZNO_ADS_MAX_DAILY_BUDGET pozit\xEDv sz\xE1m legyen.", 2, { json });
+    return { micros: BigInt(m), source: "env" };
+  }
+  if (typeof cfgMonthly === "number" && Number.isFinite(cfgMonthly) && cfgMonthly > 0) {
+    return { micros: BigInt(Math.round(cfgMonthly / DAYS_PER_MONTH * 1e6)), source: "monthlyBudget" };
+  }
+  return null;
+}
+function evaluateBudgetGuard(i) {
+  const oldMicros = i.oldMicros ?? null;
+  const neu = BigInt(i.newMicros);
+  const old = oldMicros === null ? null : BigInt(oldMicros);
+  const multiplier = old !== null && old > 0n ? Number(neu) / Number(old) : null;
+  const violations = [];
+  const fmt4 = (m) => (Number(m) / 1e6).toLocaleString("hu-HU", { maximumFractionDigits: 2 });
+  if (old !== null && old > 0n && neu > old * BigInt(BUDGET_MULTIPLIER_LIMIT)) {
+    violations.push({ code: "multiplier", message: `a napi keret t\xF6bb mint ${BUDGET_MULTIPLIER_LIMIT}-szoros\xE1ra n\u0151ne (${fmt4(old)} \u2192 ${fmt4(neu)}, \xD7${multiplier.toFixed(2)})` });
+  }
+  if (i.maxDaily && neu > i.maxDaily.micros) {
+    violations.push({ code: "max_daily", message: `a napi keret (${fmt4(neu)}) meghaladja a napi fels\u0151 korl\xE1tot (${fmt4(i.maxDaily.micros)}; forr\xE1s: ${i.maxDaily.source === "env" ? "HASZNO_ADS_MAX_DAILY_BUDGET" : "havi keret / 30,4"})` });
+  }
+  const sharedCampaigns = i.sharedCampaigns ?? [];
+  if (i.shared) {
+    violations.push({ code: "shared", message: `megosztott k\xF6lts\xE9gkeret${sharedCampaigns.length ? `, t\xF6bb kamp\xE1ny haszn\xE1lja: ${sharedCampaigns.join(", ")}` : ""}` });
+  }
+  return {
+    oldMicros,
+    newMicros: i.newMicros,
+    old: old === null ? null : Number(old) / 1e6,
+    new: Number(neu) / 1e6,
+    multiplier,
+    maxDaily: i.maxDaily ? Number(i.maxDaily.micros) / 1e6 : null,
+    maxDailySource: i.maxDaily?.source ?? null,
+    shared: i.shared === true,
+    sharedCampaigns,
+    violations,
+    forced: false
+  };
+}
+function guardLabel(g) {
+  const f = (n) => n.toLocaleString("hu-HU", { maximumFractionDigits: 2 });
+  if (g.old === null) return `napi keret: ${f(g.new)}`;
+  const mult = g.multiplier === null ? "" : ` (\xD7${g.multiplier.toLocaleString("hu-HU", { maximumFractionDigits: 2 })})`;
+  return `napi keret: ${f(g.old)} \u2192 ${f(g.new)}${mult}`;
+}
+function enforceBudgetGuard(json, g, force) {
+  if (g.violations.length === 0) return g;
+  if (!force) {
+    failCli(`K\xF6lts\xE9gkeret-v\xE9delem: ${g.violations.map((v) => v.message).join("; ")}. Sz\xE1nd\xE9kos m\xF3dos\xEDt\xE1shoz add meg: --force-budget`, 2, { json, code: "budget_guard", hint: "\xDAjrafuttat\xE1s: --force-budget" });
+  }
+  if (!json) process.stderr.write(`Figyelem (--force-budget): ${g.violations.map((v) => v.message).join("; ")}
+`);
+  return { ...g, forced: true };
+}
+async function readBudget(ctx, budgetId, json) {
+  const rows = await gaqlRows(ctx, `SELECT campaign_budget.id, campaign_budget.amount_micros, campaign_budget.explicitly_shared FROM campaign_budget WHERE campaign_budget.id = ${budgetId}`, json);
+  const b = rows[0]?.campaignBudget;
+  if (!b) failCli(`Hiba: a(z) ${budgetId} k\xF6lts\xE9gkeret nem tal\xE1lhat\xF3.`, 1, { json, code: "budget_not_found" });
+  const shared = b.explicitlyShared === true;
+  let campaigns = [];
+  if (shared) {
+    const cr = await gaqlRows(ctx, `SELECT campaign.id, campaign.name FROM campaign WHERE campaign_budget.id = ${budgetId} AND campaign.status != 'REMOVED'`, json);
+    campaigns = cr.map((r) => `${r.campaign?.name ?? ""} (#${r.campaign?.id ?? "?"})`);
+  }
+  return { budgetId, amountMicros: String(b.amountMicros ?? "0"), shared, campaigns };
 }
 function buildCreateBody(customerId, p, validateOnly = false) {
   const c = `customers/${customerId}`;
@@ -9222,7 +9324,7 @@ function deriveFromProducts(products, top, minMargin) {
   return { products: eligible, keywords, headlines: headlines.slice(0, 15), descriptions };
 }
 function buildSetup() {
-  return addExample(new Command2("setup").description("Google Ads \xFCgyf\xE9l be\xE1ll\xEDt\xE1sa \xE9s ellen\u0151rz\xE9se (a --customer a csoport kapcsol\xF3ja)").option("--login-customer <id>", "manager (MCC) \xFCgyf\xE9lazonos\xEDt\xF3").option("--project <gcpProject>", "Google Cloud projekt (x-goog-user-project)").option("--no-check", "ne h\xEDvja meg a Google Ads API-t ellen\u0151rz\xE9sre").action(async (opts, cmd) => {
+  return addExample(new Command2("setup").description("Google Ads \xFCgyf\xE9l be\xE1ll\xEDt\xE1sa \xE9s ellen\u0151rz\xE9se (a --customer a csoport kapcsol\xF3ja)").option("--login-customer <id>", "manager (MCC) \xFCgyf\xE9lazonos\xEDt\xF3").option("--project <gcpProject>", "Google Cloud projekt (x-goog-user-project)").option("--monthly-budget <n>", "havi hirdet\xE9si keret a fi\xF3k p\xE9nznem\xE9ben (a napi keret fels\u0151 korl\xE1tja: keret/30,4)").option("--no-check", "ne h\xEDvja meg a Google Ads API-t ellen\u0151rz\xE9sre").action(async (opts, cmd) => {
     const o = cmd.optsWithGlobals();
     const json = o.json === true;
     if (!o.customer) failCli("Hiba: --customer <id> megad\xE1sa k\xF6telez\u0151 (10 sz\xE1mjegy).", 2, { json });
@@ -9233,7 +9335,13 @@ function buildSetup() {
       loginCustomerId = normalizeCustomerId(o.loginCustomer) ?? void 0;
       if (!loginCustomerId) failCli("Hiba: a --login-customer 10 sz\xE1mjegy legyen.", 2, { json });
     }
-    const cfg = { customerId, ...loginCustomerId && { loginCustomerId }, ...o.project && { projectId: o.project } };
+    const prevCfg = readConfig();
+    let monthlyBudget = prevCfg.customerId === customerId ? prevCfg.monthlyBudget : void 0;
+    if (o.monthlyBudget !== void 0) {
+      monthlyBudget = Number(o.monthlyBudget);
+      if (o.monthlyBudget.trim() === "" || !Number.isFinite(monthlyBudget) || monthlyBudget <= 0) failCli("Hiba: --monthly-budget pozit\xEDv sz\xE1m legyen.", 2, { json });
+    }
+    const cfg = { customerId, ...loginCustomerId && { loginCustomerId }, ...o.project && { projectId: o.project }, ...typeof monthlyBudget === "number" && monthlyBudget > 0 && { monthlyBudget } };
     writeConfig(cfg);
     let accessible = null;
     if (o.check !== false) {
@@ -9400,21 +9508,46 @@ function buildCampaigns(client2) {
     });
   }), "haszno ads campaigns performance --days 14"));
   for (const [name, status, verb] of [["pause", "PAUSED", "le\xE1ll\xEDt\xE1sa"], ["enable", "ENABLED", "elind\xEDt\xE1sa"]]) {
-    campaigns.addCommand(addExample(new Command2(name).description(`Kamp\xE1ny ${verb} (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)`).argument("<id>", "kamp\xE1nyazonos\xEDt\xF3").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (id, opts, cmd) => {
+    const sub = new Command2(name).description(`Kamp\xE1ny ${verb} (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)`).argument("<id>", "kamp\xE1nyazonos\xEDt\xF3").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (id, opts, cmd) => {
       const json = isJson2(cmd);
       requireId(id, "a kamp\xE1nyazonos\xEDt\xF3", json);
       const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+      let guard;
+      if (status === "ENABLED") {
+        const rows = await gaqlRows(ctx, `SELECT campaign.id, campaign.name, campaign_budget.id FROM campaign WHERE campaign.id = ${id}`, json);
+        const budgetId = rows[0]?.campaignBudget?.id;
+        if (!rows[0]) failCli(`Hiba: a(z) #${id} kamp\xE1ny nem tal\xE1lhat\xF3.`, 1, { json, code: "campaign_not_found" });
+        if (budgetId === void 0) failCli(`Hiba: a(z) #${id} kamp\xE1ny k\xF6lts\xE9gkerete nem olvashat\xF3.`, 1, { json, code: "budget_not_found" });
+        const b = await readBudget(ctx, String(budgetId), json);
+        guard = enforceBudgetGuard(json, evaluateBudgetGuard({
+          oldMicros: b.amountMicros,
+          newMicros: b.amountMicros,
+          shared: b.shared,
+          sharedCampaigns: b.campaigns,
+          maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId))
+        }), opts.forceBudget);
+      }
       const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaigns/${id}`, status }, updateMask: "status" }] };
-      const out = await doWrite({ ctx, json, opts, question: `Kamp\xE1ny #${id} ${verb}?`, apiPath: `/customers/${ctx.customerId}/campaigns:mutate`, body });
+      const out = await doWrite({
+        ctx,
+        json,
+        opts,
+        guard,
+        question: `Kamp\xE1ny #${id} ${verb}?${guard ? ` (${guardLabel(guard)})` : ""}`,
+        apiPath: `/customers/${ctx.customerId}/campaigns:mutate`,
+        body
+      });
       if (out === void 0) return;
-      emit(json, out, () => console.log(`Kamp\xE1ny #${id}: ${status === "PAUSED" ? "le\xE1ll\xEDtva" : "elind\xEDtva"}.`));
-    }), `haszno ads campaigns ${name} 123456789 --yes`));
+      emit(json, guard ? { ...out, guard } : out, () => console.log(`Kamp\xE1ny #${id}: ${status === "PAUSED" ? "le\xE1ll\xEDtva" : "elind\xEDtva"}.${guard ? ` (${guardLabel(guard)})` : ""}`));
+    });
+    if (status === "ENABLED") sub.option("--force-budget", "k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa (napi fels\u0151 korl\xE1t, megosztott keret)");
+    campaigns.addCommand(addExample(sub, `haszno ads campaigns ${name} 123456789 --yes`));
   }
   campaigns.addCommand(buildCreate(client2));
   return campaigns;
 }
 function buildCreate(client2) {
-  return addExample(new Command2("create").description("Keres\u0151h\xE1l\xF3zati kamp\xE1ny l\xE9trehoz\xE1sa egyetlen atomi k\xE9r\xE9ssel (alapb\xF3l SZ\xDCNETELVE)").option("--name <name>", "kamp\xE1ny neve").option("--daily-budget <n>", "napi keret a fi\xF3k p\xE9nznem\xE9ben (pl. 5000 vagy 12.5)").option("--final-url <url>", "c\xE9l-URL (https)").option("--headline <text>", "c\xEDmsor (ism\xE9telhet\u0151, 3\u201315, max 30 karakter)", collect).option("--description <text>", "le\xEDr\xE1s (ism\xE9telhet\u0151, 2\u20134, max 90 karakter)", collect).option("--keywords <a,b,c>", "kulcsszavak vessz\u0151vel elv\xE1lasztva").option("--match <type>", "phrase | exact | broad", "phrase").option("--location <geoTargetId>", "f\xF6ldrajzi c\xE9l azonos\xEDt\xF3 (alap\xE9rt.: 2348 = Magyarorsz\xE1g)", "2348").option("--language <id>", "nyelv azonos\xEDt\xF3 (alap\xE9rt.: 1024 = magyar)", "1024").option("--max-cpc <n>", "maxim\xE1lis CPC a fi\xF3k p\xE9nznem\xE9ben").option("--enable", "azonnal ENABLED st\xE1tusszal indul (alapb\xF3l PAUSED)").option("--from-products", "kulcsszavak/c\xEDmsorok/le\xEDr\xE1sok sz\xE1rmaztat\xE1sa a bolt legjobb fedezet\u0171 k\xE9szleten l\xE9v\u0151 term\xE9keib\u0151l").option("--top <n>", "--from-products: ennyi term\xE9kb\u0151l (alap\xE9rt.: 10)", "10").option("--min-margin <pct>", "--from-products: minim\xE1lis fedezet % ").option("--validate-only", "Google validateOnly: csak ellen\u0151riztet, nem hoz l\xE9tre").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (opts, cmd) => {
+  return addExample(new Command2("create").description("Keres\u0151h\xE1l\xF3zati kamp\xE1ny l\xE9trehoz\xE1sa egyetlen atomi k\xE9r\xE9ssel (alapb\xF3l SZ\xDCNETELVE)").option("--name <name>", "kamp\xE1ny neve").option("--daily-budget <n>", "napi keret a fi\xF3k p\xE9nznem\xE9ben (pl. 5000 vagy 12.5)").option("--final-url <url>", "c\xE9l-URL (https)").option("--headline <text>", "c\xEDmsor (ism\xE9telhet\u0151, 3\u201315, max 30 karakter)", collect).option("--description <text>", "le\xEDr\xE1s (ism\xE9telhet\u0151, 2\u20134, max 90 karakter)", collect).option("--keywords <a,b,c>", "kulcsszavak vessz\u0151vel elv\xE1lasztva").option("--match <type>", "phrase | exact | broad", "phrase").option("--location <geoTargetId>", "f\xF6ldrajzi c\xE9l azonos\xEDt\xF3 (alap\xE9rt.: 2348 = Magyarorsz\xE1g)", "2348").option("--language <id>", "nyelv azonos\xEDt\xF3 (alap\xE9rt.: 1024 = magyar)", "1024").option("--max-cpc <n>", "maxim\xE1lis CPC a fi\xF3k p\xE9nznem\xE9ben").option("--enable", "azonnal ENABLED st\xE1tusszal indul (alapb\xF3l PAUSED)").option("--from-products", "kulcsszavak/c\xEDmsorok/le\xEDr\xE1sok sz\xE1rmaztat\xE1sa a bolt legjobb fedezet\u0171 k\xE9szleten l\xE9v\u0151 term\xE9keib\u0151l").option("--top <n>", "--from-products: ennyi term\xE9kb\u0151l (alap\xE9rt.: 10)", "10").option("--min-margin <pct>", "--from-products: minim\xE1lis fedezet % ").option("--validate-only", "Google validateOnly: csak ellen\u0151riztet, nem hoz l\xE9tre").option("--force-budget", "k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa (napi fels\u0151 korl\xE1t)").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (opts, cmd) => {
     const json = isJson2(cmd);
     const fail = (m) => failCli(`Hiba: ${m}`, 2, { json });
     const budgetMicros = opts.dailyBudget === void 0 ? null : toMicros(opts.dailyBudget);
@@ -9481,6 +9614,10 @@ function buildCreate(client2) {
     };
     const ctx = resolveCtx(cmd.optsWithGlobals(), json);
     const body = buildCreateBody(ctx.customerId, plan, opts.validateOnly === true);
+    const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
+      newMicros: plan.dailyBudgetMicros,
+      maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId))
+    }), opts.forceBudget);
     if (derivedPlan && !json) {
       console.log(`Term\xE9kekb\u0151l sz\xE1rmaztatott terv (${derivedPlan.products.length} term\xE9k):`);
       for (const p of derivedPlan.products) console.log(`  - ${p.name}  (fedezet ${p.current.marginPct.toFixed(1)}%, k\xE9szlet ${p.stock})`);
@@ -9494,7 +9631,8 @@ function buildCreate(client2) {
       ctx,
       json,
       opts,
-      question: `L\xE9trehozzam a "${plan.name}" kamp\xE1nyt (${plan.enable ? "ENABLED" : "PAUSED"}, napi keret ${opts.dailyBudget})?`,
+      guard,
+      question: `L\xE9trehozzam a "${plan.name}" kamp\xE1nyt (${plan.enable ? "ENABLED" : "PAUSED"}, ${guardLabel(guard)})?`,
       apiPath: `/customers/${ctx.customerId}/googleAds:mutate`,
       body,
       skipConfirm: opts.validateOnly === true
@@ -9503,7 +9641,7 @@ function buildCreate(client2) {
     const responses = out.mutateOperationResponses ?? [];
     const campaignRn = responses.map((r) => r.campaignResult?.resourceName).find(Boolean);
     const campaignId = campaignRn?.split("/").pop();
-    emit(json, { validateOnly: opts.validateOnly === true, campaign: campaignRn ?? null, campaignId: campaignId ?? null, status: plan.enable ? "ENABLED" : "PAUSED", response: out }, () => {
+    emit(json, { validateOnly: opts.validateOnly === true, guard, campaign: campaignRn ?? null, campaignId: campaignId ?? null, status: plan.enable ? "ENABLED" : "PAUSED", response: out }, () => {
       if (opts.validateOnly) {
         console.log("Valid\xE1l\xE1s sikeres \u2014 a kamp\xE1ny nem j\xF6tt l\xE9tre (--validate-only).");
         return;
@@ -9515,16 +9653,24 @@ function buildCreate(client2) {
 }
 function buildBudgets() {
   const budgets = new Command2("budgets").description("K\xF6lts\xE9gkeretek kezel\xE9se");
-  budgets.addCommand(addExample(new Command2("update").description("Napi k\xF6lts\xE9gkeret m\xF3dos\xEDt\xE1sa (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)").argument("<budgetId>", "k\xF6lts\xE9gkeret-azonos\xEDt\xF3 (l\xE1sd: campaigns list)").requiredOption("--amount <n>", "\xFAj napi keret a fi\xF3k p\xE9nznem\xE9ben, pl. 5000 vagy 12.5").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (budgetId, opts, cmd) => {
+  budgets.addCommand(addExample(new Command2("update").description("Napi k\xF6lts\xE9gkeret m\xF3dos\xEDt\xE1sa (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)").argument("<budgetId>", "k\xF6lts\xE9gkeret-azonos\xEDt\xF3 (l\xE1sd: campaigns list)").requiredOption("--amount <n>", "\xFAj napi keret a fi\xF3k p\xE9nznem\xE9ben, pl. 5000 vagy 12.5").option("--force-budget", "k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa (3\xD7 szab\xE1ly, napi fels\u0151 korl\xE1t, megosztott keret)").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (budgetId, opts, cmd) => {
     const json = isJson2(cmd);
     requireId(budgetId, "a k\xF6lts\xE9gkeret-azonos\xEDt\xF3", json);
     const micros = toMicros(opts.amount);
     if (micros === null || BigInt(micros) <= 0n) failCli("Hiba: --amount pozit\xEDv, tizedesponttal \xEDrt sz\xE1m legyen (max 6 tizedes).", 2, { json });
     const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    const current = await readBudget(ctx, budgetId, json);
+    const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
+      oldMicros: current.amountMicros,
+      newMicros: micros,
+      shared: current.shared,
+      sharedCampaigns: current.campaigns,
+      maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId))
+    }), opts.forceBudget);
     const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaignBudgets/${budgetId}`, amountMicros: micros }, updateMask: "amount_micros" }] };
-    const out = await doWrite({ ctx, json, opts, question: `A(z) ${budgetId} k\xF6lts\xE9gkeret napi \xF6sszege legyen ${opts.amount}?`, apiPath: `/customers/${ctx.customerId}/campaignBudgets:mutate`, body });
+    const out = await doWrite({ ctx, json, opts, guard, question: `A(z) ${budgetId} k\xF6lts\xE9gkeret: ${guardLabel(guard)}?`, apiPath: `/customers/${ctx.customerId}/campaignBudgets:mutate`, body });
     if (out === void 0) return;
-    emit(json, out, () => console.log(`K\xF6lts\xE9gkeret ${budgetId}: napi ${opts.amount} be\xE1ll\xEDtva.`));
+    emit(json, { ...out, guard }, () => console.log(`K\xF6lts\xE9gkeret ${budgetId}: ${guardLabel(guard)} be\xE1ll\xEDtva.`));
   }), "haszno ads budgets update 987654321 --amount 7500 --yes"));
   return budgets;
 }
@@ -9568,10 +9714,24 @@ function buildKeywords() {
     const match = parseMatch(opts.match, json);
     const ctx = resolveCtx(cmd.optsWithGlobals(), json);
     const campaign = `customers/${ctx.customerId}/campaigns/${campaignId}`;
-    const body = { operations: keywords.map((text) => ({ create: { campaign, negative: true, keyword: { text, matchType: match } } })) };
-    const out = await doWrite({ ctx, json, opts, question: `${keywords.length} kiz\xE1r\xF3 kulcssz\xF3 hozz\xE1ad\xE1sa a(z) #${campaignId} kamp\xE1nyhoz?`, apiPath: `/customers/${ctx.customerId}/campaignCriteria:mutate`, body });
+    const present = await gaqlRows(ctx, `SELECT campaign_criterion.keyword.text, campaign_criterion.keyword.match_type FROM campaign_criterion WHERE campaign.id = ${campaignId} AND campaign_criterion.negative = TRUE AND campaign_criterion.type = KEYWORD`, json);
+    const have = new Set(present.map((r) => `${String(r.campaignCriterion?.keyword?.text ?? "").toLowerCase()}|${String(r.campaignCriterion?.keyword?.matchType ?? "")}`));
+    const toAdd = keywords.filter((k) => !have.has(`${k.toLowerCase()}|${match}`));
+    const preExisting = keywords.length - toAdd.length;
+    if (toAdd.length === 0) {
+      emit(json, { added: 0, existing: preExisting, failed: 0, errors: [] }, () => console.log(`Mind a ${preExisting} kiz\xE1r\xF3 kulcssz\xF3 m\xE1r szerepel a(z) #${campaignId} kamp\xE1nyban \u2014 nincs teend\u0151.`));
+      return;
+    }
+    const body = { operations: toAdd.map((text) => ({ create: { campaign, negative: true, keyword: { text, matchType: match } } })), partialFailure: true };
+    const out = await doWrite({ ctx, json, opts, question: `${toAdd.length} kiz\xE1r\xF3 kulcssz\xF3 hozz\xE1ad\xE1sa a(z) #${campaignId} kamp\xE1nyhoz?`, apiPath: `/customers/${ctx.customerId}/campaignCriteria:mutate`, body });
     if (out === void 0) return;
-    emit(json, out, () => console.log(`${keywords.length} kiz\xE1r\xF3 kulcssz\xF3 hozz\xE1adva a(z) #${campaignId} kamp\xE1nyhoz.`));
+    const p = classifyPartialFailure(out, "operations", toAdd.length);
+    const existing = preExisting + p.existing;
+    emit(json, { added: p.added, existing, failed: p.failed, errors: p.messages, response: out }, () => {
+      console.log(`Kiz\xE1r\xF3 kulcsszavak a(z) #${campaignId} kamp\xE1nyhoz: hozz\xE1adva ${p.added} \xB7 m\xE1r szerepelt ${existing} \xB7 hiba ${p.failed}`);
+      for (const m of p.messages) console.log(`  hiba: ${m}`);
+    });
+    if (p.failed > 0) exitCli(1);
   }), 'haszno ads keywords negative add 123456789 --keywords "ingyen,haszn\xE1lt" --yes'));
   kw.addCommand(negative);
   return kw;
@@ -9747,6 +9907,78 @@ function chunk(arr, size) {
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
   return out;
 }
+var ALREADY_THERE_CODE = /ALREADY_EXIST|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/;
+var ALREADY_THERE_MSG = /already (exist|been|retracted|restated)|duplicate/i;
+function classifyPartialFailure(resp, field, total) {
+  const r = resp ?? {};
+  const err = r.partialFailureError;
+  const all = Array.from({ length: total }, (_, i) => i);
+  if (!err) return { added: total, existing: 0, failed: 0, messages: [], okIndex: all };
+  const failSet = /* @__PURE__ */ new Set();
+  const dupSet = /* @__PURE__ */ new Set();
+  const messages = [];
+  let unindexedFail = false;
+  let unindexedDup = false;
+  for (const d of err.details ?? []) for (const e of d.errors ?? []) {
+    const el = (e.location?.fieldPathElements ?? []).find((f) => f.fieldName === field);
+    const isDup = Object.values(e.errorCode ?? {}).some((c) => ALREADY_THERE_CODE.test(String(c))) || ALREADY_THERE_MSG.test(e.message ?? "");
+    const hasIdx = el !== void 0 && typeof el.index === "number";
+    if (hasIdx) (isDup ? dupSet : failSet).add(el.index);
+    else if (isDup) unindexedDup = true;
+    else unindexedFail = true;
+    if (!isDup && e.message) messages.push(e.message);
+  }
+  for (const i of failSet) dupSet.delete(i);
+  if (!failSet.size && !dupSet.size && !unindexedDup && !unindexedFail) unindexedFail = true;
+  if (messages.length === 0 && unindexedFail && err.message) messages.push(err.message);
+  const uniq = [...new Set(messages)].slice(0, 10);
+  if (unindexedFail || unindexedDup) {
+    const ok = (r.results ?? []).filter((x) => x && typeof x === "object" && Object.keys(x).length > 0).length;
+    const failed = unindexedFail ? Math.min(total, Math.max(failSet.size, 1, total - ok - dupSet.size)) : failSet.size;
+    const existing = Math.min(total - failed, Math.max(dupSet.size, unindexedDup ? 1 : 0));
+    return { added: total - failed - existing, existing, failed, messages: uniq, okIndex: null };
+  }
+  return {
+    added: total - failSet.size - dupSet.size,
+    existing: dupSet.size,
+    failed: failSet.size,
+    messages: uniq,
+    okIndex: all.filter((i) => !failSet.has(i)),
+    dupIndex: [...dupSet]
+  };
+}
+function buildConversionAdjustments(customerId, actionId, items, now = /* @__PURE__ */ new Date()) {
+  const adjustments = [];
+  const kept = [];
+  const skipped = { badDate: 0, badValue: 0 };
+  const adjustmentDateTime = formatConversionDateTime(now.toISOString());
+  for (const a of items) {
+    const row = {
+      conversionAction: `customers/${customerId}/conversionActions/${actionId}`,
+      adjustmentType: a.type,
+      adjustmentDateTime
+    };
+    if (a.gclid) {
+      const dt = formatConversionDateTime(a.conversionDateTime);
+      if (!dt) {
+        skipped.badDate++;
+        continue;
+      }
+      row["gclidDateTimePair"] = { gclid: a.gclid, conversionDateTime: dt };
+    }
+    row["orderId"] = String(a.orderId);
+    if (a.type === "RESTATEMENT") {
+      if (typeof a.valueHuf !== "number" || !Number.isFinite(a.valueHuf) || a.valueHuf <= 0) {
+        skipped.badValue++;
+        continue;
+      }
+      row["restatementValue"] = { adjustedValue: a.valueHuf, currencyCode: "HUF" };
+    }
+    adjustments.push(row);
+    kept.push(a);
+  }
+  return { adjustments, kept, skipped };
+}
 var ALREADY_UPLOADED_CODES = /* @__PURE__ */ new Set(["CLICK_CONVERSION_ALREADY_EXISTS", "DUPLICATE_CLICK_CONVERSION_IN_REQUEST", "DUPLICATE_ORDER_ID"]);
 function parsePartialFailure(resp, batchLen) {
   const r = resp ?? {};
@@ -9780,6 +10012,15 @@ function isRealDate(v) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = /* @__PURE__ */ new Date(v + "T00:00:00Z");
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+function validateWindow(opts, json) {
+  if (!isRealDate(opts.since)) failCli("Hiba: --since form\xE1tuma YYYY-MM-DD legyen.", 2, { json });
+  if (opts.until !== void 0 && !isRealDate(opts.until)) failCli("Hiba: --until form\xE1tuma YYYY-MM-DD legyen.", 2, { json });
+  const untilDay = opts.until ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  if (untilDay < opts.since) failCli("Hiba: --until nem lehet kor\xE1bbi, mint --since.", 2, { json });
+  if ((Date.parse(`${untilDay}T00:00:00Z`) - Date.parse(`${opts.since}T00:00:00Z`)) / 864e5 > 90) {
+    failCli("Hiba: legfeljebb 90 napos id\u0151szak adhat\xF3 meg.", 2, { json });
+  }
 }
 function printDryRun(method, urlPath, body, json) {
   console.log(JSON.stringify({ _dry_run: true, method, url: urlPath, body }, null, json ? void 0 : 2));
@@ -9911,13 +10152,7 @@ function buildConversions(client2) {
   conv.addCommand(addExample(new Command2("upload").description("Haszno-rendel\xE9sek profitj\xE1nak felt\xF6lt\xE9se offline konverzi\xF3k\xE9nt (\xEDr\xE1s a Google-be \u2014 sz\xFCks\xE9ges --yes)").requiredOption("--action <conversionActionId>", "konverzi\xF3s m\u0171velet azonos\xEDt\xF3 (l\xE1sd: conversions setup)").requiredOption("--since <YYYY-MM-DD>", "ett\u0151l a napt\xF3l (max. 90 napos tartom\xE1ny)").option("--until <YYYY-MM-DD>", "eddig a napig").option("--validate-only", "Google validateOnly: csak ellen\u0151riztet, nem t\xF6lt fel").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9seket, nem k\xFCld a Google-nek").action(async (opts, cmd) => {
     const json = isJson2(cmd);
     requireId(opts.action, "a konverzi\xF3s m\u0171velet azonos\xEDt\xF3ja", json);
-    if (!isRealDate(opts.since)) failCli("Hiba: --since form\xE1tuma YYYY-MM-DD legyen.", 2, { json });
-    if (opts.until !== void 0 && !isRealDate(opts.until)) failCli("Hiba: --until form\xE1tuma YYYY-MM-DD legyen.", 2, { json });
-    const untilDay = opts.until ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-    if (untilDay < opts.since) failCli("Hiba: --until nem lehet kor\xE1bbi, mint --since.", 2, { json });
-    if ((Date.parse(`${untilDay}T00:00:00Z`) - Date.parse(`${opts.since}T00:00:00Z`)) / 864e5 > 90) {
-      failCli("Hiba: legfeljebb 90 napos id\u0151szak adhat\xF3 meg.", 2, { json });
-    }
+    validateWindow(opts, json);
     const ctx = resolveCtx(cmd.optsWithGlobals(), json);
     let res;
     try {
@@ -9935,20 +10170,32 @@ function buildConversions(client2) {
     let uploaded = 0;
     let failed = 0;
     let alreadyUploaded = 0;
+    let recorded = 0;
+    let aborted = null;
     const messages = [];
+    const ledgerErrors = [];
     let first = true;
     for (const batch of chunk(conversions, CONVERSION_BATCH_SIZE)) {
       const body = { conversions: batch, partialFailure: true };
       if (opts.validateOnly) body["validateOnly"] = true;
-      const out = await doWrite({
-        ctx,
-        json,
-        opts,
-        question: `${conversions.length} offline konverzi\xF3 felt\xF6lt\xE9se a Google Ads-be (m\u0171velet: ${opts.action})?`,
-        apiPath: `/customers/${ctx.customerId}:uploadClickConversions`,
-        body,
-        skipConfirm: opts.validateOnly === true || !first
-      });
+      let out;
+      try {
+        out = await doWrite({
+          ctx,
+          json,
+          opts,
+          throws: true,
+          question: `${conversions.length} offline konverzi\xF3 felt\xF6lt\xE9se a Google Ads-be (m\u0171velet: ${opts.action})?`,
+          apiPath: `/customers/${ctx.customerId}:uploadClickConversions`,
+          body,
+          skipConfirm: opts.validateOnly === true || !first
+        });
+      } catch (e) {
+        if (!(e instanceof AdsCallError)) throw e;
+        if (first) failCli(e.message, 1, { json, code: e.code });
+        aborted = e.message;
+        break;
+      }
       first = false;
       if (out === void 0) continue;
       const p = parsePartialFailure(out, batch.length);
@@ -9956,24 +10203,128 @@ function buildConversions(client2) {
       failed += p.failed;
       alreadyUploaded += p.alreadyUploaded;
       messages.push(...p.messages);
+      if (!opts.validateOnly) {
+        const cl = classifyPartialFailure(out, "conversions", batch.length);
+        if (cl.okIndex === null) ledgerErrors.push("a Google nem jel\xF6lte meg a hib\xE1s elemeket \u2014 a k\xF6teg nem ker\xFClt a Haszno nyilv\xE1ntart\xE1s\xE1ba");
+        else if (cl.okIndex.length > 0) {
+          const items = cl.okIndex.map((i) => ({ orderId: Number(batch[i]["orderId"]), valueHuf: Number(batch[i]["conversionValue"]) }));
+          try {
+            recorded += (await client2.ads.recordUploaded(items)).recorded ?? items.length;
+          } catch (err) {
+            ledgerErrors.push(`Haszno nyilv\xE1ntart\xE1s: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      }
       if (conversions.length > CONVERSION_BATCH_SIZE) process.stderr.write(`K\xF6teg k\xE9sz: eddig felt\xF6ltve ${uploaded}, kor\xE1bban m\xE1r fent ${alreadyUploaded}, hiba ${failed}
 `);
     }
     if (opts.dryRun) return;
     const validateOnly = opts.validateOnly === true;
-    emit(json, { validateOnly, uploaded, alreadyUploaded, failed, skipped, errors: [...new Set(messages)].slice(0, 20) }, () => {
+    const errors = [...new Set(messages)].slice(0, 20);
+    emit(json, { validateOnly, uploaded, alreadyUploaded, failed, skipped, recorded, errors, ...ledgerErrors.length && { ledgerErrors }, ...aborted !== null && { aborted: true, abortReason: aborted } }, () => {
       const parts = Object.entries(skipped).filter(([, n]) => n > 0).map(([k, n]) => `${SKIP_LABEL[k] ?? k}: ${n}`);
       console.log(`${validateOnly ? "Valid\xE1lva (nem t\xF6lt\u0151d\xF6tt fel)" : "Felt\xF6ltve"}: ${uploaded} \xB7 kor\xE1bban m\xE1r felt\xF6ltve: ${alreadyUploaded} \xB7 r\xE9szleges hiba: ${failed} \xB7 kihagyva: ${skippedTotal}` + (parts.length ? ` (${parts.join(", ")})` : ""));
       for (const m of [...new Set(messages)].slice(0, 10)) console.log(`  hiba: ${m}`);
+      for (const m of ledgerErrors) console.log(`  figyelem: ${m}`);
+      if (aborted !== null) console.log(`MEGSZAKADT \u2014 a tov\xE1bbi k\xF6tegek nem mentek el: ${aborted}`);
     });
-    if (failed > 0) exitCli(1);
+    if (failed > 0 || aborted !== null || ledgerErrors.length > 0) exitCli(1);
   }), "haszno ads conversions upload --action 123456789 --since 2026-12-01 --dry-run"));
+  conv.addCommand(addExample(new Command2("adjust").description("Felt\xF6lt\xF6tt konverzi\xF3k visszavon\xE1sa / \xE9rt\xE9k\xE9nek m\xF3dos\xEDt\xE1sa (storno, visszak\xFCld\xE9s, v\xE1ltozott profit) \u2014 \xEDr\xE1s a Google-be, sz\xFCks\xE9ges --yes").requiredOption("--action <conversionActionId>", "konverzi\xF3s m\u0171velet azonos\xEDt\xF3 (l\xE1sd: conversions setup)").requiredOption("--since <YYYY-MM-DD>", "ett\u0151l a napt\xF3l felt\xF6lt\xF6tt konverzi\xF3k (max. 90 napos tartom\xE1ny)").option("--until <YYYY-MM-DD>", "eddig a napig").option("--validate-only", "Google validateOnly: csak ellen\u0151riztet, nem m\xF3dos\xEDt").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9seket, nem k\xFCld a Google-nek").action(async (opts, cmd) => {
+    const json = isJson2(cmd);
+    requireId(opts.action, "a konverzi\xF3s m\u0171velet azonos\xEDt\xF3ja", json);
+    validateWindow(opts, json);
+    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    let res;
+    try {
+      res = await client2.ads.listAdjustments({ since: opts.since, until: opts.until });
+    } catch (err) {
+      failCli(err, 1, { json });
+    }
+    const { adjustments, kept, skipped } = buildConversionAdjustments(ctx.customerId, opts.action, res.adjustments ?? []);
+    const validateOnly = opts.validateOnly === true;
+    const retractions = kept.filter((a) => a.type === "RETRACTION").length;
+    const restatements = kept.length - retractions;
+    if (adjustments.length === 0) {
+      const skippedTotal = Object.values(skipped).reduce((a, n) => a + n, 0);
+      emit(json, { adjusted: 0, alreadyAdjusted: 0, failed: 0, retractions: 0, restatements: 0, skipped, validateOnly }, () => console.log(skippedTotal ? `Nincs k\xFCldhet\u0151 m\xF3dos\xEDt\xE1s \u2014 de ${skippedTotal} kimaradt (${Object.entries(skipped).filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`).join(", ")}); ezek nem jutottak el a Google-h\xF6z.` : "Nincs m\xF3dos\xEDtand\xF3 konverzi\xF3."));
+      if (skippedTotal > 0) exitCli(1);
+      return;
+    }
+    let adjusted = 0;
+    let alreadyAdjusted = 0;
+    let failed = 0;
+    let recorded = 0;
+    let aborted = null;
+    const messages = [];
+    const ledgerErrors = [];
+    let first = true;
+    let offset = 0;
+    for (const batch of chunk(adjustments, CONVERSION_BATCH_SIZE)) {
+      const batchItems = kept.slice(offset, offset + batch.length);
+      offset += batch.length;
+      const body = { conversionAdjustments: batch, partialFailure: true };
+      if (validateOnly) body["validateOnly"] = true;
+      let out;
+      try {
+        out = await doWrite({
+          ctx,
+          json,
+          opts,
+          throws: true,
+          question: `${adjustments.length} konverzi\xF3 m\xF3dos\xEDt\xE1sa a Google Ads-ben (${retractions} visszavon\xE1s, ${restatements} \xE9rt\xE9km\xF3dos\xEDt\xE1s; m\u0171velet: ${opts.action})?`,
+          apiPath: `/customers/${ctx.customerId}:uploadConversionAdjustments`,
+          body,
+          skipConfirm: validateOnly || !first
+        });
+      } catch (e) {
+        if (!(e instanceof AdsCallError)) throw e;
+        if (first) failCli(e.message, 1, { json, code: e.code });
+        aborted = e.message;
+        break;
+      }
+      first = false;
+      if (out === void 0) continue;
+      const cl = classifyPartialFailure(out, "conversionAdjustments", batch.length);
+      adjusted += cl.added;
+      alreadyAdjusted += cl.existing;
+      failed += cl.failed;
+      messages.push(...cl.messages);
+      if (!validateOnly) {
+        if (cl.okIndex === null) ledgerErrors.push("a Google nem jel\xF6lte meg a hib\xE1s elemeket \u2014 a k\xF6teg nem ker\xFClt a Haszno nyilv\xE1ntart\xE1s\xE1ba");
+        else if (cl.okIndex.length > 0) {
+          const items = cl.okIndex.map((i) => {
+            const a = batchItems[i];
+            return a.type === "RESTATEMENT" ? { orderId: a.orderId, type: a.type, valueHuf: a.valueHuf } : { orderId: a.orderId, type: a.type };
+          });
+          try {
+            recorded += (await client2.ads.recordAdjusted(items)).recorded ?? items.length;
+          } catch (err) {
+            ledgerErrors.push(`Haszno nyilv\xE1ntart\xE1s: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      }
+      if (adjustments.length > CONVERSION_BATCH_SIZE) process.stderr.write(`K\xF6teg k\xE9sz: eddig m\xF3dos\xEDtva ${adjusted}, kor\xE1bban m\xE1r ${alreadyAdjusted}, hiba ${failed}
+`);
+    }
+    if (opts.dryRun) return;
+    const errors = [...new Set(messages)].slice(0, 20);
+    emit(json, { validateOnly, adjusted, alreadyAdjusted, failed, retractions, restatements, skipped, recorded, errors, ...ledgerErrors.length && { ledgerErrors }, ...aborted !== null && { aborted: true, abortReason: aborted } }, () => {
+      console.log(`${validateOnly ? "Valid\xE1lva (nem m\xF3dosult)" : "M\xF3dos\xEDtva"}: ${adjusted} (visszavon\xE1s ${retractions}, \xE9rt\xE9km\xF3dos\xEDt\xE1s ${restatements}) \xB7 kor\xE1bban m\xE1r: ${alreadyAdjusted} \xB7 r\xE9szleges hiba: ${failed}`);
+      const skippedParts = Object.entries(skipped).filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`);
+      if (skippedParts.length) console.log(`  kimaradt (nem jutott el a Google-h\xF6z): ${skippedParts.join(", ")}`);
+      for (const m of errors.slice(0, 10)) console.log(`  hiba: ${m}`);
+      for (const m of ledgerErrors) console.log(`  figyelem: ${m}`);
+      if (aborted !== null) console.log(`MEGSZAKADT \u2014 a tov\xE1bbi k\xF6tegek nem mentek el: ${aborted}`);
+    });
+    if (failed > 0 || aborted !== null || ledgerErrors.length > 0 || Object.values(skipped).some((n) => n > 0)) exitCli(1);
+  }), "haszno ads conversions adjust --action 123456789 --since 2026-12-01 --dry-run"));
   return conv;
 }
 function registerAdsCommands(program2, client2) {
   const ads = new Command2("ads").description("Google Ads kamp\xE1nyok be\xE1ll\xEDt\xE1sa \xE9s kezel\xE9se a helyi g\xE9pr\u0151l (a Google adatok nem hagyj\xE1k el a g\xE9pet)").option("--customer <id>", "Google Ads \xFCgyf\xE9lazonos\xEDt\xF3 (fel\xFCl\xEDrja a konfigot \xE9s a GOOGLE_ADS_CUSTOMER_ID-t)");
   addExample(ads, "haszno ads setup --customer 123-456-7890 && haszno ads report --json");
-  ads.addHelpText("after", "\nHaszno-adatok \xE9s offline konverzi\xF3k:\n  haszno ads context --monthly-budget 150000      (.agents/product-marketing.md)\n  haszno ads sync-spend --days 30 --yes           (Shopping k\xF6lts\xE9g \u2192 Haszno)\n  haszno ads conversions upload --action <id> --since 2026-12-01 --yes\n");
+  ads.addHelpText("after", "\nHaszno-adatok \xE9s offline konverzi\xF3k:\n  haszno ads context --monthly-budget 150000      (.agents/product-marketing.md)\n  haszno ads sync-spend --days 30 --yes           (Shopping k\xF6lts\xE9g \u2192 Haszno)\n  haszno ads conversions upload --action <id> --since 2026-12-01 --yes\n  haszno ads conversions adjust --action <id> --since 2026-12-01 --yes   (storno / v\xE1ltozott profit)\n");
   ads.addCommand(buildSetup());
   ads.addCommand(buildStatus());
   ads.addCommand(buildSkills());
