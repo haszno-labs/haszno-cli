@@ -107,7 +107,7 @@ registerAdminCommands(program, sharedOpts)
 registerSupplierCommands(program, sharedOpts)
 registerUpdateCommands(program)
 registerPreviewCommands(program)
-registerAdsCommands(program, client)
+registerAdsCommands(program, client, manifest.version)
 registerVideoCommands(program, sharedOpts)
 registerHelpCommands(program)
 

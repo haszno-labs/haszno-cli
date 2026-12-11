@@ -30,6 +30,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import * as readline from 'node:readline'
 import { exitCli, failCli, failCli as failCliBase, writeCliError } from '../client/cli-error.js'
+import { buildMcp } from './ads-mcp.js'
 import type { HasznoClient, Product, AdConversion, AdAdjustment, AdAdjustedItem } from '../client/index.js'
 
 export const ADS_API_BASE = 'https://googleads.googleapis.com/v24'
@@ -161,7 +162,7 @@ export function normalizeCustomerId(raw: string | undefined): string | null {
   return /^\d{10}$/.test(id) ? id : null
 }
 
-function readConfig(): Partial<AdsConfig> {
+export function readConfig(): Partial<AdsConfig> {
   try {
     const parsed = JSON.parse(fs.readFileSync(adsConfigPath(), 'utf8')) as Partial<AdsConfig>
     return parsed && typeof parsed === 'object' ? parsed : {}
@@ -199,9 +200,9 @@ export async function getAccessToken(): Promise<string | null> {
 const NO_TOKEN_MSG =
   `Nincs Google hozzáférési token. Jelentkezz be: ${GCLOUD_LOGIN_CMD}\n  (vagy állítsd be a GOOGLE_ADS_TOKEN környezeti változót)`
 
-interface AdsCtx { customerId: string; loginCustomerId?: string; projectId?: string }
+export interface AdsCtx { customerId: string; loginCustomerId?: string; projectId?: string }
 
-function resolveCtx(opts: { customer?: string }, json: boolean): AdsCtx {
+export function resolveCtx(opts: { customer?: string }, json: boolean): AdsCtx {
   const cfg = readConfig()
   const rawCustomer = opts.customer ?? process.env['GOOGLE_ADS_CUSTOMER_ID'] ?? cfg.customerId
   if (!rawCustomer) {
@@ -238,14 +239,14 @@ function scrub(text: string, token?: string | null): string {
   return out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/g, 'Bearer ***')
 }
 
-interface DryRunPreview { _dry_run: true; method: string; url: string; headers: Record<string, string>; body?: unknown; guard?: unknown }
+export interface DryRunPreview { _dry_run: true; method: string; url: string; headers: Record<string, string>; body?: unknown; guard?: unknown }
 
 /** Thrown instead of exiting when a caller (batch loops) wants to print a summary of what was already done. */
 export class AdsCallError extends Error {
   constructor(message: string, readonly code: string) { super(message) }
 }
 
-async function adsSend(
+export async function adsSend(
   ctx: AdsCtx, method: 'GET' | 'POST', apiPath: string, body: unknown, json: boolean, throws = false,
 ): Promise<unknown> {
   const failCli: (msg: unknown, exitCode: number, o: { json: boolean; code: string }) => never = (msg, exitCode, o) => {
@@ -278,13 +279,13 @@ async function adsSend(
   return parsed
 }
 
-async function gaqlRows(ctx: AdsCtx, query: string, json: boolean): Promise<Array<Record<string, any>>> {
+export async function gaqlRows(ctx: AdsCtx, query: string, json: boolean): Promise<Array<Record<string, any>>> {
   const out = await adsSend(ctx, 'POST', `/customers/${ctx.customerId}/googleAds:searchStream`, { query }, json)
   const batches = Array.isArray(out) ? out : [out]
   return batches.flatMap((b) => ((b as { results?: Array<Record<string, any>> }).results ?? []))
 }
 
-async function customerCurrency(ctx: AdsCtx, json: boolean): Promise<string> {
+export async function customerCurrency(ctx: AdsCtx, json: boolean): Promise<string> {
   const rows = await gaqlRows(ctx, 'SELECT customer.currency_code FROM customer', json)
   return rows[0]?.customer?.currencyCode ?? ''
 }
@@ -323,8 +324,8 @@ export function toMicros(raw: unknown): string | null {
   return String(BigInt(m[1] || '0') * 1000000n + BigInt((m[2] ?? '').padEnd(6, '0')))
 }
 
-const fromMicros = (v: unknown): number => Number(v ?? 0) / 1e6
-const num = (v: unknown): number => Number(v ?? 0)
+export const fromMicros = (v: unknown): number => Number(v ?? 0) / 1e6
+export const num = (v: unknown): number => Number(v ?? 0)
 
 function money(n: number, currency: string): string {
   return `${n.toLocaleString('hu-HU', { maximumFractionDigits: 2 })}${currency ? ' ' + currency : ''}`
@@ -345,14 +346,14 @@ export function dateFilter(daysRaw: string | undefined, json: boolean): string {
   return `segments.date BETWEEN '${fmt(start)}' AND '${fmt(end)}'`
 }
 
-function requireId(value: string, label: string, json: boolean): string {
+export function requireId(value: string, label: string, json: boolean): string {
   if (!/^\d+$/.test(value)) failCli(`Hiba: ${label} csak számjegyekből állhat.`, 2, { json })
   return value
 }
 
 function collect(v: string, prev: string[] = []): string[] { return [...prev, v] }
 
-function parseKeywordList(raw: string | undefined, json: boolean): string[] {
+export function parseKeywordList(raw: string | undefined, json: boolean): string[] {
   if (!raw) return []
   const seen = new Set<string>()
   const out: string[] = []
@@ -364,7 +365,7 @@ function parseKeywordList(raw: string | undefined, json: boolean): string[] {
   return out
 }
 
-function parseMatch(raw: string | undefined, json: boolean): 'PHRASE' | 'EXACT' | 'BROAD' {
+export function parseMatch(raw: string | undefined, json: boolean): 'PHRASE' | 'EXACT' | 'BROAD' {
   const m = (raw ?? 'phrase').toLowerCase()
   if (m !== 'phrase' && m !== 'exact' && m !== 'broad') failCli('Hiba: --match értéke phrase, exact vagy broad lehet.', 2, { json })
   return m.toUpperCase() as 'PHRASE' | 'EXACT' | 'BROAD'
@@ -390,17 +391,19 @@ async function confirmWrite(json: boolean, opts: WriteOpts, question: string): P
 }
 
 /** Common write path: dry-run prints the masked request; otherwise needs --yes / interactive y/N. */
+export function buildDryRunPreview(ctx: AdsCtx, apiPath: string, body: unknown, guard?: unknown): DryRunPreview {
+  return {
+    _dry_run: true, method: 'POST', url: `${ADS_API_BASE}${apiPath}`, headers: maskHeaders(buildHeaders(ctx, '***')), body,
+    ...(guard !== undefined && { guard }),
+  }
+}
+
 async function doWrite(o: {
   ctx: AdsCtx; json: boolean; opts: WriteOpts; question: string; apiPath: string; body: unknown; skipConfirm?: boolean
   guard?: unknown; throws?: boolean
 }): Promise<unknown | undefined> {
-  const url = `${ADS_API_BASE}${o.apiPath}`
   if (o.opts.dryRun) {
-    const preview: DryRunPreview = {
-      _dry_run: true, method: 'POST', url, headers: maskHeaders(buildHeaders(o.ctx, '***')), body: o.body,
-      ...(o.guard !== undefined && { guard: o.guard }),
-    }
-    console.log(JSON.stringify(preview, null, o.json ? undefined : 2))
+    console.log(JSON.stringify(buildDryRunPreview(o.ctx, o.apiPath, o.body, o.guard), null, o.json ? undefined : 2))
     return undefined
   }
   if (!o.skipConfirm) await confirmWrite(o.json, o.opts, o.question)
@@ -490,7 +493,7 @@ export function guardLabel(g: BudgetGuardResult): string {
 }
 
 /** Refuses (exit 2, budget_guard) when a limit is exceeded, unless --force-budget. */
-function enforceBudgetGuard(json: boolean, g: BudgetGuardResult, force: boolean | undefined): BudgetGuardResult {
+export function enforceBudgetGuard(json: boolean, g: BudgetGuardResult, force: boolean | undefined): BudgetGuardResult {
   if (g.violations.length === 0) return g
   if (!force) {
     failCli(`Költségkeret-védelem: ${g.violations.map((v) => v.message).join('; ')}. Szándékos módosításhoz add meg: --force-budget`, 2, { json, code: 'budget_guard', hint: 'Újrafuttatás: --force-budget' })
@@ -499,9 +502,9 @@ function enforceBudgetGuard(json: boolean, g: BudgetGuardResult, force: boolean 
   return { ...g, forced: true }
 }
 
-interface BudgetInfo { budgetId: string; amountMicros: string; shared: boolean; campaigns: string[] }
+export interface BudgetInfo { budgetId: string; amountMicros: string; shared: boolean; campaigns: string[] }
 
-async function readBudget(ctx: AdsCtx, budgetId: string, json: boolean): Promise<BudgetInfo> {
+export async function readBudget(ctx: AdsCtx, budgetId: string, json: boolean): Promise<BudgetInfo> {
   const rows = await gaqlRows(ctx, `SELECT campaign_budget.id, campaign_budget.amount_micros, campaign_budget.explicitly_shared FROM campaign_budget WHERE campaign_budget.id = ${budgetId}`, json)
   const b = rows[0]?.campaignBudget
   if (!b) failCli(`Hiba: a(z) ${budgetId} költségkeret nem található.`, 1, { json, code: 'budget_not_found' })
@@ -763,12 +766,12 @@ function buildQuery(): Command {
     }), `haszno ads query "SELECT campaign.id, campaign.name FROM campaign LIMIT 10"`)
 }
 
-interface PerfRow {
+export interface PerfRow {
   id: string; name: string; status: string; impressions: number; clicks: number
   cost: number; conversions: number; conversionValue: number; roas: number | null; cpa: number | null; wasteful: boolean
 }
 
-async function fetchPerf(ctx: AdsCtx, days: string | undefined, json: boolean): Promise<PerfRow[]> {
+export async function fetchPerf(ctx: AdsCtx, days: string | undefined, json: boolean): Promise<PerfRow[]> {
   const where = dateFilter(days, json)
   const rows = await gaqlRows(ctx,
     `SELECT campaign.id, campaign.name, campaign.status, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value FROM campaign WHERE ${where} AND campaign.status != 'REMOVED' ORDER BY metrics.cost_micros DESC`, json)
@@ -787,6 +790,45 @@ async function fetchPerf(ctx: AdsCtx, days: string | undefined, json: boolean): 
   })
 }
 
+/** Spend guard evaluation for starting a campaign (reads its budget); the caller decides whether to enforce it. */
+export async function campaignEnableGuard(ctx: AdsCtx, id: string, json: boolean): Promise<BudgetGuardResult> {
+  const rows = await gaqlRows(ctx, `SELECT campaign.id, campaign.name, campaign_budget.id FROM campaign WHERE campaign.id = ${id}`, json)
+  const budgetId = rows[0]?.campaignBudget?.id
+  if (!rows[0]) failCli(`Hiba: a(z) #${id} kampány nem található.`, 1, { json, code: 'campaign_not_found' })
+  if (budgetId === undefined) failCli(`Hiba: a(z) #${id} kampány költségkerete nem olvasható.`, 1, { json, code: 'budget_not_found' })
+  const b = await readBudget(ctx, String(budgetId), json)
+  return evaluateBudgetGuard({
+    oldMicros: b.amountMicros, newMicros: b.amountMicros, shared: b.shared, sharedCampaigns: b.campaigns,
+    maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId)),
+  })
+}
+
+/** Campaign list rows in the shape of `campaigns list --json`. */
+export function shapeCampaignList(rows: Array<Record<string, any>>) {
+  return rows.map((r) => ({
+    id: String(r.campaign?.id), name: r.campaign?.name, status: r.campaign?.status, type: r.campaign?.advertisingChannelType,
+    budgetId: String(r.campaignBudget?.id ?? ''), dailyBudget: fromMicros(r.campaignBudget?.amountMicros),
+  }))
+}
+
+export const CAMPAIGN_LIST_GAQL = "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign_budget.id, campaign_budget.amount_micros FROM campaign WHERE campaign.status != 'REMOVED' ORDER BY campaign.id"
+
+export function keywordPerformanceGaql(where: string, limit: number): string {
+  return `SELECT campaign.name, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.average_cpc FROM keyword_view WHERE ${where} ORDER BY metrics.clicks DESC LIMIT ${limit}`
+}
+
+export function shapeKeywords(rows: Array<Record<string, any>>) {
+  return rows.map((r) => ({
+    campaign: r.campaign?.name, keyword: r.adGroupCriterion?.keyword?.text, match: r.adGroupCriterion?.keyword?.matchType,
+    impressions: num(r.metrics?.impressions), clicks: num(r.metrics?.clicks), cost: fromMicros(r.metrics?.costMicros),
+    conversions: num(r.metrics?.conversions), avgCpc: fromMicros(r.metrics?.averageCpc),
+  }))
+}
+
+export function reportTotals(rows: PerfRow[]) {
+  return rows.reduce((t, r) => ({ cost: t.cost + r.cost, clicks: t.clicks + r.clicks, conversions: t.conversions + r.conversions, conversionValue: t.conversionValue + r.conversionValue }), { cost: 0, clicks: 0, conversions: 0, conversionValue: 0 })
+}
+
 function buildCampaigns(client: HasznoClient): Command {
   const campaigns = new Command('campaigns').description('Kampányok listázása, teljesítménye, indítása/leállítása és létrehozása')
 
@@ -795,12 +837,9 @@ function buildCampaigns(client: HasznoClient): Command {
     .action(async (_o: object, cmd: Command) => {
       const json = isJson(cmd)
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
-      const rows = await gaqlRows(ctx, "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign_budget.id, campaign_budget.amount_micros FROM campaign WHERE campaign.status != 'REMOVED' ORDER BY campaign.id", json)
+      const rows = await gaqlRows(ctx, CAMPAIGN_LIST_GAQL, json)
       const cur = await customerCurrency(ctx, json)
-      const data = rows.map((r) => ({
-        id: String(r.campaign?.id), name: r.campaign?.name, status: r.campaign?.status, type: r.campaign?.advertisingChannelType,
-        budgetId: String(r.campaignBudget?.id ?? ''), dailyBudget: fromMicros(r.campaignBudget?.amountMicros),
-      }))
+      const data = shapeCampaignList(rows)
       emit(json, data, () => {
         if (!data.length) { console.log('Nincs kampány.'); return }
         printTable(['ID', 'Név', 'Státusz', 'Típus', 'Keret-ID', 'Napi keret'], data.map((d) => [d.id, d.name, d.status, d.type ?? '', d.budgetId, money(d.dailyBudget, cur)]))
@@ -835,15 +874,7 @@ function buildCampaigns(client: HasznoClient): Command {
         let guard: BudgetGuardResult | undefined
         if (status === 'ENABLED') {
           // Starting a campaign spends its budget: read it first and apply the spend guard.
-          const rows = await gaqlRows(ctx, `SELECT campaign.id, campaign.name, campaign_budget.id FROM campaign WHERE campaign.id = ${id}`, json)
-          const budgetId = rows[0]?.campaignBudget?.id
-          if (!rows[0]) failCli(`Hiba: a(z) #${id} kampány nem található.`, 1, { json, code: 'campaign_not_found' })
-          if (budgetId === undefined) failCli(`Hiba: a(z) #${id} kampány költségkerete nem olvasható.`, 1, { json, code: 'budget_not_found' })
-          const b = await readBudget(ctx, String(budgetId), json)
-          guard = enforceBudgetGuard(json, evaluateBudgetGuard({
-            oldMicros: b.amountMicros, newMicros: b.amountMicros, shared: b.shared, sharedCampaigns: b.campaigns,
-            maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId)),
-          }), opts.forceBudget)
+          guard = enforceBudgetGuard(json, await campaignEnableGuard(ctx, id, json), opts.forceBudget)
         }
         const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaigns/${id}`, status }, updateMask: 'status' }] }
         const out = await doWrite({
@@ -1015,13 +1046,9 @@ function buildKeywords(): Command {
       if (!/^\d+$/.test(opts.limit ?? '50') || limit < 1 || limit > 10000) failCli('Hiba: --limit 1 és 10000 közötti egész szám legyen.', 2, { json })
       const where = dateFilter(opts.days, json)
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
-      const rows = await gaqlRows(ctx, `SELECT campaign.name, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.average_cpc FROM keyword_view WHERE ${where} ORDER BY metrics.clicks DESC LIMIT ${limit}`, json)
+      const rows = await gaqlRows(ctx, keywordPerformanceGaql(where, limit), json)
       const cur = await customerCurrency(ctx, json)
-      const data = rows.map((r) => ({
-        campaign: r.campaign?.name, keyword: r.adGroupCriterion?.keyword?.text, match: r.adGroupCriterion?.keyword?.matchType,
-        impressions: num(r.metrics?.impressions), clicks: num(r.metrics?.clicks), cost: fromMicros(r.metrics?.costMicros),
-        conversions: num(r.metrics?.conversions), avgCpc: fromMicros(r.metrics?.averageCpc),
-      }))
+      const data = shapeKeywords(rows)
       emit(json, { currency: cur, keywords: data }, () => {
         if (!data.length) { console.log('Nincs adat.'); return }
         printTable(['Kulcsszó', 'Egyezés', 'Kampány', 'Kattintás', 'Költség', 'Konv.', 'Átl. CPC'],
@@ -1078,7 +1105,7 @@ function buildReport(): Command {
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
       const rows = await fetchPerf(ctx, opts.days, json)
       const cur = await customerCurrency(ctx, json)
-      const totals = rows.reduce((t, r) => ({ cost: t.cost + r.cost, clicks: t.clicks + r.clicks, conversions: t.conversions + r.conversions, conversionValue: t.conversionValue + r.conversionValue }), { cost: 0, clicks: 0, conversions: 0, conversionValue: 0 })
+      const totals = reportTotals(rows)
       emit(json, { currency: cur, days: Number(opts.days ?? 30), totals, campaigns: rows }, () => {
         if (!rows.length) { console.log('Nincs adat.'); return }
         printTable(['Kampány', 'Költség', 'Kattintás', 'Konv.', 'Konv. érték', 'ROAS', 'CPA', ''],
@@ -1226,7 +1253,7 @@ export function lastDaysRange(daysRaw: string | undefined, json: boolean, now = 
 }
 
 export const CONVERSION_BATCH_SIZE = 2000
-const SPEND_BATCH_SIZE = 5000
+export const SPEND_BATCH_SIZE = 5000
 
 /** ISO UTC → "yyyy-mm-dd hh:mm:ss+00:00" (Google offline conversion format); null if unparsable. */
 export function formatConversionDateTime(iso: string): string | null {
@@ -1390,7 +1417,7 @@ function isRealDate(v: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
 }
 
-function validateWindow(opts: { since: string; until?: string }, json: boolean): void {
+export function validateWindow(opts: { since: string; until?: string }, json: boolean): void {
   if (!isRealDate(opts.since)) failCli('Hiba: --since formátuma YYYY-MM-DD legyen.', 2, { json })
   if (opts.until !== undefined && !isRealDate(opts.until)) failCli('Hiba: --until formátuma YYYY-MM-DD legyen.', 2, { json })
   const untilDay = opts.until ?? new Date().toISOString().slice(0, 10)
@@ -1444,6 +1471,21 @@ function buildContext(client: HasznoClient): Command {
     }), 'haszno ads context --monthly-budget 150000 --dry-run')
 }
 
+/** Per-SKU Google Shopping spend for a window (HUF accounts only), SKU spelled as in the shop. */
+export async function loadSpendRows(ctx: AdsCtx, client: HasznoClient, from: string, to: string, json: boolean): Promise<SpendRow[]> {
+  const cur = await customerCurrency(ctx, json)
+  if (cur !== 'HUF') failCli(`Hiba: a Google Ads fiók pénzneme ${cur || 'ismeretlen'}, a költség-szinkronhoz HUF szükséges.`, 1, { json, code: 'currency_mismatch' })
+  const gaql = await gaqlRows(ctx,
+    `SELECT segments.product_item_id, metrics.cost_micros, metrics.clicks, metrics.impressions FROM shopping_performance_view WHERE segments.date BETWEEN '${from}' AND '${to}'`, json)
+  // Google reports Shopping item ids in lowercase: map them back to the shop's own SKU spelling.
+  let skuSpelling = new Map<string, string>()
+  try {
+    const products = await client.products.list()
+    skuSpelling = new Map(products.filter((p) => typeof p.sku === 'string').map((p) => [String(p.sku).toLowerCase(), String(p.sku)]))
+  } catch (err: unknown) { failCli(err, 1, { json }) }
+  return aggregateSpend(gaql, from, to).map((r) => ({ ...r, sku: skuSpelling.get(r.sku.toLowerCase()) ?? r.sku }))
+}
+
 function buildSyncSpend(client: HasznoClient): Command {
   return addExample(new Command('sync-spend')
     .description('Google Shopping költség termékenként → Haszno (írás a Haszno API-ba — szükséges --yes)')
@@ -1454,17 +1496,7 @@ function buildSyncSpend(client: HasznoClient): Command {
       const json = isJson(cmd)
       const { from, to } = lastDaysRange(opts.days, json)
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
-      const cur = await customerCurrency(ctx, json)
-      if (cur !== 'HUF') failCli(`Hiba: a Google Ads fiók pénzneme ${cur || 'ismeretlen'}, a költség-szinkronhoz HUF szükséges.`, 1, { json, code: 'currency_mismatch' })
-      const gaql = await gaqlRows(ctx,
-        `SELECT segments.product_item_id, metrics.cost_micros, metrics.clicks, metrics.impressions FROM shopping_performance_view WHERE segments.date BETWEEN '${from}' AND '${to}'`, json)
-      // Google reports Shopping item ids in lowercase: map them back to the shop's own SKU spelling.
-      let skuSpelling = new Map<string, string>()
-      try {
-        const products = await client.products.list()
-        skuSpelling = new Map(products.filter((p) => typeof p.sku === 'string').map((p) => [String(p.sku).toLowerCase(), String(p.sku)]))
-      } catch (err: unknown) { failCli(err, 1, { json }) }
-      const rows = aggregateSpend(gaql, from, to).map((r) => ({ ...r, sku: skuSpelling.get(r.sku.toLowerCase()) ?? r.sku }))
+      const rows = await loadSpendRows(ctx, client, from, to, json)
       if (rows.length === 0) {
         emit(json, { periodFrom: from, periodTo: to, rows: 0, inserted: 0, updated: 0, unknownSkus: [] }, () => console.log(`Nincs Shopping költségadat (${from} – ${to}).`))
         return
@@ -1712,7 +1744,7 @@ function buildConversions(client: HasznoClient): Command {
 // Register
 // ---------------------------------------------------------------------------
 
-export function registerAdsCommands(program: Command, client: HasznoClient): void {
+export function registerAdsCommands(program: Command, client: HasznoClient, version = '0.0.0'): void {
   const ads = new Command('ads')
     .description('Google Ads kampányok beállítása és kezelése a helyi gépről (a Google adatok nem hagyják el a gépet)')
     .option('--customer <id>', 'Google Ads ügyfélazonosító (felülírja a konfigot és a GOOGLE_ADS_CUSTOMER_ID-t)')
@@ -1731,6 +1763,7 @@ export function registerAdsCommands(program: Command, client: HasznoClient): voi
   ads.addCommand(buildContext(client))
   ads.addCommand(buildSyncSpend(client))
   ads.addCommand(buildConversions(client))
+  ads.addCommand(buildMcp(client, version))
 
   program.addCommand(ads)
 }

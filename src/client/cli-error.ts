@@ -52,8 +52,26 @@ function apiHint(status: number, code?: string): string | undefined {
   if (status === 429 || code === 'rate_limited') return 'Túl sok kérés — várj egy percet és próbáld újra.'
 }
 
+/** MCP mode: a failing command must not write to the terminal or exit — it throws a structured error instead. */
+export class CliCapturedError extends Error {
+  constructor(message: string, readonly code: string, readonly hint?: string) { super(message) }
+}
+
+let captureDepth = 0
+
+/** Runs `fn` with failCli/writeCliError throwing CliCapturedError (no stderr output, no process exit). */
+export async function captureCliErrors<T>(fn: () => Promise<T>): Promise<T> {
+  captureDepth++
+  try { return await fn() } finally { captureDepth-- }
+}
+
 export function writeCliError(err: unknown, { json = jsonMode(), code, human, hint: fallbackHint }: ErrorOptions = {}): void {
   if (err instanceof CliExit) throw err
+  if (captureDepth > 0) {
+    const apiErr = err instanceof HasznoApiError ? err : undefined
+    const msg = redact(err instanceof Error ? err.message : String(err)).trim().replace(/^Hiba:\s*/, '')
+    throw new CliCapturedError(msg, (typeof apiErr?.code === 'string' && apiErr.code) || code || 'command_failed', fallbackHint && redact(fallbackHint))
+  }
   if (deferExit) observedFailure = invocationResult(1, err, code)
   const message = redact(err instanceof Error ? err.message : String(err)).trim()
   const api = err instanceof HasznoApiError ? err : undefined
