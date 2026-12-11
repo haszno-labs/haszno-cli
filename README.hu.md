@@ -296,10 +296,14 @@ haszno ads campaigns create --daily-budget 5000 --final-url https://shop.hu \
 haszno ads campaigns create --from-products --top 10 --final-url https://shop.hu --daily-budget 5000 --dry-run
 haszno ads campaigns enable 123456789 --yes
 haszno ads keywords negative add 123456789 --keywords "ingyen,használt" --yes
+haszno ads context --monthly-budget 150000                            # .agents/product-marketing.md a termékeidből: fedezet, fedezeti ROAS (1/fedezet ×1,27 bruttó), cél-ROAS (×1,3); --vat-basis net, --force, --dry-run
+haszno ads sync-spend --days 30 --yes                                 # termékenkénti Google Shopping költség → Haszno (csak HUF fiók; --dry-run)
+haszno ads conversions setup --yes                                    # létrehozza a „Haszno profit” UPLOAD_CLICKS konverziós műveletet (vagy kiírja a meglévő azonosítóját)
+haszno ads conversions upload --action 123456789 --since 2026-12-01 --yes   # offline konverziók a rendelés profitjával (gclid/gbraid/wbraid, 2000-es kötegek; --validate-only, --dry-run)
 ```
 
 - Token: `GOOGLE_ADS_TOKEN`, különben `gcloud auth application-default print-access-token`. Opcionális: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, `GOOGLE_CLOUD_PROJECT`.
-- Minden írás (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`) `--yes`-t kér (vagy interaktív megerősítést; `--json` módban mindig `--yes`). A `--dry-run` a pontos kérést írja ki maszkolt tokennel, és semmit nem küld.
+- Minden írás (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`, `conversions setup|upload`, `sync-spend`) `--yes`-t kér (vagy interaktív megerősítést; `--json` módban mindig `--yes`). A `--dry-run` a pontos kérést írja ki maszkolt tokennel, és semmit nem küld.
 - A `haszno ads --help` minden parancsot példával listáz. Forrás: [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
 
 ## Előnézet — nyilvános link a helyi alkalmazásodhoz

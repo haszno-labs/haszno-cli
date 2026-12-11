@@ -351,10 +351,14 @@ haszno ads campaigns create --daily-budget 5000 --final-url https://shop.hu \
 haszno ads campaigns create --from-products --top 10 --final-url https://shop.hu --daily-budget 5000 --dry-run
 haszno ads campaigns enable 123456789 --yes
 haszno ads keywords negative add 123456789 --keywords "free,used" --yes
+haszno ads context --monthly-budget 150000                            # .agents/product-marketing.md from your products: margin, breakeven ROAS (1/margin ×1.27 gross), target ROAS (×1.3); --vat-basis net, --force, --dry-run
+haszno ads sync-spend --days 30 --yes                                 # per-product Google Shopping spend → Haszno (HUF accounts only; --dry-run)
+haszno ads conversions setup --yes                                    # creates the "Haszno profit" UPLOAD_CLICKS conversion action (or prints the existing id)
+haszno ads conversions upload --action 123456789 --since 2026-12-01 --yes   # offline conversions valued by order profit (gclid/gbraid/wbraid, batches of 2000; --validate-only, --dry-run)
 ```
 
 - Token: `GOOGLE_ADS_TOKEN`, otherwise `gcloud auth application-default print-access-token`. Optional: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, `GOOGLE_CLOUD_PROJECT`.
-- Every write (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`) needs `--yes` (or an interactive confirm; with `--json` always `--yes`). `--dry-run` prints the exact request with the token masked and sends nothing.
+- Every write (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`, `conversions setup|upload`, `sync-spend`) needs `--yes` (or an interactive confirm; with `--json` always `--yes`). `--dry-run` prints the exact request with the token masked and sends nothing.
 - `haszno ads --help` lists every command with an example. Adapted from [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
 
 ## Preview — a public link to your local app

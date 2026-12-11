@@ -80,6 +80,9 @@ import type {
   BookingApplyResult,
   BookingPublishResult,
   BookingAppointment,
+  AdSpendRow,
+  AdSpendResult,
+  AdConversionsResult,
 } from './types.js'
 
 export type { HttpOptions }
@@ -308,6 +311,12 @@ export interface HasznoClient {
     resume(moduleId: string): Promise<{ moduleId: string; status: string }>
   }
 
+  /** Ads ↔ Haszno: ad spend upload and profit-valued offline conversions. */
+  ads: {
+    listConversions(params: { since: string; until?: string }): Promise<AdConversionsResult>
+    pushSpend(rows: AdSpendRow[]): Promise<AdSpendResult>
+  }
+
   /**
    * Booking module — only available with a shop token (haszno_… prefix).
    * Legacy API keys throw LegacyKeyNotSupportedError without any HTTP call.
@@ -502,6 +511,15 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       activate: (moduleId: string) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId: string) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
       resume: (moduleId: string) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+    },
+
+    ads: {
+      listConversions: (params: { since: string; until?: string }) => {
+        const qs = new URLSearchParams({ since: params.since })
+        if (params.until) qs.set('until', params.until)
+        return get(`/api/ads/conversions?${qs.toString()}`, o)
+      },
+      pushSpend: (rows: AdSpendRow[]) => post('/api/ads/spend', { rows }, { ...o, retry: false }),
     },
 
     booking: {
@@ -723,6 +741,15 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       activate: (moduleId: string) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId: string) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
       resume: (moduleId: string) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+    },
+
+    ads: {
+      listConversions: (params: { since: string; until?: string }) => {
+        const qs = new URLSearchParams({ since: params.since })
+        if (params.until) qs.set('until', params.until)
+        return get(`/api/ads/conversions?${qs.toString()}`, o)
+      },
+      pushSpend: (rows: AdSpendRow[]) => post('/api/ads/spend', { rows }, { ...o, retry: false }),
     },
 
     // booking.* requires a shop token — legacy keys have no access

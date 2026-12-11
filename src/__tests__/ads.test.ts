@@ -13,7 +13,7 @@ vi.mock('node:child_process', () => ({
 }))
 
 import { execFile } from 'node:child_process'
-import { registerAdsCommands, ADS_SKILLS, PINNED_SKILL_COMMITS, isSafeRelPath, toMicros, trimTo, deriveFromProducts, adsConfigPath } from '../commands/ads.js'
+import { registerAdsCommands, ADS_SKILLS, PINNED_SKILL_COMMITS, isSafeRelPath, toMicros, trimTo, deriveFromProducts, adsConfigPath, computeContextStats, renderProductMarketing, aggregateSpend, buildClickConversions, formatConversionDateTime, parsePartialFailure } from '../commands/ads.js'
 
 const SECRET = 'ya29.SUPER-SECRET-TOKEN'
 
@@ -42,8 +42,15 @@ const PRODUCTS: Product[] = [
   makeProduct({ id: 5, name: 'Nincs listán', margin: 90, listed: false }),
 ]
 
+let adsClient: { listConversions: ReturnType<typeof vi.fn>; pushSpend: ReturnType<typeof vi.fn> }
+let productsForRun: Product[] = PRODUCTS
+
 function makeProgram(opts: { json?: boolean } = {}) {
-  const client = { products: { list: vi.fn(() => Promise.resolve(PRODUCTS)) } } as unknown as HasznoClient
+  adsClient = {
+    listConversions: vi.fn(() => Promise.resolve({ conversions: [], skipped: { noProfit: 0, cancelled: 0 } })),
+    pushSpend: vi.fn(() => Promise.resolve({ inserted: 0, updated: 0, unknownSkus: [] })),
+  }
+  const client = { products: { list: vi.fn(() => Promise.resolve(productsForRun)) }, ads: adsClient } as unknown as HasznoClient
   const program = new Command().exitOverride().option('--json', 'json')
   if (opts.json) program.setOptionValue('json', true)
   registerAdsCommands(program, client)
@@ -75,6 +82,7 @@ beforeEach(() => {
   delete process.env['GOOGLE_CLOUD_PROJECT']
   delete process.env['GOOGLE_ADS_LOGIN_CUSTOMER_ID']
   delete process.env['GOOGLE_ADS_DEVELOPER_TOKEN']
+  productsForRun = PRODUCTS
   out = []
   err = []
   vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { out.push(a.map(String).join(' ')) })
@@ -420,5 +428,250 @@ describe('skills install', () => {
     const l = JSON.parse(out.join('')).skills as Array<{ name: string; installed: boolean }>
     expect(l.find((s) => s.name === 'ads')?.installed).toBe(true)
     expect(l.find((s) => s.name === 'cro')?.installed).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// ads context / sync-spend / conversions
+// ---------------------------------------------------------------------------
+
+const noTty = () => Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true })
+
+describe('ads context', () => {
+  it('math: breakeven = 1/margin, ×1.27 gross, target ×1.3, floor = breakeven', () => {
+    const ps = [makeProduct({ id: 1, name: 'A', margin: 40 }), makeProduct({ id: 2, name: 'B', margin: 20 })]
+    const gross = computeContextStats(ps, 'gross')
+    expect(gross.avgMarginPct).toBe(30)
+    expect(gross.medianMarginPct).toBe(30)
+    expect(gross.breakevenRoas).toBeCloseTo((1 / 0.3) * 1.27, 6)
+    expect(gross.targetRoas).toBeCloseTo((1 / 0.3) * 1.27 * 1.3, 6)
+    expect(gross.hardFloorRoas).toBe(gross.breakevenRoas)
+    expect(computeContextStats(ps, 'net').breakevenRoas).toBeCloseTo(1 / 0.3, 6)
+  })
+
+  it('top 10 only in-stock listed, best margin first', () => {
+    const s = computeContextStats(PRODUCTS, 'gross')
+    expect(s.productCount).toBe(4)
+    expect(s.topProducts.map((p) => p.name)[0]).toContain('Kerékpáros')
+    expect(s.topProducts.some((p) => p.name === 'Nincs készleten' || p.name === 'Nincs listán')).toBe(false)
+  })
+
+  it('writes the file with the exact headings; refuses to overwrite without --force (exit 2)', async () => {
+    const file = path.join(tmp, 'x', 'pm.md')
+    expect((await run(['context', '--out', file, '--monthly-budget', '150000'])).code).toBe(0)
+    const md = fs.readFileSync(file, 'utf8')
+    for (const h of ['# Product Marketing Context', '## Product Overview', '## Target Audience', '## Differentiation', '## Goals', '## Paid Ads (optional)', '## Learnings', '## Changelog']) expect(md).toContain(h)
+    expect(md).toContain('TODO – tulajdonos tölti ki')
+    expect(md).toContain('Haszno profit (offline upload) | rendelés haszna | profit_net | igen')
+    expect(md).toContain('Agent may: read, compare, flag, draft, recommend')
+    expect(md).toContain('150')
+    fs.writeFileSync(file, 'keep')
+    expect((await run(['context', '--out', file])).code).toBe(2)
+    expect(fs.readFileSync(file, 'utf8')).toBe('keep')
+    expect((await run(['context', '--out', file, '--force'])).code).toBe(0)
+    expect(fs.readFileSync(file, 'utf8')).toContain('# Product Marketing Context')
+  })
+
+  it('--dry-run prints to stdout and writes nothing', async () => {
+    const file = path.join(tmp, 'dry.md')
+    expect((await run(['context', '--out', file, '--dry-run'])).code).toBe(0)
+    expect(fs.existsSync(file)).toBe(false)
+    expect(out.join('\n')).toContain('## Paid Ads (optional)')
+    expect(out.join('\n')).toContain('HIÁNYZIK – kérdezd meg') // no budget
+  })
+
+  it('no products → HIÁNYZIK, no invented numbers', () => {
+    const md = renderProductMarketing(computeContextStats([], 'gross'), { vatBasis: 'gross', date: '2026-12-11' })
+    expect(md).toContain('HIÁNYZIK')
+    expect(md).not.toMatch(/\d+\.\d+×/)
+    expect(md).toContain('v1 (2026-12-11) — Haszno-adatokból generálva (haszno ads context)')
+  })
+
+  it('rejects a bad --vat-basis with exit 2', async () => {
+    expect((await run(['context', '--vat-basis', 'x', '--dry-run'])).code).toBe(2)
+  })
+})
+
+describe('parsePartialFailure — re-run duplicates', () => {
+  it('counts already-uploaded conversions apart from real failures', () => {
+    const resp = { partialFailureError: { message: 'x', details: [{ errors: [
+      { message: 'exists', errorCode: { conversionUploadError: 'CLICK_CONVERSION_ALREADY_EXISTS' }, location: { fieldPathElements: [{ fieldName: 'conversions', index: 0 }] } },
+      { message: 'bad gclid', errorCode: { conversionUploadError: 'UNPARSEABLE_GCLID' }, location: { fieldPathElements: [{ fieldName: 'conversions', index: 2 }] } },
+    ] }] } }
+    expect(parsePartialFailure(resp, 3)).toEqual({ uploaded: 1, failed: 1, alreadyUploaded: 1, messages: ['bad gclid'] })
+  })
+  it('a re-run with only duplicates is not a failure', () => {
+    const resp = { partialFailureError: { details: [{ errors: [
+      { errorCode: { conversionUploadError: 'CLICK_CONVERSION_ALREADY_EXISTS' }, location: { fieldPathElements: [{ fieldName: 'conversions', index: 1 }] } },
+    ] }] } }
+    expect(parsePartialFailure(resp, 2)).toEqual({ uploaded: 1, failed: 0, alreadyUploaded: 1, messages: [] })
+  })
+})
+
+describe('ads sync-spend', () => {
+  const customerResp = (cur: string) => jsonResponse([{ results: [{ customer: { currencyCode: cur } }] }])
+  const spendResp = () => jsonResponse([{ results: [
+    { segments: { productItemId: 'abc-1' }, metrics: { costMicros: '1500000', clicks: '3', impressions: '100' } },
+    { segments: { productItemId: 'abc-1' }, metrics: { costMicros: '2500400', clicks: '2', impressions: '50' } },
+    { segments: { productItemId: 'xyz' }, metrics: { costMicros: '999999', clicks: '1', impressions: '9' } },
+  ] }])
+
+  it('aggregates per item id and rounds micros → HUF', () => {
+    const rows = aggregateSpend([
+      { segments: { productItemId: 'a' }, metrics: { costMicros: '1500000', clicks: '3', impressions: '10' } },
+      { segments: { productItemId: 'a' }, metrics: { costMicros: '2500400', clicks: '2', impressions: '5' } },
+      { segments: {}, metrics: { costMicros: '5' } },
+    ], '2026-12-01', '2026-12-07')
+    expect(rows).toEqual([{ sku: 'a', platform: 'google', periodFrom: '2026-12-01', periodTo: '2026-12-07', spendHuf: 4, clicks: 5, impressions: 15 }])
+  })
+
+  it('non-HUF account → exit 1, nothing sent to Haszno', async () => {
+    fetchMock.mockResolvedValueOnce(customerResp('USD'))
+    const r = await run(['sync-spend', '--customer', '1234567890', '--yes'])
+    expect(r.code).toBe(1)
+    expect(err.join('')).toContain('HUF')
+    expect(adsClient.pushSpend).not.toHaveBeenCalled()
+  })
+
+  it('--dry-run reads Google but sends nothing to Haszno; GAQL targets shopping_performance_view', async () => {
+    fetchMock.mockResolvedValueOnce(customerResp('HUF')).mockResolvedValueOnce(spendResp())
+    const r = await run(['sync-spend', '--customer', '1234567890', '--days', '7', '--dry-run'])
+    expect(r.code).toBe(0)
+    expect(adsClient.pushSpend).not.toHaveBeenCalled()
+    const q = JSON.parse(String((fetchMock.mock.calls[1]![1] as RequestInit).body)).query as string
+    expect(q).toContain('FROM shopping_performance_view')
+    expect(q).toContain('segments.product_item_id')
+    expect(q).toContain('segments.date BETWEEN')
+    const preview = JSON.parse(out.join('\n'))
+    expect(preview.url).toBe('/api/ads/spend')
+    expect(preview.body.rows).toHaveLength(2)
+    expect(preview.body.rows[0]).toMatchObject({ sku: 'abc-1', platform: 'google', spendHuf: 4, clicks: 5, impressions: 150 })
+    expect(everything()).not.toContain(SECRET)
+  })
+
+  it('maps Google\'s lowercased item ids back to the shop\'s SKU spelling', async () => {
+    productsForRun = [{ sku: 'ABC-1', name: 'x' }] as never
+    fetchMock.mockResolvedValueOnce(customerResp('HUF')).mockResolvedValueOnce(spendResp())
+    const r = await run(['sync-spend', '--customer', '1234567890', '--dry-run'])
+    expect(r.code).toBe(0)
+    const preview = JSON.parse(out.join('\n'))
+    expect(preview.body.rows.map((x: { sku: string }) => x.sku)).toEqual(['ABC-1', 'xyz'])
+  })
+
+  it('--json without --yes → exit 2, nothing pushed', async () => {
+    noTty()
+    fetchMock.mockResolvedValueOnce(customerResp('HUF')).mockResolvedValueOnce(spendResp())
+    const r = await run(['sync-spend', '--customer', '1234567890'], { json: true })
+    expect(r.code).toBe(2)
+    expect(adsClient.pushSpend).not.toHaveBeenCalled()
+  })
+
+  it('--yes pushes rows and reports inserted / updated / unknownSkus', async () => {
+    fetchMock.mockResolvedValueOnce(customerResp('HUF')).mockResolvedValueOnce(spendResp())
+    const { program } = makeProgram()
+    adsClient.pushSpend.mockResolvedValue({ inserted: 1, updated: 0, unknownSkus: ['xyz'] })
+    await program.parseAsync(['node', 'haszno', 'ads', 'sync-spend', '--customer', '1234567890', '--yes'])
+    expect(adsClient.pushSpend).toHaveBeenCalledOnce()
+    expect(out.join('\n')).toContain('új: 1')
+    expect(out.join('\n')).toContain('xyz')
+  })
+})
+
+describe('ads conversions', () => {
+  const click = (o: Partial<{ orderId: number; gclid: string | null; gbraid: string | null; wbraid: string | null; conversionDateTime: string; valueHuf: number }> = {}) => ({
+    orderId: 1, externalId: 'WC-1', gclid: 'G1', gbraid: null, wbraid: null, conversionDateTime: '2026-12-10T14:03:00.000Z',
+    valueHuf: 4250, valueBasis: 'profit_net', currency: 'HUF', ...o,
+  })
+
+  it('datetime format and click-id preference (gclid > gbraid > wbraid, exactly one)', () => {
+    expect(formatConversionDateTime('2026-12-10T14:03:09.123Z')).toBe('2026-12-10 14:03:09+00:00')
+    expect(formatConversionDateTime('nope')).toBeNull()
+    const { conversions, skipped } = buildClickConversions('1234567890', '55', [
+      click({ gclid: 'G', gbraid: 'B', wbraid: 'W' }), click({ orderId: 2, gclid: null, gbraid: 'B' }),
+      click({ orderId: 3, gclid: null, wbraid: 'W' }), click({ orderId: 4, gclid: null }), click({ orderId: 5, conversionDateTime: 'bad' }),
+    ])
+    expect(conversions).toHaveLength(3)
+    expect(conversions[0]).toEqual({ gclid: 'G', conversionAction: 'customers/1234567890/conversionActions/55', conversionDateTime: '2026-12-10 14:03:00+00:00', conversionValue: 4250, currencyCode: 'HUF', orderId: '1' })
+    expect(conversions[1]).toMatchObject({ gbraid: 'B', orderId: '2' })
+    expect(conversions[1]).not.toHaveProperty('gclid')
+    expect(conversions[2]).toMatchObject({ wbraid: 'W' })
+    expect(skipped).toEqual({ noClickId: 1, badDate: 1 })
+  })
+
+  it('parsePartialFailure counts failed indexes and messages', () => {
+    expect(parsePartialFailure({}, 5)).toEqual({ uploaded: 5, failed: 0, alreadyUploaded: 0, messages: [] })
+    const p = parsePartialFailure({ partialFailureError: { message: 'x', details: [{ errors: [
+      { message: 'bad gclid', location: { fieldPathElements: [{ fieldName: 'conversions', index: 1 }] } },
+      { message: 'bad gclid', location: { fieldPathElements: [{ fieldName: 'conversions', index: 3 }] } },
+    ] }] } }, 5)
+    expect(p).toEqual({ uploaded: 3, failed: 2, alreadyUploaded: 0, messages: ['bad gclid'] })
+  })
+
+  it('upload --dry-run: payload shape, batches of ≤2000, sends nothing to Google', async () => {
+    const many = Array.from({ length: 2001 }, (_, i) => click({ orderId: i + 1, gclid: `G${i}` }))
+    const { program } = makeProgram()
+    adsClient.listConversions.mockResolvedValue({ conversions: many, skipped: { noProfit: 2, cancelled: 1 } })
+    await program.parseAsync(['node', 'haszno', 'ads', 'conversions', 'upload', '--customer', '1234567890', '--action', '55', '--since', '2026-12-01', '--validate-only', '--dry-run'])
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(adsClient.listConversions).toHaveBeenCalledWith({ since: '2026-12-01', until: undefined })
+    const previews = out
+    // pretty-printed JSON: re-split by top-level objects
+    const objs = out.map((o) => JSON.parse(o))
+    expect(objs).toHaveLength(2)
+    expect(objs[0].url).toContain('/customers/1234567890:uploadClickConversions')
+    expect(objs[0].body.partialFailure).toBe(true)
+    expect(objs[0].body.validateOnly).toBe(true)
+    expect(objs[0].body.conversions).toHaveLength(2000)
+    expect(objs[1].body.conversions).toHaveLength(1)
+    expect(objs[0].body.conversions[0]).toEqual({ gclid: 'G0', conversionAction: 'customers/1234567890/conversionActions/55', conversionDateTime: '2026-12-10 14:03:00+00:00', conversionValue: 4250, currencyCode: 'HUF', orderId: '1' })
+    expect(previews.length).toBeGreaterThan(0)
+  })
+
+  it('upload --json without --yes → exit 2, no Google call', async () => {
+    noTty()
+    const { program } = makeProgram({ json: true })
+    adsClient.listConversions.mockResolvedValue({ conversions: [click()], skipped: { noProfit: 0, cancelled: 0 } })
+    await expect(program.parseAsync(['node', 'haszno', 'ads', 'conversions', 'upload', '--customer', '1234567890', '--action', '55', '--since', '2026-12-01']))
+      .rejects.toMatchObject({ code: 2 })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('upload --yes reports uploaded / partial failures / skipped', async () => {
+    const { program } = makeProgram()
+    adsClient.listConversions.mockResolvedValue({ conversions: [click(), click({ orderId: 2, gclid: 'G2' })], skipped: { noProfit: 2, cancelled: 1 } })
+    fetchMock.mockResolvedValueOnce(jsonResponse({ partialFailureError: { message: 'p', details: [{ errors: [{ message: 'expired click', location: { fieldPathElements: [{ fieldName: 'conversions', index: 1 }] } }] }] }, results: [{}, {}] }))
+    await expect(program.parseAsync(['node', 'haszno', 'ads', 'conversions', 'upload', '--customer', '1234567890', '--action', '55', '--since', '2026-12-01', '--yes']))
+      .rejects.toMatchObject({ code: 1 })
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('customers/1234567890:uploadClickConversions')
+    expect(out.join('\n')).toContain('Feltöltve: 1 · korábban már feltöltve: 0 · részleges hiba: 1 · kihagyva: 3')
+    expect(out.join('\n')).toContain('expired click')
+  })
+
+  it('upload validates --action and --since (exit 2)', async () => {
+    expect((await run(['conversions', 'upload', '--customer', '1234567890', '--action', 'x', '--since', '2026-12-01'])).code).toBe(2)
+    expect((await run(['conversions', 'upload', '--customer', '1234567890', '--action', '5', '--since', '12/01'])).code).toBe(2)
+    expect(adsClient.listConversions).not.toHaveBeenCalled()
+  })
+
+  it('setup --dry-run prints the UPLOAD_CLICKS create body; existing action returns its id without writing', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse([{ results: [] }]))
+    expect((await run(['conversions', 'setup', '--customer', '1234567890', '--dry-run'])).code).toBe(0)
+    const prev = JSON.parse(out.join('\n'))
+    expect(prev.url).toContain('/customers/1234567890/conversionActions:mutate')
+    expect(prev.body.operations[0].create).toEqual({ name: 'Haszno profit', type: 'UPLOAD_CLICKS', category: 'PURCHASE', status: 'ENABLED', valueSettings: { defaultCurrencyCode: 'HUF', alwaysUseDefaultValue: false } })
+    out.length = 0
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValueOnce(jsonResponse([{ results: [{ conversionAction: { id: '987', name: 'Haszno profit' } }] }]))
+    expect((await run(['conversions', 'setup', '--customer', '1234567890', '--yes'])).code).toBe(0)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(out.join('\n')).toContain('987')
+  })
+
+  it('setup creates with --yes and prints the new id', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse([{ results: [] }]))
+      .mockResolvedValueOnce(jsonResponse({ results: [{ resourceName: 'customers/1234567890/conversionActions/4242' }] }))
+    expect((await run(['conversions', 'setup', '--customer', '1234567890', '--yes'])).code).toBe(0)
+    expect(out.join('\n')).toContain('4242')
   })
 })
