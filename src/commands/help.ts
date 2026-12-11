@@ -7,6 +7,7 @@ const examples = [
   { command: 'haszno shop search kerékpár', description: 'Keress a piactéri hirdetések között.' },
   { command: 'haszno account doctor --json', description: 'Ellenőrizd az API-t, a hitelesítést és az MCP-kapcsolatot.' },
   { command: 'haszno preview', description: 'Kérj nyilvános linket a helyben futó alkalmazásodhoz.' },
+  { command: 'haszno ads --help', description: 'Google Ads kampányok beállítása és kezelése (helyi hitelesítéssel).' },
   { command: 'haszno update status',description: 'Nézd meg a helyi háttérfrissítő állapotát.' },
 ]
 

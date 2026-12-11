@@ -1,0 +1,424 @@
+/**
+ * Tests for src/commands/ads.ts — mocked fetch, mocked gcloud (child_process), mocked Haszno client.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { Command } from 'commander'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import type { HasznoClient, Product } from '../client/index.js'
+
+vi.mock('node:child_process', () => ({
+  execFile: vi.fn((_cmd: string, _args: string[], _opts: unknown, cb: (e: Error | null, out: string) => void) => cb(null, 'gcloud-secret-token\n')),
+}))
+
+import { execFile } from 'node:child_process'
+import { registerAdsCommands, ADS_SKILLS, PINNED_SKILL_COMMITS, isSafeRelPath, toMicros, trimTo, deriveFromProducts, adsConfigPath } from '../commands/ads.js'
+
+const SECRET = 'ya29.SUPER-SECRET-TOKEN'
+
+class ExitError extends Error { constructor(readonly code: number) { super(`exit ${code}`) } }
+
+let tmp: string
+let out: string[]
+let err: string[]
+let fetchMock: ReturnType<typeof vi.fn>
+const savedEnv = { ...process.env }
+
+function makeProduct(over: { id: number; name: string; margin: number; stock?: number; listed?: boolean }): Product {
+  return {
+    id: over.id, supplierId: 1, sku: 'S', name: over.name, costNet: 1, stock: over.stock ?? 5, rrpGross: null, marketMinGross: null,
+    marketShop: null, priceGross: 100, listed: over.listed ?? true, trendKeyword: null, trendKeywordEn: null, updatedAt: '',
+    supplierName: 'Sup',
+    current: { priceGross: 100, marginNet: 10, marginPct: over.margin }, recommended: { priceGross: 100, marginNet: 10, marginPct: over.margin },
+  }
+}
+
+const PRODUCTS: Product[] = [
+  makeProduct({ id: 1, name: 'Kerékpáros sisak felnőtt MTB-hez extra szellőzéssel', margin: 40 }),
+  makeProduct({ id: 2, name: 'Túrázó hátizsák 40L', margin: 30 }),
+  makeProduct({ id: 3, name: 'Alacsony fedezetű cucc', margin: 5 }),
+  makeProduct({ id: 4, name: 'Nincs készleten', margin: 90, stock: 0 }),
+  makeProduct({ id: 5, name: 'Nincs listán', margin: 90, listed: false }),
+]
+
+function makeProgram(opts: { json?: boolean } = {}) {
+  const client = { products: { list: vi.fn(() => Promise.resolve(PRODUCTS)) } } as unknown as HasznoClient
+  const program = new Command().exitOverride().option('--json', 'json')
+  if (opts.json) program.setOptionValue('json', true)
+  registerAdsCommands(program, client)
+  return { program, client }
+}
+
+async function run(args: string[], opts: { json?: boolean } = {}): Promise<{ code: number }> {
+  const { program } = makeProgram(opts)
+  try {
+    await program.parseAsync(['node', 'haszno', 'ads', ...args])
+    return { code: 0 }
+  } catch (e) {
+    if (e instanceof ExitError) return { code: e.code }
+    throw e
+  }
+}
+
+const GOOD_CREATE = [
+  'campaigns', 'create', '--customer', '123-456-7890', '--daily-budget', '5000.5', '--final-url', 'https://shop.hu',
+  '--headline', 'Gyors szállítás', '--headline', 'Kedvező árak', '--headline', 'Rendelj még ma',
+  '--description', 'Kedvező árak, gyors szállítás.', '--description', 'Nézd meg kínálatunkat!',
+  '--keywords', 'kerékpár sisak,mtb sisak',
+]
+
+beforeEach(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ads-test-'))
+  process.env = { ...savedEnv, XDG_CONFIG_HOME: path.join(tmp, 'cfg'), GOOGLE_ADS_TOKEN: SECRET }
+  delete process.env['GOOGLE_ADS_CUSTOMER_ID']
+  delete process.env['GOOGLE_CLOUD_PROJECT']
+  delete process.env['GOOGLE_ADS_LOGIN_CUSTOMER_ID']
+  delete process.env['GOOGLE_ADS_DEVELOPER_TOKEN']
+  out = []
+  err = []
+  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { out.push(a.map(String).join(' ')) })
+  vi.spyOn(process.stderr, 'write').mockImplementation((c) => (err.push(String(c)), true))
+  vi.spyOn(process, 'exit').mockImplementation(((c?: number) => { throw new ExitError(c ?? 0) }) as never)
+  fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  process.env = { ...savedEnv }
+  fs.rmSync(tmp, { recursive: true, force: true })
+})
+
+const everything = () => out.join('\n') + '\n' + err.join('\n')
+const jsonResponse = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
+
+describe('helpers', () => {
+  it('toMicros is exact', () => {
+    expect(toMicros('5000.5')).toBe('5000500000')
+    expect(toMicros('0.000001')).toBe('1')
+    expect(toMicros('1,5')).toBeNull()
+    expect(toMicros('$5')).toBeNull()
+    expect(toMicros('')).toBeNull()
+  })
+  it('isSafeRelPath rejects traversal and absolute', () => {
+    expect(isSafeRelPath('a/b.md')).toBe(true)
+    for (const p of ['../x', 'a/../b', '/etc/passwd', 'a\\b', '', 'a//b', './a']) expect(isSafeRelPath(p)).toBe(false)
+  })
+  it('trimTo cuts at word boundary within limit', () => {
+    const t = trimTo('Kerékpáros sisak felnőtt MTB-hez extra szellőzéssel', 30)
+    expect([...t].length).toBeLessThanOrEqual(30)
+    expect(t.endsWith(' ')).toBe(false)
+  })
+  it('ADS_SKILLS lists 11 skills from both repos', () => {
+    expect(ADS_SKILLS).toHaveLength(11)
+    expect(ADS_SKILLS.find((s) => s.name === 'google-ads-api-quickstart')?.path).toBe('skills/ads/google-ads-api-quickstart')
+  })
+})
+
+describe('ads campaigns create', () => {
+  it('--dry-run prints PAUSED campaign payload with micros and EU field; sends nothing; token masked', async () => {
+    const r = await run([...GOOD_CREATE, '--dry-run'])
+    expect(r.code).toBe(0)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(execFile).not.toHaveBeenCalled()
+    const preview = JSON.parse(out.join('\n'))
+    expect(preview._dry_run).toBe(true)
+    expect(preview.url).toBe('https://googleads.googleapis.com/v24/customers/1234567890/googleAds:mutate')
+    expect(preview.headers.Authorization).toBe('Bearer ***')
+    const ops = preview.body.mutateOperations
+    const budget = ops[0].campaignBudgetOperation.create
+    expect(budget.amountMicros).toBe('5000500000')
+    expect(budget.explicitlyShared).toBe(false)
+    const campaign = ops[1].campaignOperation.create
+    expect(campaign.status).toBe('PAUSED')
+    expect(campaign.advertisingChannelType).toBe('SEARCH')
+    expect(campaign.containsEuPoliticalAdvertising).toBe('DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING')
+    expect(campaign.networkSettings.targetSearchNetwork).toBe(false)
+    expect(campaign.resourceName).toBe('customers/1234567890/campaigns/-2')
+    expect(ops[2].campaignCriterionOperation.create.location.geoTargetConstant).toBe('geoTargetConstants/2348')
+    expect(ops[3].campaignCriterionOperation.create.language.languageConstant).toBe('languageConstants/1024')
+    expect(ops[4].adGroupOperation.create.type).toBe('SEARCH_STANDARD')
+    expect(ops[5].adGroupAdOperation.create.ad.responsiveSearchAd.headlines).toHaveLength(3)
+    expect(ops[6].adGroupCriterionOperation.create.keyword).toEqual({ text: 'kerékpár sisak', matchType: 'PHRASE' })
+    expect(everything()).not.toContain(SECRET)
+  })
+
+  it('--enable and --validate-only change status / add validateOnly', async () => {
+    await run([...GOOD_CREATE, '--enable', '--validate-only', '--dry-run'])
+    const preview = JSON.parse(out.join('\n'))
+    expect(preview.body.validateOnly).toBe(true)
+    expect(preview.body.mutateOperations[1].campaignOperation.create.status).toBe('ENABLED')
+  })
+
+  it('a write without --yes and without a TTY (agent/CI) exits 2 and sends nothing', async () => {
+    const tty = process.stdin.isTTY
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true })
+    try {
+      const r = await run(['campaigns', 'pause', '123', '--customer', '1234567890'])
+      expect(r.code).toBe(2)
+      expect(fetchMock).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(process.stdin, 'isTTY', { value: tty, configurable: true })
+    }
+  })
+
+  it('rejects a headline over 30 chars with exit 2 before any request', async () => {
+    const args = GOOD_CREATE.map((a) => (a === 'Kedvező árak' ? 'x'.repeat(31) : a))
+    const r = await run(args)
+    expect(r.code).toBe(2)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(err.join('')).toContain('30 karakter')
+  })
+
+  it('rejects a description over 90 chars with exit 2', async () => {
+    const args = GOOD_CREATE.map((a) => (a === 'Nézd meg kínálatunkat!' ? 'y'.repeat(91) : a))
+    expect((await run(args)).code).toBe(2)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects non-https final url and too few headlines with exit 2', async () => {
+    expect((await run(GOOD_CREATE.map((a) => (a === 'https://shop.hu' ? 'http://shop.hu' : a)))).code).toBe(2)
+    expect((await run(['campaigns', 'create', '--customer', '1234567890', '--daily-budget', '5', '--final-url', 'https://a.hu', '--keywords', 'a'])).code).toBe(2)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('write without --yes in --json mode fails and sends nothing', async () => {
+    const r = await run(GOOD_CREATE, { json: true })
+    expect(r.code).toBe(2)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(JSON.parse(err.join('').trim()).code).toBe('confirmation_required')
+  })
+
+  it('--yes posts once, prints created resource name and PAUSED reminder; token never printed', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ mutateOperationResponses: [{ campaignResult: { resourceName: 'customers/1234567890/campaigns/777' } }] }))
+    const r = await run([...GOOD_CREATE, '--yes'])
+    expect(r.code).toBe(0)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(String(url)).toContain('/googleAds:mutate')
+    expect((init as RequestInit & { headers: Record<string, string> }).headers['Authorization']).toBe(`Bearer ${SECRET}`)
+    expect(everything()).toContain('customers/1234567890/campaigns/777')
+    expect(everything()).toContain('haszno ads campaigns enable 777 --yes')
+    expect(everything()).not.toContain(SECRET)
+  })
+
+  it('API error message never leaks the token', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: { message: `bad token ${SECRET}` } }, 401))
+    const r = await run([...GOOD_CREATE, '--yes'])
+    expect(r.code).toBe(1)
+    expect(everything()).not.toContain(SECRET)
+    expect(err.join('')).toContain('HTTP 401')
+  })
+
+  it('--from-products derives plan from best-margin in-stock listed products; explicit flags win', async () => {
+    const args = ['campaigns', 'create', '--customer', '1234567890', '--daily-budget', '3000', '--final-url', 'https://shop.hu',
+      '--from-products', '--top', '2', '--min-margin', '10', '--dry-run']
+    const { program, client } = makeProgram()
+    await program.parseAsync(['node', 'haszno', 'ads', ...args])
+    expect((client.products.list as ReturnType<typeof vi.fn>)).toHaveBeenCalledOnce()
+    const jsonStart = out.findIndex((l) => l.startsWith('{'))
+    const preview = JSON.parse(out.slice(jsonStart).join('\n'))
+    const ops = preview.body.mutateOperations
+    const kws = ops.filter((o: any) => o.adGroupCriterionOperation).map((o: any) => o.adGroupCriterionOperation.create.keyword.text)
+    expect(kws).toHaveLength(2)
+    expect(kws[0]).toContain('kerékpáros sisak')
+    expect(kws.join(' ')).not.toContain('alacsony')
+    expect(kws.join(' ')).not.toContain('készleten')
+    const rsa = ops.find((o: any) => o.adGroupAdOperation).adGroupAdOperation.create.ad.responsiveSearchAd
+    expect(rsa.headlines.length).toBeGreaterThanOrEqual(3)
+    expect(rsa.headlines.length).toBeLessThanOrEqual(15)
+    for (const h of rsa.headlines) expect([...h.text].length).toBeLessThanOrEqual(30)
+    for (const d of rsa.descriptions) expect([...d.text].length).toBeLessThanOrEqual(90)
+    expect(out.join('\n')).toContain('Termékekből származtatott terv')
+
+    out.length = 0
+    await run(['campaigns', 'create', '--customer', '1234567890', '--daily-budget', '3000', '--final-url', 'https://shop.hu',
+      '--from-products', '--keywords', 'egyedi kulcsszó', '--dry-run'], { json: true })
+    const p2 = JSON.parse(out.join('\n'))
+    const kws2 = p2.body.mutateOperations.filter((o: any) => o.adGroupCriterionOperation).map((o: any) => o.adGroupCriterionOperation.create.keyword.text)
+    expect(kws2).toEqual(['egyedi kulcsszó'])
+  })
+
+  it('deriveFromProducts honours min margin', () => {
+    const d = deriveFromProducts(PRODUCTS, 10, 35)
+    expect(d.products.map((p) => p.id)).toEqual([1])
+  })
+})
+
+describe('other writes', () => {
+  it('pause without --yes in --json mode fails', async () => {
+    const r = await run(['campaigns', 'pause', '55', '--customer', '1234567890'], { json: true })
+    expect(r.code).toBe(2)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('budgets update --dry-run shows exact micros', async () => {
+    await run(['budgets', 'update', '9', '--amount', '12.5', '--customer', '1234567890', '--dry-run'])
+    const p = JSON.parse(out.join('\n'))
+    expect(p.body.operations[0].update.amountMicros).toBe('12500000')
+    expect(p.url).toContain('/campaignBudgets:mutate')
+  })
+
+  it('negative keywords build campaignCriteria payload', async () => {
+    await run(['keywords', 'negative', 'add', '42', '--keywords', 'ingyen,használt', '--customer', '1234567890', '--dry-run'])
+    const p = JSON.parse(out.join('\n'))
+    expect(p.url).toContain('/campaignCriteria:mutate')
+    expect(p.body.operations).toHaveLength(2)
+    expect(p.body.operations[0].create).toMatchObject({ negative: true, campaign: 'customers/1234567890/campaigns/42', keyword: { text: 'ingyen', matchType: 'PHRASE' } })
+  })
+})
+
+describe('setup / auth', () => {
+  it('setup writes 0600 config without dashes and checks accessibility', async () => {
+    fetchMock.mockResolvedValue(jsonResponse([{ results: [{ customer: { id: '1234567890' } }] }]))
+    const r = await run(['setup', '--customer', '123-456-7890', '--project', 'my-proj'])
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('/customers/1234567890/googleAds:searchStream')
+    expect(r.code).toBe(0)
+    const file = adsConfigPath()
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ customerId: '1234567890', projectId: 'my-proj' })
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600)
+    const headers = (fetchMock.mock.calls[0]![1] as { headers: Record<string, string> }).headers
+    expect(headers['x-goog-user-project']).toBe('my-proj')
+    expect(headers['developer-token']).toBeUndefined()
+    expect(everything()).not.toContain(SECRET)
+  })
+
+  it('setup rejects bad customer id with exit 2 and --no-check skips the call', async () => {
+    expect((await run(['setup', '--customer', '12345'])).code).toBe(2)
+    expect((await run(['setup', '--customer', '1234567890', '--no-check'])).code).toBe(0)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('falls back to gcloud when GOOGLE_ADS_TOKEN is unset, and errors in Hungarian when neither works', async () => {
+    delete process.env['GOOGLE_ADS_TOKEN']
+    fetchMock.mockResolvedValue(jsonResponse([{ results: [{ customer: { id: '1', descriptiveName: 'Bolt', currencyCode: 'HUF' } }] }]))
+    expect((await run(['account', '--customer', '1234567890'])).code).toBe(0)
+    expect(execFile).toHaveBeenCalledWith('gcloud', ['auth', 'application-default', 'print-access-token'], expect.anything(), expect.any(Function))
+    expect((fetchMock.mock.calls[0]![1] as { headers: Record<string, string> }).headers['Authorization']).toBe('Bearer gcloud-secret-token')
+    expect(everything()).not.toContain('gcloud-secret-token')
+
+    vi.mocked(execFile).mockImplementationOnce(((_c: string, _a: string[], _o: unknown, cb: (e: Error | null, out: string) => void) => cb(new Error('nope'), '')) as never)
+    err.length = 0
+    const r = await run(['account', '--customer', '1234567890'])
+    expect(r.code).toBe(1)
+    expect(err.join('')).toContain('gcloud auth application-default login --scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform')
+  })
+
+  it('status reports token availability as boolean only', async () => {
+    await run(['status', '--dir', path.join(tmp, 'skills')], { json: true })
+    const s = JSON.parse(out.join(''))
+    expect(s.tokenAvailable).toBe(true)
+    expect(everything()).not.toContain(SECRET)
+  })
+})
+
+describe('report', () => {
+  it('computes ROAS/CPA and flags wasteful campaigns', async () => {
+    fetchMock.mockImplementation(async (_u: string, init: { body: string }) => {
+      const q = JSON.parse(init.body).query as string
+      if (q.includes('currency_code')) return jsonResponse([{ results: [{ customer: { currencyCode: 'HUF' } }] }])
+      return jsonResponse([{ results: [
+        { campaign: { id: '1', name: 'Jó', status: 'ENABLED' }, metrics: { clicks: '10', impressions: '100', costMicros: '2000000', conversions: 2, conversionsValue: 10 } },
+        { campaign: { id: '2', name: 'Rossz', status: 'ENABLED' }, metrics: { clicks: '5', impressions: '50', costMicros: '3000000', conversions: 0, conversionsValue: 0 } },
+      ] }])
+    })
+    await run(['report', '--customer', '1234567890'], { json: true })
+    const r = JSON.parse(out.join(''))
+    expect(r.campaigns[0]).toMatchObject({ name: 'Jó', roas: 5, cpa: 1, wasteful: false })
+    expect(r.campaigns[1]).toMatchObject({ name: 'Rossz', wasteful: true, roas: 0, cpa: null })
+    expect(r.currency).toBe('HUF')
+  })
+
+  it('rejects invalid --days with exit 2', async () => {
+    expect((await run(['report', '--customer', '1234567890', '--days', 'abc'])).code).toBe(2)
+  })
+})
+
+describe('skills install', () => {
+  const TREE = {
+    tree: [
+      { path: 'skills/ads/SKILL.md', type: 'blob' },
+      { path: 'skills/ads/references/a.md', type: 'blob' },
+      { path: 'skills/ad-creative/SKILL.md', type: 'blob' },
+      { path: 'skills/ad-creative/../../evil.md', type: 'blob' },
+      { path: 'skills/cro/SKILL.md', type: 'blob' },
+    ],
+  }
+  const SHA = PINNED_SKILL_COMMITS['coreyhaines31/marketingskills']!
+  const HEAD_SHA = 'b'.repeat(40)
+  function mockGithub() {
+    fetchMock.mockImplementation(async (u: string) => {
+      if (u.includes('/commits/HEAD')) return jsonResponse({ sha: HEAD_SHA })
+      if (u.includes(`/git/trees/${SHA}`) || u.includes(`/git/trees/${HEAD_SHA}`)) return jsonResponse(TREE)
+      if (u.includes('api.github.com')) return jsonResponse({ message: 'unexpected' }, 404)
+      return new Response(`content of ${u}`)
+    })
+  }
+
+  it('installs files, rejects ".." paths, and skips existing skill dirs without --force', async () => {
+    mockGithub()
+    const dir = path.join(tmp, 'skills')
+    fs.mkdirSync(path.join(dir, 'cro'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'cro', 'keep.txt'), 'mine')
+
+    const r = await run(['skills', 'install', '--dir', dir, '--only', 'ads,ad-creative,cro'], { json: true })
+    expect(r.code).toBe(1) // ad-creative failed
+    const res = JSON.parse(out.join('')).results as Array<{ name: string; status: string }>
+    expect(res.find((x) => x.name === 'ads')?.status).toBe('installed')
+    expect(res.find((x) => x.name === 'ad-creative')?.status).toBe('failed')
+    expect(res.find((x) => x.name === 'cro')?.status).toBe('skipped')
+    expect(fs.existsSync(path.join(dir, 'ads', 'references', 'a.md'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'ad-creative'))).toBe(false)
+    expect(fs.existsSync(path.join(tmp, 'evil.md'))).toBe(false)
+    expect(fs.readFileSync(path.join(dir, 'cro', 'keep.txt'), 'utf8')).toBe('mine')
+    // raw downloads were never requested for the skipped / rejected skills
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]))
+    expect(urls.some((u) => u.includes('skills/cro/'))).toBe(false)
+    expect(urls.some((u) => u.includes('evil'))).toBe(false)
+    // every raw download is pinned to the one resolved commit, and the commit is recorded
+    expect(urls.filter((u) => u.includes('raw.githubusercontent.com')).every((u) => u.includes(`/${SHA}/`))).toBe(true)
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'ads', '.haszno-source.json'), 'utf8')).commit).toBe(SHA)
+  })
+
+  it('--force overwrites an existing skill and sends GITHUB_TOKEN as bearer', async () => {
+    mockGithub()
+    process.env['GITHUB_TOKEN'] = 'gh-token'
+    const dir = path.join(tmp, 'skills')
+    fs.mkdirSync(path.join(dir, 'cro'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'cro', 'old.txt'), 'old')
+    const r = await run(['skills', 'install', '--dir', dir, '--only', 'cro', '--force'])
+    expect(r.code).toBe(0)
+    expect(fs.existsSync(path.join(dir, 'cro', 'SKILL.md'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'cro', 'old.txt'))).toBe(false)
+    expect((fetchMock.mock.calls[0]![1] as { headers: Record<string, string> }).headers['Authorization']).toBe('Bearer gh-token')
+  })
+
+  it('installs from the pinned commit by default; --latest resolves HEAD once', async () => {
+    mockGithub()
+    const dir = path.join(tmp, 'skills')
+    expect((await run(['skills', 'install', '--dir', dir, '--only', 'cro'])).code).toBe(0)
+    let urls = fetchMock.mock.calls.map((c) => String(c[0]))
+    expect(urls.some((u) => u.includes('/commits/HEAD'))).toBe(false)
+    fetchMock.mockClear()
+    expect((await run(['skills', 'install', '--dir', dir, '--only', 'cro', '--force', '--latest'])).code).toBe(0)
+    urls = fetchMock.mock.calls.map((c) => String(c[0]))
+    expect(urls.filter((u) => u.includes('/commits/HEAD'))).toHaveLength(1)
+    expect(urls.filter((u) => u.includes('raw.githubusercontent.com')).every((u) => u.includes(`/${HEAD_SHA}/`))).toBe(true)
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'cro', '.haszno-source.json'), 'utf8')).commit).toBe(HEAD_SHA)
+  })
+
+  it('unknown --only skill is a usage error (exit 2)', async () => {
+    expect((await run(['skills', 'install', '--dir', tmp, '--only', 'nope'])).code).toBe(2)
+  })
+
+  it('skills list shows installed state', async () => {
+    const dir = path.join(tmp, 'skills')
+    fs.mkdirSync(path.join(dir, 'ads'), { recursive: true })
+    await run(['skills', 'list', '--dir', dir], { json: true })
+    const l = JSON.parse(out.join('')).skills as Array<{ name: string; installed: boolean }>
+    expect(l.find((s) => s.name === 'ads')?.installed).toBe(true)
+    expect(l.find((s) => s.name === 'cro')?.installed).toBe(false)
+  })
+})

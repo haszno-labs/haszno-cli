@@ -278,6 +278,30 @@ A fájl `chmod 600` jogosultsággal íródik — csak a te felhasználód olvash
 
 ---
 
+## Google Ads
+
+Google Ads keresőhálózati kampányok beállítása, kezelése és indítása a terminálból — a Claude Code a te gépeden vezérelheti.
+A Google hitelesítő adatok helyben maradnak: soha nem kerülnek a Haszno API-hoz és nem íródnak ki.
+
+```bash
+gcloud auth application-default login --scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform
+haszno ads setup --customer 123-456-7890 --project my-gcp-project   # ~/.config/haszno/google-ads.json (0600)
+haszno ads status                                                     # konfig, token elérhető-e (igen/nem), telepített skillek
+haszno ads skills install                                             # Claude skillek a ~/.claude/skills mappába (--only a,b --force --dir)
+haszno ads report --days 30                                           # költség, kattintás, konverzió, ROAS, CPA; „pazarló” kampányok jelölése
+haszno ads campaigns create --daily-budget 5000 --final-url https://shop.hu \
+  --headline "Gyors szállítás" --headline "Kedvező árak" --headline "Rendelj még ma" \
+  --description "Kedvező árak, gyors szállítás." --description "Nézd meg kínálatunkat!" \
+  --keywords "kerékpár sisak,mtb sisak" --dry-run                     # alapból SZÜNETELVE; --validate-only, --enable
+haszno ads campaigns create --from-products --top 10 --final-url https://shop.hu --daily-budget 5000 --dry-run
+haszno ads campaigns enable 123456789 --yes
+haszno ads keywords negative add 123456789 --keywords "ingyen,használt" --yes
+```
+
+- Token: `GOOGLE_ADS_TOKEN`, különben `gcloud auth application-default print-access-token`. Opcionális: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, `GOOGLE_CLOUD_PROJECT`.
+- Minden írás (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`) `--yes`-t kér (vagy interaktív megerősítést; `--json` módban mindig `--yes`). A `--dry-run` a pontos kérést írja ki maszkolt tokennel, és semmit nem küld.
+- A `haszno ads --help` minden parancsot példával listáz. Forrás: [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
+
 ## Előnézet — nyilvános link a helyi alkalmazásodhoz
 
 ```bash
