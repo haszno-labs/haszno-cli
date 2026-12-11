@@ -10355,20 +10355,42 @@ var LOGIN_HINT = "A Higgsfield CLI nincs bejelentkezve. Futtasd: higgsfield auth
 var NO_CREDITS = "A Higgsfield-fi\xF3kodban nincs kredit (0). A vide\xF3gener\xE1l\xE1shoz Higgsfield-el\u0151fizet\xE9s kell: https://higgsfield.ai";
 var MissingBinaryError = class extends Error {
 };
-var spawnHiggsfield = (args, opts = {}) => new Promise((resolve2, reject) => {
-  const child = spawn4("higgsfield", args, { stdio: ["ignore", "pipe", "pipe"] });
-  let stdout = "";
-  let stderr = "";
-  child.stdout.on("data", (d) => {
-    stdout += d.toString();
-  });
-  child.stderr.on("data", (d) => {
-    stderr += d.toString();
-    if (opts.stream) process.stderr.write(d);
-  });
-  child.on("error", (e) => reject(e.code === "ENOENT" ? new MissingBinaryError("higgsfield") : e));
-  child.on("close", (code) => resolve2({ code: code ?? 1, stdout, stderr }));
-});
+function resolveWindowsHiggsfield(env, existsSync5) {
+  const allowCmdShim = (env.PATHEXT ?? ".CMD").split(";").some((ext) => ext.trim().toLowerCase() === ".cmd");
+  for (const dir of (env.PATH ?? env.Path ?? "").split(";")) {
+    const value = dir.trim().replace(/^"(.*)"$/, "$1");
+    if (!value) continue;
+    const prefix = path2.win32.resolve(value);
+    const shim = path2.win32.join(prefix, "higgsfield");
+    if (!existsSync5(shim) && !(allowCmdShim && existsSync5(`${shim}.cmd`))) continue;
+    const entry = path2.win32.join(prefix, "node_modules", "@higgsfield", "cli", "bin", "higgsfield.js");
+    if (existsSync5(entry)) return entry;
+  }
+  return void 0;
+}
+function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync5 = fs2.existsSync } = {}) {
+  return async (args, opts = {}) => {
+    const entry = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync5) : void 0;
+    if (platform === "win32" && !entry) {
+      throw new PrereqError("A Higgsfield CLI Windows-ind\xEDt\xF3f\xE1jlja (higgsfield.js) nem tal\xE1lhat\xF3. Ellen\u0151rizd a PATH be\xE1ll\xEDt\xE1s\xE1t, vagy telep\xEDtsd \xFAjra: npm i -g @higgsfield/cli");
+    }
+    return new Promise((resolve2, reject) => {
+      const child = spawn4(entry ? process.execPath : "higgsfield", entry ? [entry, ...args] : args, { stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => {
+        stdout += d.toString();
+      });
+      child.stderr.on("data", (d) => {
+        stderr += d.toString();
+        if (opts.stream) process.stderr.write(d);
+      });
+      child.on("error", (e) => reject(!entry && e.code === "ENOENT" ? new MissingBinaryError("higgsfield") : e));
+      child.on("close", (code) => resolve2({ code: code ?? 1, stdout, stderr }));
+    });
+  };
+}
+var spawnHiggsfield = createHiggsfieldRunner();
 function parseJson3(text) {
   const t = text.trim();
   if (!t) return void 0;
@@ -10387,20 +10409,32 @@ function parseJson3(text) {
 }
 function extractVideoUrl(value) {
   const urls = [];
-  const walk = (v, key, depth) => {
+  const walk = (v, key, depth, inVideo) => {
     if (depth > 8) return;
     if (typeof v === "string") {
-      if (!/^https?:\/\//i.test(v)) return;
-      let score = 0;
-      if (/\.mp4(\?|#|$)/i.test(v)) score += 4;
+      if (!isUrl(v)) return;
+      let pathname;
+      try {
+        pathname = new URL(v).pathname;
+      } catch {
+        return;
+      }
+      const videoExtension = /\.(mp4|mov|webm)$/i.exec(pathname)?.[1].toLowerCase();
+      const urlKey = /^(?:(?:video|result|raw|min|download)[_-]?)?url$/i.test(key);
+      const preview = /\.(png|jpe?g|webp|gif)$/i.test(pathname) || /thumb|preview|poster/i.test(key);
+      if (!videoExtension && !(inVideo && (urlKey || /^video$/i.test(key)) && !preview)) return;
+      let score = videoExtension === "mp4" ? 4 : 0;
       if (/video/i.test(key)) score += 2;
-      if (/^(url|result_url|raw_url|min_url)$/i.test(key) || /url$/i.test(key)) score += 1;
-      if (/\.(png|jpe?g|webp|gif)(\?|#|$)/i.test(v) || /thumb|preview|poster/i.test(key)) score -= 5;
+      if (/url$/i.test(key)) score += 1;
+      if (preview) score -= 5;
       urls.push({ url: v, score });
-    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1));
-    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k, depth + 1);
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1, inVideo));
+    else if (v && typeof v === "object") {
+      const isVideoObject = inVideo || /^videos?$/i.test(key);
+      for (const [k, x] of Object.entries(v)) walk(x, k, depth + 1, isVideoObject);
+    }
   };
-  walk(value, "", 0);
+  walk(value, "", 0, false);
   urls.sort((a, b) => b.score - a.score);
   return urls[0] && urls[0].score >= 0 ? urls[0].url : void 0;
 }
@@ -10441,8 +10475,13 @@ async function downloadVideo(url, fetchFn, dest) {
   if (!res.ok) throw new Error(`A vide\xF3 let\xF6lt\xE9se nem siker\xFClt (HTTP ${res.status}).`);
   const declared = Number(res.headers.get("content-length") ?? 0);
   if (declared > MAX_VIDEO_BYTES) throw new Error(`A vide\xF3 t\xFAl nagy (${Math.round(declared / 1048576)} MB, max 60 MB).`);
+  const contentType = res.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() ?? "";
+  if (!/^video\/[^\s/]+$/.test(contentType) && !["application/octet-stream", "application/binary", "binary/octet-stream"].includes(contentType)) {
+    throw new Error("A let\xF6lt\xF6tt f\xE1jl tartalomt\xEDpusa nem vide\xF3.");
+  }
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length > MAX_VIDEO_BYTES) throw new Error(`A vide\xF3 t\xFAl nagy (${Math.round(buf.length / 1048576)} MB, max 60 MB).`);
+  if (buf.toString("latin1", 4, 8) !== "ftyp") throw new Error("A let\xF6lt\xF6tt f\xE1jl nem MP4-vide\xF3.");
   fs2.writeFileSync(dest, buf);
   return buf.length;
 }
