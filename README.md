@@ -375,6 +375,19 @@ haszno preview --port 5173 --max-hours 2
 
 Run it in your project folder while the app is running; you need to be signed in (`haszno login`). It opens a Cloudflare quick tunnel and prints a `https://….trycloudflare.com` link that **anyone who has it can open**. The link lives while your app runs, for at most 24 hours; Ctrl+C stops it. If `cloudflared` is not on your `PATH`, the official binary is downloaded to `~/.haszno/bin/`. `--host` changes the local address (default `localhost`).
 
+## Video — marketing videos with your own Higgsfield account
+
+`haszno video create` drives the **locally installed, logged-in `higgsfield` CLI** (premium models, your own credits) and uploads the finished mp4 to Haszno. Your Higgsfield OAuth token never leaves your machine.
+
+```bash
+npm i -g @higgsfield/cli && higgsfield auth login      # once; needs a Higgsfield plan with credits
+haszno video create --image ./product.png --prompt "slow dolly-in, soft light" \
+  --model seedance --aspect 9:16 --duration 5 --title "Spring promo" --product 123
+haszno video list --json
+```
+
+Models: `seedance` (`seedance_2_5`), `kling` (`kling3_0_turbo`), `veo` (`veo3_1`). Only parameters the model declares are passed. The video (max 60 MB) is uploaded with a short-lived Blob client token from the Haszno MCP (`haszno_marketing_video_upload_url` → `haszno_marketing_video_register`); needs a shop token with write scope. Higgsfield videos do not count against the Haszno monthly quota.
+
 ## Restaurant site
 
 `haszno restaurant site --json` reads the authenticated shop's restaurant, its publication status, ordering and admin URLs, and menu through the Haszno MCP server. It needs a shop token and does not write data. The ordering URL is `null` until the site is published. Without a Munchi integration, the listing URL is also `null`; a listing URL does not confirm that Munchi has published it.
