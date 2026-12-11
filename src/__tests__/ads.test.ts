@@ -13,7 +13,7 @@ vi.mock('node:child_process', () => ({
 }))
 
 import { execFile } from 'node:child_process'
-import { registerAdsCommands, ADS_SKILLS, isSafeRelPath, toMicros, trimTo, deriveFromProducts, adsConfigPath } from '../commands/ads.js'
+import { registerAdsCommands, ADS_SKILLS, PINNED_SKILL_COMMITS, isSafeRelPath, toMicros, trimTo, deriveFromProducts, adsConfigPath } from '../commands/ads.js'
 
 const SECRET = 'ya29.SUPER-SECRET-TOKEN'
 
@@ -346,11 +346,12 @@ describe('skills install', () => {
       { path: 'skills/cro/SKILL.md', type: 'blob' },
     ],
   }
-  const SHA = 'a'.repeat(40)
+  const SHA = PINNED_SKILL_COMMITS['coreyhaines31/marketingskills']!
+  const HEAD_SHA = 'b'.repeat(40)
   function mockGithub() {
     fetchMock.mockImplementation(async (u: string) => {
-      if (u.includes('/commits/HEAD')) return jsonResponse({ sha: SHA })
-      if (u.includes(`/git/trees/${SHA}`)) return jsonResponse(TREE)
+      if (u.includes('/commits/HEAD')) return jsonResponse({ sha: HEAD_SHA })
+      if (u.includes(`/git/trees/${SHA}`) || u.includes(`/git/trees/${HEAD_SHA}`)) return jsonResponse(TREE)
       if (u.includes('api.github.com')) return jsonResponse({ message: 'unexpected' }, 404)
       return new Response(`content of ${u}`)
     })
@@ -392,6 +393,20 @@ describe('skills install', () => {
     expect(fs.existsSync(path.join(dir, 'cro', 'SKILL.md'))).toBe(true)
     expect(fs.existsSync(path.join(dir, 'cro', 'old.txt'))).toBe(false)
     expect((fetchMock.mock.calls[0]![1] as { headers: Record<string, string> }).headers['Authorization']).toBe('Bearer gh-token')
+  })
+
+  it('installs from the pinned commit by default; --latest resolves HEAD once', async () => {
+    mockGithub()
+    const dir = path.join(tmp, 'skills')
+    expect((await run(['skills', 'install', '--dir', dir, '--only', 'cro'])).code).toBe(0)
+    let urls = fetchMock.mock.calls.map((c) => String(c[0]))
+    expect(urls.some((u) => u.includes('/commits/HEAD'))).toBe(false)
+    fetchMock.mockClear()
+    expect((await run(['skills', 'install', '--dir', dir, '--only', 'cro', '--force', '--latest'])).code).toBe(0)
+    urls = fetchMock.mock.calls.map((c) => String(c[0]))
+    expect(urls.filter((u) => u.includes('/commits/HEAD'))).toHaveLength(1)
+    expect(urls.filter((u) => u.includes('raw.githubusercontent.com')).every((u) => u.includes(`/${HEAD_SHA}/`))).toBe(true)
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'cro', '.haszno-source.json'), 'utf8')).commit).toBe(HEAD_SHA)
   })
 
   it('unknown --only skill is a usage error (exit 2)', async () => {

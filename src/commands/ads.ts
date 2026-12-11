@@ -39,6 +39,16 @@ export const GCLOUD_LOGIN_CMD =
 
 export interface AdsSkill { name: string; repo: string; path: string }
 
+/**
+ * Reviewed upstream commits the skills are installed from. These files become trusted agent instructions next to
+ * Google Ads write access, so a later upstream change must not reach users unreviewed: bump these SHAs (after
+ * reading the diff) in a CLI release. `skills install --latest` opts in to the moving HEAD instead.
+ */
+export const PINNED_SKILL_COMMITS: Record<string, string> = {
+  'coreyhaines31/marketingskills': '0e8a5183e8c9837db26a5645cdb536912c548ceb',
+  'google/skills': '479529bf7ccdd2cab8e953c1f1faaf6c4bd96bb6',
+}
+
 export const ADS_SKILLS: AdsSkill[] = [
   ...['ads', 'ad-creative', 'conversion-tracking', 'attribution', 'analytics', 'cro', 'copywriting', 'ab-testing']
     .map((name) => ({ name, repo: 'coreyhaines31/marketingskills', path: `skills/${name}` })),
@@ -65,17 +75,20 @@ export function defaultSkillsDir(): string {
   return path.join(os.homedir(), '.claude', 'skills')
 }
 
-export async function installSkills(opts: { dir: string; only?: string[]; force?: boolean }): Promise<SkillResult[]> {
+export async function installSkills(opts: { dir: string; only?: string[]; force?: boolean; latest?: boolean }): Promise<SkillResult[]> {
   const selected = opts.only ? ADS_SKILLS.filter((s) => opts.only!.includes(s.name)) : ADS_SKILLS
-  // Resolve HEAD to one commit SHA per repo and use it for both the listing and every download, so a push
-  // in between cannot produce a mixed skill. The SHA is recorded in <skill>/.haszno-source.json.
+  // One commit per repo — the pinned, reviewed SHA (or, with --latest, HEAD resolved once) — is used for the
+  // listing and every download, so a push in between cannot produce a mixed skill. Recorded in .haszno-source.json.
   const trees = new Map<string, Promise<{ sha: string; tree: Array<{ path: string; type: string }> }>>()
   const loadTree = (repo: string) => {
     if (!trees.has(repo)) {
       trees.set(repo, (async () => {
-        const c = await fetch(`https://api.github.com/repos/${repo}/commits/HEAD`, { headers: githubHeaders() })
-        if (!c.ok) throw new Error(`GitHub commit-lekérdezési hiba (${repo}): HTTP ${c.status}`)
-        const sha = ((await c.json()) as { sha?: string }).sha ?? ''
+        let sha = opts.latest ? '' : (PINNED_SKILL_COMMITS[repo] ?? '')
+        if (opts.latest) {
+          const c = await fetch(`https://api.github.com/repos/${repo}/commits/HEAD`, { headers: githubHeaders() })
+          if (!c.ok) throw new Error(`GitHub commit-lekérdezési hiba (${repo}): HTTP ${c.status}`)
+          sha = ((await c.json()) as { sha?: string }).sha ?? ''
+        }
         if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`Érvénytelen commit SHA (${repo})`)
         const res = await fetch(`https://api.github.com/repos/${repo}/git/trees/${sha}?recursive=1`, { headers: githubHeaders() })
         if (!res.ok) throw new Error(`GitHub fájllista hiba (${repo}): HTTP ${res.status}`)
@@ -245,7 +258,7 @@ async function adsSend(
   let parsed: unknown
   try { parsed = text ? JSON.parse(text) : {} } catch { parsed = { body: text } }
   if (!res.ok) {
-    const e = (parsed as { error?: { message?: string; details?: Array<{ errors?: Array<{ message?: string }> }> } })?.error
+    const e = ((Array.isArray(parsed) ? parsed[0] : parsed) as { error?: { message?: string; details?: Array<{ errors?: Array<{ message?: string }> }> } })?.error
     const details = (e?.details ?? []).flatMap((d) => d.errors ?? []).map((x) => x.message).filter(Boolean)
     const msg = [e?.message ?? text.slice(0, 300), ...details].join(' — ')
     failCli(`Google Ads API hiba (HTTP ${res.status}): ${scrub(msg, token)}`, 1, { json, code: 'google_ads_error' })
@@ -506,12 +519,10 @@ function buildSetup(): Command {
         const ctx: AdsCtx = { customerId, loginCustomerId, projectId: process.env['GOOGLE_CLOUD_PROJECT'] || o.project }
         // A GAQL read on the customer itself also works for client accounts reached through a manager (MCC),
         // which customers:listAccessibleCustomers does not list.
-        try {
-          const rows = await gaqlRows(ctx, 'SELECT customer.id FROM customer LIMIT 1', json)
-          accessible = rows.length > 0
-        } catch {
-          accessible = false
-        }
+        // API / token errors are reported by failCli (exit 1) with Google's message; the config is already saved.
+        if (!json) console.error(`Beállítás mentve: ${adsConfigPath()} — ellenőrzés…`)
+        const rows = await gaqlRows(ctx, 'SELECT customer.id FROM customer LIMIT 1', json)
+        accessible = rows.length > 0
       }
       emit(json, { configPath: adsConfigPath(), config: cfg, accessible }, () => {
         console.log(`Beállítás mentve: ${adsConfigPath()}`)
@@ -538,7 +549,7 @@ function buildStatus(): Command {
         configPath: adsConfigPath(),
         customerId: process.env['GOOGLE_ADS_CUSTOMER_ID'] ?? cfg.customerId ?? null,
         loginCustomerId: process.env['GOOGLE_ADS_LOGIN_CUSTOMER_ID'] ?? cfg.loginCustomerId ?? null,
-        projectId: process.env['GOOGLE_CLOUD_PROJECT'] ?? cfg.projectId ?? null,
+        projectId: process.env['GOOGLE_CLOUD_PROJECT'] || cfg.projectId || null,
         tokenAvailable: Boolean(token),
         skillsDir: dir,
         installedSkills: installed,
@@ -572,7 +583,8 @@ function buildSkills(): Command {
     .option('--dir <path>', 'cél könyvtár (alapért.: ~/.claude/skills)')
     .option('--only <a,b>', 'csak a felsorolt skillek')
     .option('--force', 'meglévő skill felülírása')
-    .action(async (opts: { dir?: string; only?: string; force?: boolean }, cmd: Command) => {
+    .option('--latest', 'a rögzített, átnézett commit helyett a forrás aktuális HEAD-je (nem átnézett tartalom!)')
+    .action(async (opts: { dir?: string; only?: string; force?: boolean; latest?: boolean }, cmd: Command) => {
       const json = isJson(cmd)
       let only: string[] | undefined
       if (opts.only) {
@@ -581,7 +593,8 @@ function buildSkills(): Command {
         if (unknown.length || only.length === 0) failCli(`Hiba: ismeretlen skill: ${unknown.join(', ') || '(üres)'}. Lista: haszno ads skills list`, 2, { json })
       }
       const dir = path.resolve(opts.dir ?? defaultSkillsDir())
-      const results = await installSkills({ dir, only, force: opts.force })
+      if (opts.latest && !json) console.error('Figyelem: --latest — nem átnézett, aktuális HEAD tartalom kerül a Claude skillek közé.')
+      const results = await installSkills({ dir, only, force: opts.force, latest: opts.latest === true })
       emit(json, { dir, results }, () => {
         for (const r of results) {
           const label = r.status === 'installed' ? `telepítve (${r.files} fájl)` : r.status === 'skipped' ? `kihagyva — ${r.error}` : `HIBA — ${r.error}`

@@ -8822,6 +8822,10 @@ import * as path from "path";
 import * as readline5 from "readline";
 var ADS_API_BASE = "https://googleads.googleapis.com/v24";
 var GCLOUD_LOGIN_CMD = "gcloud auth application-default login --scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform";
+var PINNED_SKILL_COMMITS = {
+  "coreyhaines31/marketingskills": "0e8a5183e8c9837db26a5645cdb536912c548ceb",
+  "google/skills": "479529bf7ccdd2cab8e953c1f1faaf6c4bd96bb6"
+};
 var ADS_SKILLS = [
   ...["ads", "ad-creative", "conversion-tracking", "attribution", "analytics", "cro", "copywriting", "ab-testing"].map((name) => ({ name, repo: "coreyhaines31/marketingskills", path: `skills/${name}` })),
   ...["google-ads-api-quickstart", "google-ads-api-mcp-setup", "google-ads-api-account-diagnostics"].map((name) => ({ name, repo: "google/skills", path: `skills/ads/${name}` }))
@@ -8845,9 +8849,12 @@ async function installSkills(opts) {
   const loadTree = (repo) => {
     if (!trees.has(repo)) {
       trees.set(repo, (async () => {
-        const c = await fetch(`https://api.github.com/repos/${repo}/commits/HEAD`, { headers: githubHeaders() });
-        if (!c.ok) throw new Error(`GitHub commit-lek\xE9rdez\xE9si hiba (${repo}): HTTP ${c.status}`);
-        const sha = (await c.json()).sha ?? "";
+        let sha = opts.latest ? "" : PINNED_SKILL_COMMITS[repo] ?? "";
+        if (opts.latest) {
+          const c = await fetch(`https://api.github.com/repos/${repo}/commits/HEAD`, { headers: githubHeaders() });
+          if (!c.ok) throw new Error(`GitHub commit-lek\xE9rdez\xE9si hiba (${repo}): HTTP ${c.status}`);
+          sha = (await c.json()).sha ?? "";
+        }
         if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`\xC9rv\xE9nytelen commit SHA (${repo})`);
         const res = await fetch(`https://api.github.com/repos/${repo}/git/trees/${sha}?recursive=1`, { headers: githubHeaders() });
         if (!res.ok) throw new Error(`GitHub f\xE1jllista hiba (${repo}): HTTP ${res.status}`);
@@ -8995,7 +9002,7 @@ async function adsSend(ctx, method, apiPath, body, json) {
     parsed = { body: text };
   }
   if (!res.ok) {
-    const e = parsed?.error;
+    const e = (Array.isArray(parsed) ? parsed[0] : parsed)?.error;
     const details = (e?.details ?? []).flatMap((d) => d.errors ?? []).map((x) => x.message).filter(Boolean);
     const msg = [e?.message ?? text.slice(0, 300), ...details].join(" \u2014 ");
     failCli(`Google Ads API hiba (HTTP ${res.status}): ${scrub(msg, token)}`, 1, { json, code: "google_ads_error" });
@@ -9213,12 +9220,9 @@ function buildSetup() {
     let accessible = null;
     if (o.check !== false) {
       const ctx = { customerId, loginCustomerId, projectId: process.env["GOOGLE_CLOUD_PROJECT"] || o.project };
-      try {
-        const rows = await gaqlRows(ctx, "SELECT customer.id FROM customer LIMIT 1", json);
-        accessible = rows.length > 0;
-      } catch {
-        accessible = false;
-      }
+      if (!json) console.error(`Be\xE1ll\xEDt\xE1s mentve: ${adsConfigPath()} \u2014 ellen\u0151rz\xE9s\u2026`);
+      const rows = await gaqlRows(ctx, "SELECT customer.id FROM customer LIMIT 1", json);
+      accessible = rows.length > 0;
     }
     emit(json, { configPath: adsConfigPath(), config: cfg, accessible }, () => {
       console.log(`Be\xE1ll\xEDt\xE1s mentve: ${adsConfigPath()}`);
@@ -9241,7 +9245,7 @@ function buildStatus() {
       configPath: adsConfigPath(),
       customerId: process.env["GOOGLE_ADS_CUSTOMER_ID"] ?? cfg.customerId ?? null,
       loginCustomerId: process.env["GOOGLE_ADS_LOGIN_CUSTOMER_ID"] ?? cfg.loginCustomerId ?? null,
-      projectId: process.env["GOOGLE_CLOUD_PROJECT"] ?? cfg.projectId ?? null,
+      projectId: process.env["GOOGLE_CLOUD_PROJECT"] || cfg.projectId || null,
       tokenAvailable: Boolean(token),
       skillsDir: dir,
       installedSkills: installed
@@ -9266,7 +9270,7 @@ function buildSkills() {
       printTable4(["Skill", "Forr\xE1s", "Telep\xEDtve"], rows.map((r) => [r.name, `${r.repo}/${r.path}`, r.installed ? "igen" : "nem"]));
     });
   }), "haszno ads skills list"));
-  skills.addCommand(addExample(new Command2("install").description("Skillek let\xF6lt\xE9se GitHubr\xF3l a skill k\xF6nyvt\xE1rba").option("--dir <path>", "c\xE9l k\xF6nyvt\xE1r (alap\xE9rt.: ~/.claude/skills)").option("--only <a,b>", "csak a felsorolt skillek").option("--force", "megl\xE9v\u0151 skill fel\xFCl\xEDr\xE1sa").action(async (opts, cmd) => {
+  skills.addCommand(addExample(new Command2("install").description("Skillek let\xF6lt\xE9se GitHubr\xF3l a skill k\xF6nyvt\xE1rba").option("--dir <path>", "c\xE9l k\xF6nyvt\xE1r (alap\xE9rt.: ~/.claude/skills)").option("--only <a,b>", "csak a felsorolt skillek").option("--force", "megl\xE9v\u0151 skill fel\xFCl\xEDr\xE1sa").option("--latest", "a r\xF6gz\xEDtett, \xE1tn\xE9zett commit helyett a forr\xE1s aktu\xE1lis HEAD-je (nem \xE1tn\xE9zett tartalom!)").action(async (opts, cmd) => {
     const json = isJson2(cmd);
     let only;
     if (opts.only) {
@@ -9275,7 +9279,8 @@ function buildSkills() {
       if (unknown.length || only.length === 0) failCli(`Hiba: ismeretlen skill: ${unknown.join(", ") || "(\xFCres)"}. Lista: haszno ads skills list`, 2, { json });
     }
     const dir = path.resolve(opts.dir ?? defaultSkillsDir());
-    const results = await installSkills({ dir, only, force: opts.force });
+    if (opts.latest && !json) console.error("Figyelem: --latest \u2014 nem \xE1tn\xE9zett, aktu\xE1lis HEAD tartalom ker\xFCl a Claude skillek k\xF6z\xE9.");
+    const results = await installSkills({ dir, only, force: opts.force, latest: opts.latest === true });
     emit(json, { dir, results }, () => {
       for (const r of results) {
         const label = r.status === "installed" ? `telep\xEDtve (${r.files} f\xE1jl)` : r.status === "skipped" ? `kihagyva \u2014 ${r.error}` : `HIBA \u2014 ${r.error}`;
