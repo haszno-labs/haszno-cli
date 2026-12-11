@@ -366,6 +366,19 @@ haszno ads setup --customer 123-456-7890 --monthly-budget 300000     # daily spe
 - Conversion ledger: `conversions upload` records what Google accepted (or already had) in Haszno, so re-runs skip them; `conversions adjust` then retracts/restates uploads whose order was cancelled/returned or whose profit changed. If a later batch fails, the summary of the finished batches is still printed (`aborted: true`, exit 1).
 - `haszno ads --help` lists every command with an example. Adapted from [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
 
+### Google Ads MCP (local)
+
+`haszno ads mcp` runs a local **stdio MCP server** (`haszno-ads`) so Claude can read your Google Ads account and — only with an explicit `execute: true` — change it. It uses the same local auth/config as `haszno ads` (token never returned) and the Haszno API client for spend sync / conversions. stdout is reserved for the protocol; logs go to stderr.
+
+```bash
+claude mcp add haszno-ads -- haszno ads mcp
+```
+
+- **Read tools** (`readOnlyHint`): `ads_status`, `ads_account`, `ads_report`, `ads_campaigns_list`, `ads_campaigns_performance`, `ads_keywords_performance`, `ads_query` (SELECT only, max 1000 rows), `ads_context_preview` (dry-run, writes no file).
+- **Write tools** (`destructiveHint`): `ads_campaign_pause`, `ads_campaign_enable`, `ads_budget_update`, `ads_negative_keywords_add`, `ads_sync_spend`, `ads_conversions_upload`, `ads_conversions_adjust`. Each takes `execute` (default `false`): without it you only get `{ dryRun: true, plan, request }` and nothing is sent.
+- The spend guard (3× rule, daily cap, shared budget) applies and there is **no force flag** over MCP: a refusal is `{ error: "budget_guard", … }`; a human overrides it in the CLI with `--force-budget`.
+- Not exposed over MCP: campaign create, skills install, setup, context write. Errors are `isError` results `{ error: code, message }` (`no_token`, `google_ads_error`, `budget_guard`, `currency_mismatch`, …).
+
 ## Preview — a public link to your local app
 
 ```bash
