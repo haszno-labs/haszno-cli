@@ -333,6 +333,30 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 
 ---
 
+## Google Ads
+
+Set up, manage and launch Google Ads Search campaigns from the terminal — Claude Code can drive it on your machine.
+Google credentials stay local: they are never sent to the Haszno API and never printed.
+
+```bash
+gcloud auth application-default login --scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform
+haszno ads setup --customer 123-456-7890 --project my-gcp-project   # writes ~/.config/haszno/google-ads.json (0600)
+haszno ads status                                                     # config, token available (yes/no), installed skills
+haszno ads skills install                                             # Claude skills into ~/.claude/skills (--only a,b --force --dir)
+haszno ads report --days 30                                           # cost, clicks, conversions, ROAS, CPA; flags wasteful campaigns
+haszno ads campaigns create --daily-budget 5000 --final-url https://shop.hu \
+  --headline "Fast shipping" --headline "Great prices" --headline "Order today" \
+  --description "Great prices, fast shipping." --description "See our range!" \
+  --keywords "bike helmet,mtb helmet" --dry-run                       # PAUSED by default; --validate-only, --enable
+haszno ads campaigns create --from-products --top 10 --final-url https://shop.hu --daily-budget 5000 --dry-run
+haszno ads campaigns enable 123456789 --yes
+haszno ads keywords negative add 123456789 --keywords "free,used" --yes
+```
+
+- Token: `GOOGLE_ADS_TOKEN`, otherwise `gcloud auth application-default print-access-token`. Optional: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, `GOOGLE_CLOUD_PROJECT`.
+- Every write (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`) needs `--yes` (or an interactive confirm; with `--json` always `--yes`). `--dry-run` prints the exact request with the token masked and sends nothing.
+- `haszno ads --help` lists every command with an example. Adapted from [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
+
 ## Preview — a public link to your local app
 
 ```bash
