@@ -9168,6 +9168,10 @@ function emit(json, data, human) {
 }
 var BUDGET_MULTIPLIER_LIMIT = 3;
 var DAYS_PER_MONTH = 30.4;
+function monthlyBudgetFor(customerId) {
+  const cfg = readConfig();
+  return cfg.customerId === customerId ? cfg.monthlyBudget : void 0;
+}
 function resolveMaxDaily(json, cfgMonthly) {
   const env = process.env["HASZNO_ADS_MAX_DAILY_BUDGET"]?.trim();
   if (env) {
@@ -9519,7 +9523,7 @@ function buildCampaigns(client2) {
           newMicros: b.amountMicros,
           shared: b.shared,
           sharedCampaigns: b.campaigns,
-          maxDaily: resolveMaxDaily(json, readConfig().monthlyBudget)
+          maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId))
         }), opts.forceBudget);
       }
       const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaigns/${id}`, status }, updateMask: "status" }] };
@@ -9611,7 +9615,7 @@ function buildCreate(client2) {
     const body = buildCreateBody(ctx.customerId, plan, opts.validateOnly === true);
     const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
       newMicros: plan.dailyBudgetMicros,
-      maxDaily: resolveMaxDaily(json, readConfig().monthlyBudget)
+      maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId))
     }), opts.forceBudget);
     if (derivedPlan && !json) {
       console.log(`Term\xE9kekb\u0151l sz\xE1rmaztatott terv (${derivedPlan.products.length} term\xE9k):`);
@@ -9660,7 +9664,7 @@ function buildBudgets() {
       newMicros: micros,
       shared: current.shared,
       sharedCampaigns: current.campaigns,
-      maxDaily: resolveMaxDaily(json, readConfig().monthlyBudget)
+      maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId))
     }), opts.forceBudget);
     const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaignBudgets/${budgetId}`, amountMicros: micros }, updateMask: "amount_micros" }] };
     const out = await doWrite({ ctx, json, opts, guard, question: `A(z) ${budgetId} k\xF6lts\xE9gkeret: ${guardLabel(guard)}?`, apiPath: `/customers/${ctx.customerId}/campaignBudgets:mutate`, body });
@@ -10187,7 +10191,7 @@ function buildConversions(client2) {
         });
       } catch (e) {
         if (!(e instanceof AdsCallError)) throw e;
-        if (first) failCli(e, 1, { json });
+        if (first) failCli(e.message, 1, { json, code: e.code });
         aborted = e.message;
         break;
       }
@@ -10202,8 +10206,7 @@ function buildConversions(client2) {
         const cl = classifyPartialFailure(out, "conversions", batch.length);
         if (cl.okIndex === null) ledgerErrors.push("a Google nem jel\xF6lte meg a hib\xE1s elemeket \u2014 a k\xF6teg nem ker\xFClt a Haszno nyilv\xE1ntart\xE1s\xE1ba");
         else if (cl.okIndex.length > 0) {
-          const dups = new Set(cl.dupIndex ?? []);
-          const items = cl.okIndex.filter((i) => !dups.has(i)).map((i) => ({ orderId: Number(batch[i]["orderId"]), valueHuf: Number(batch[i]["conversionValue"]) }));
+          const items = cl.okIndex.map((i) => ({ orderId: Number(batch[i]["orderId"]), valueHuf: Number(batch[i]["conversionValue"]) }));
           try {
             recorded += (await client2.ads.recordUploaded(items)).recorded ?? items.length;
           } catch (err) {
@@ -10224,7 +10227,7 @@ function buildConversions(client2) {
       for (const m of ledgerErrors) console.log(`  figyelem: ${m}`);
       if (aborted !== null) console.log(`MEGSZAKADT \u2014 a tov\xE1bbi k\xF6tegek nem mentek el: ${aborted}`);
     });
-    if (failed > 0 || aborted !== null) exitCli(1);
+    if (failed > 0 || aborted !== null || ledgerErrors.length > 0) exitCli(1);
   }), "haszno ads conversions upload --action 123456789 --since 2026-12-01 --dry-run"));
   conv.addCommand(addExample(new Command2("adjust").description("Felt\xF6lt\xF6tt konverzi\xF3k visszavon\xE1sa / \xE9rt\xE9k\xE9nek m\xF3dos\xEDt\xE1sa (storno, visszak\xFCld\xE9s, v\xE1ltozott profit) \u2014 \xEDr\xE1s a Google-be, sz\xFCks\xE9ges --yes").requiredOption("--action <conversionActionId>", "konverzi\xF3s m\u0171velet azonos\xEDt\xF3 (l\xE1sd: conversions setup)").requiredOption("--since <YYYY-MM-DD>", "ett\u0151l a napt\xF3l felt\xF6lt\xF6tt konverzi\xF3k (max. 90 napos tartom\xE1ny)").option("--until <YYYY-MM-DD>", "eddig a napig").option("--validate-only", "Google validateOnly: csak ellen\u0151riztet, nem m\xF3dos\xEDt").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9seket, nem k\xFCld a Google-nek").action(async (opts, cmd) => {
     const json = isJson2(cmd);
@@ -10275,7 +10278,7 @@ function buildConversions(client2) {
         });
       } catch (e) {
         if (!(e instanceof AdsCallError)) throw e;
-        if (first) failCli(e, 1, { json });
+        if (first) failCli(e.message, 1, { json, code: e.code });
         aborted = e.message;
         break;
       }
@@ -10307,11 +10310,13 @@ function buildConversions(client2) {
     const errors = [...new Set(messages)].slice(0, 20);
     emit(json, { validateOnly, adjusted, alreadyAdjusted, failed, retractions, restatements, skipped, recorded, errors, ...ledgerErrors.length && { ledgerErrors }, ...aborted !== null && { aborted: true, abortReason: aborted } }, () => {
       console.log(`${validateOnly ? "Valid\xE1lva (nem m\xF3dosult)" : "M\xF3dos\xEDtva"}: ${adjusted} (visszavon\xE1s ${retractions}, \xE9rt\xE9km\xF3dos\xEDt\xE1s ${restatements}) \xB7 kor\xE1bban m\xE1r: ${alreadyAdjusted} \xB7 r\xE9szleges hiba: ${failed}`);
+      const skippedParts = Object.entries(skipped).filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`);
+      if (skippedParts.length) console.log(`  kimaradt (nem jutott el a Google-h\xF6z): ${skippedParts.join(", ")}`);
       for (const m of errors.slice(0, 10)) console.log(`  hiba: ${m}`);
       for (const m of ledgerErrors) console.log(`  figyelem: ${m}`);
       if (aborted !== null) console.log(`MEGSZAKADT \u2014 a tov\xE1bbi k\xF6tegek nem mentek el: ${aborted}`);
     });
-    if (failed > 0 || aborted !== null) exitCli(1);
+    if (failed > 0 || aborted !== null || ledgerErrors.length > 0 || Object.values(skipped).some((n) => n > 0)) exitCli(1);
   }), "haszno ads conversions adjust --action 123456789 --since 2026-12-01 --dry-run"));
   return conv;
 }

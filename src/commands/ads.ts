@@ -435,6 +435,12 @@ export interface BudgetGuardResult {
   forced: boolean
 }
 
+/** The configured monthly budget, only for the account it was set for (a cap is per account and currency). */
+export function monthlyBudgetFor(customerId: string): number | undefined {
+  const cfg = readConfig()
+  return cfg.customerId === customerId ? cfg.monthlyBudget : undefined
+}
+
 /** Absolute daily cap: env HASZNO_ADS_MAX_DAILY_BUDGET, else config monthlyBudget / 30.4, else none. */
 export function resolveMaxDaily(json: boolean, cfgMonthly?: number): MaxDaily | null {
   const env = process.env['HASZNO_ADS_MAX_DAILY_BUDGET']?.trim()
@@ -836,7 +842,7 @@ function buildCampaigns(client: HasznoClient): Command {
           const b = await readBudget(ctx, String(budgetId), json)
           guard = enforceBudgetGuard(json, evaluateBudgetGuard({
             oldMicros: b.amountMicros, newMicros: b.amountMicros, shared: b.shared, sharedCampaigns: b.campaigns,
-            maxDaily: resolveMaxDaily(json, readConfig().monthlyBudget),
+            maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId)),
           }), opts.forceBudget)
         }
         const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaigns/${id}`, status }, updateMask: 'status' }] }
@@ -940,7 +946,7 @@ function buildCreate(client: HasznoClient): Command {
       const body = buildCreateBody(ctx.customerId, plan, opts.validateOnly === true)
       // A new campaign has no previous budget: only the absolute daily cap applies.
       const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
-        newMicros: plan.dailyBudgetMicros, maxDaily: resolveMaxDaily(json, readConfig().monthlyBudget),
+        newMicros: plan.dailyBudgetMicros, maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId)),
       }), opts.forceBudget)
 
       if (derivedPlan && !json) {
@@ -987,7 +993,7 @@ function buildBudgets(): Command {
       const current = await readBudget(ctx, budgetId, json)
       const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
         oldMicros: current.amountMicros, newMicros: micros!, shared: current.shared, sharedCampaigns: current.campaigns,
-        maxDaily: resolveMaxDaily(json, readConfig().monthlyBudget),
+        maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId)),
       }), opts.forceBudget)
       const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaignBudgets/${budgetId}`, amountMicros: micros }, updateMask: 'amount_micros' }] }
       const out = await doWrite({ ctx, json, opts, guard, question: `A(z) ${budgetId} költségkeret: ${guardLabel(guard)}?`, apiPath: `/customers/${ctx.customerId}/campaignBudgets:mutate`, body })
@@ -1568,7 +1574,7 @@ function buildConversions(client: HasznoClient): Command {
         } catch (e) {
           if (!(e instanceof AdsCallError)) throw e
           // Nothing sent yet: a plain structured error, not an "aborted" summary.
-          if (first) failCli(e, 1, { json })
+          if (first) failCli(e.message, 1, { json, code: e.code })
           aborted = e.message
           break
         }
@@ -1584,10 +1590,9 @@ function buildConversions(client: HasznoClient): Command {
           const cl = classifyPartialFailure(out, 'conversions', batch.length)
           if (cl.okIndex === null) ledgerErrors.push('a Google nem jelölte meg a hibás elemeket — a köteg nem került a Haszno nyilvántartásába')
           else if (cl.okIndex.length > 0) {
-            // Only conversions Google took in THIS run: for an "already exists" one the value Google holds is unknown,
-            // and recording ours would hide a later RESTATEMENT.
-            const dups = new Set(cl.dupIndex ?? [])
-            const items = cl.okIndex.filter((i) => !dups.has(i)).map((i) => ({ orderId: Number(batch[i]!['orderId']), valueHuf: Number(batch[i]!['conversionValue']) }))
+            // Accepted + "already exists": the export leaves ledger rows out, so a duplicate here is one Google got
+            // before the ledger knew (pre-0.13 or a failed ledger write). Recording it lets `adjust` retract it later.
+            const items = cl.okIndex.map((i) => ({ orderId: Number(batch[i]!['orderId']), valueHuf: Number(batch[i]!['conversionValue']) }))
             try { recorded += (await client.ads.recordUploaded(items)).recorded ?? items.length } catch (err: unknown) {
               ledgerErrors.push(`Haszno nyilvántartás: ${err instanceof Error ? err.message : String(err)}`)
             }
@@ -1607,7 +1612,7 @@ function buildConversions(client: HasznoClient): Command {
         for (const m of ledgerErrors) console.log(`  figyelem: ${m}`)
         if (aborted !== null) console.log(`MEGSZAKADT — a további kötegek nem mentek el: ${aborted}`)
       })
-      if (failed > 0 || aborted !== null) exitCli(1)
+      if (failed > 0 || aborted !== null || ledgerErrors.length > 0) exitCli(1)
     }), 'haszno ads conversions upload --action 123456789 --since 2026-12-01 --dry-run'))
 
   conv.addCommand(addExample(new Command('adjust')
@@ -1663,7 +1668,7 @@ function buildConversions(client: HasznoClient): Command {
         } catch (e) {
           if (!(e instanceof AdsCallError)) throw e
           // Nothing sent yet: a plain structured error, not an "aborted" summary.
-          if (first) failCli(e, 1, { json })
+          if (first) failCli(e.message, 1, { json, code: e.code })
           aborted = e.message
           break
         }
@@ -1692,11 +1697,13 @@ function buildConversions(client: HasznoClient): Command {
       const errors = [...new Set(messages)].slice(0, 20)
       emit(json, { validateOnly, adjusted, alreadyAdjusted, failed, retractions, restatements, skipped, recorded, errors, ...(ledgerErrors.length && { ledgerErrors }), ...(aborted !== null && { aborted: true, abortReason: aborted }) }, () => {
         console.log(`${validateOnly ? 'Validálva (nem módosult)' : 'Módosítva'}: ${adjusted} (visszavonás ${retractions}, értékmódosítás ${restatements}) · korábban már: ${alreadyAdjusted} · részleges hiba: ${failed}`)
+        const skippedParts = Object.entries(skipped as Record<string, number>).filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`)
+        if (skippedParts.length) console.log(`  kimaradt (nem jutott el a Google-höz): ${skippedParts.join(', ')}`)
         for (const m of errors.slice(0, 10)) console.log(`  hiba: ${m}`)
         for (const m of ledgerErrors) console.log(`  figyelem: ${m}`)
         if (aborted !== null) console.log(`MEGSZAKADT — a további kötegek nem mentek el: ${aborted}`)
       })
-      if (failed > 0 || aborted !== null) exitCli(1)
+      if (failed > 0 || aborted !== null || ledgerErrors.length > 0 || Object.values(skipped as Record<string, number>).some((n) => n > 0)) exitCli(1)
     }), 'haszno ads conversions adjust --action 123456789 --since 2026-12-01 --dry-run'))
   return conv
 }
