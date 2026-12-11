@@ -156,7 +156,7 @@ export async function createVideo(opts: CreateOpts, deps: VideoDeps, log: (m: st
   log(`Generálás: ${jobType} (a Higgsfield-fiókod kreditjéből)…`)
   const gen = await deps.higgsfield(buildGenerateArgs(jobType, declared, { prompt: opts.prompt, image: opts.image, aspect: opts.aspect, duration: opts.duration }), { stream: true })
   if (gen.code !== 0) {
-    if (/credit|insufficient|balance/i.test(gen.stderr + gen.stdout)) throw new PrereqError(NO_CREDITS)
+    if (/insufficient (credits?|balance)|not enough credits?|no credits? (left|remaining)|out of credits?/i.test(gen.stderr + gen.stdout)) throw new PrereqError(NO_CREDITS)
     throw new Error(`A Higgsfield generálás nem sikerült (kilépési kód ${gen.code}).${gen.stderr.trim() ? ' ' + gen.stderr.trim().split('\n').pop() : ''}`)
   }
   const parsed = parseJson(gen.stdout)
@@ -184,6 +184,10 @@ export async function createVideo(opts: CreateOpts, deps: VideoDeps, log: (m: st
       ...(opts.product ? { productId: Number(opts.product) } : {}),
     })
     try { return JSON.parse(registered) } catch { return registered }
+  } catch (e) {
+    // The Higgsfield credits are already spent: never lose the finished video.
+    log(`A legenerált videó (a kredit már levonva) itt érhető el: ${videoUrl}`)
+    throw e
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

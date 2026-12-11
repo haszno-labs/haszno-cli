@@ -10120,7 +10120,7 @@ async function createVideo(opts, deps, log) {
   log(`Gener\xE1l\xE1s: ${jobType} (a Higgsfield-fi\xF3kod kreditj\xE9b\u0151l)\u2026`);
   const gen = await deps.higgsfield(buildGenerateArgs(jobType, declared, { prompt: opts.prompt, image: opts.image, aspect: opts.aspect, duration: opts.duration }), { stream: true });
   if (gen.code !== 0) {
-    if (/credit|insufficient|balance/i.test(gen.stderr + gen.stdout)) throw new PrereqError(NO_CREDITS);
+    if (/insufficient (credits?|balance)|not enough credits?|no credits? (left|remaining)|out of credits?/i.test(gen.stderr + gen.stdout)) throw new PrereqError(NO_CREDITS);
     throw new Error(`A Higgsfield gener\xE1l\xE1s nem siker\xFClt (kil\xE9p\xE9si k\xF3d ${gen.code}).${gen.stderr.trim() ? " " + gen.stderr.trim().split("\n").pop() : ""}`);
   }
   const parsed = parseJson3(gen.stdout);
@@ -10151,6 +10151,9 @@ ${gen.stdout.slice(0, 2e3)}`);
     } catch {
       return registered;
     }
+  } catch (e) {
+    log(`A legener\xE1lt vide\xF3 (a kredit m\xE1r levonva) itt \xE9rhet\u0151 el: ${videoUrl}`);
+    throw e;
   } finally {
     fs2.rmSync(dir, { recursive: true, force: true });
   }
