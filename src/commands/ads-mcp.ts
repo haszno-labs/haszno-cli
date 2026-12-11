@@ -16,7 +16,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { CliCapturedError, captureCliErrors } from '../client/cli-error.js'
+import { CliCapturedError, captureCliErrors, redactSecrets } from '../client/cli-error.js'
 import { HasznoApiError } from '../client/error.js'
 import type { HasznoClient, AdAdjustedItem } from '../client/index.js'
 import {
@@ -54,7 +54,7 @@ const scrubSecrets = (text: string): string => {
 }
 
 const textResult = (data: unknown, isError = false): CallToolResult => ({
-  content: [{ type: 'text', text: scrubSecrets(JSON.stringify(data)) }],
+  content: [{ type: 'text', text: redactSecrets(scrubSecrets(JSON.stringify(data))) }],
   ...(isError && { isError: true }),
 })
 
@@ -78,7 +78,9 @@ async function guarded(fn: () => Promise<CallToolResult | unknown>): Promise<Cal
 }
 
 const id = (v: string | number): string => String(v).trim()
-const mcpCtx = (): AdsCtx => resolveCtx({}, true)
+/** `haszno ads --customer <id> mcp` pins the account for every tool; otherwise env / config as in the CLI. */
+let mcpCustomer: string | undefined
+const mcpCtx = (): AdsCtx => resolveCtx(mcpCustomer ? { customer: mcpCustomer } : {}, true)
 
 /** Spend guard over MCP: refuse on any violation — there is no force flag. */
 function refuseGuard(g: BudgetGuardResult): BudgetGuardResult {
@@ -166,13 +168,16 @@ export function createAdsMcpServer(client: HasznoClient, version: string): McpSe
     if (!/^\s*select\b/i.test(gaql)) throw new ToolError('invalid_input', 'Csak SELECT GAQL lekérdezés engedélyezett.')
     const ctx = mcpCtx()
     // Cap at the source: without its own LIMIT, an agent's SELECT would page through the whole result set.
-    const q = /\blimit\s+\d+\s*$/i.test(gaql.trim()) ? gaql : `${gaql.trim()} LIMIT ${QUERY_ROW_CAP + 1}`
+    const trimmed = gaql.trim().replace(/;\s*$/, '')
+    const q = /\blimit\s+\d+\s*$/i.test(trimmed)
+      ? trimmed.replace(/\blimit\s+(\d+)\s*$/i, (m, n: string) => (Number(n) > QUERY_ROW_CAP + 1 ? `LIMIT ${QUERY_ROW_CAP + 1}` : m))
+      : `${trimmed} LIMIT ${QUERY_ROW_CAP + 1}`
     const rows = await gaqlRows(ctx, q, true)
     return { rows: rows.slice(0, QUERY_ROW_CAP), total: rows.length, truncated: rows.length > QUERY_ROW_CAP }
   }))
 
   server.registerTool('ads_context_preview', { description: 'Preview of the product-marketing.md context (margin, breakeven/target ROAS) built from the shop products. Dry-run: nothing is written to disk.', inputSchema: {}, annotations: READ }, () => guarded(async () => {
-    const customer = normalizeCustomerId(process.env['GOOGLE_ADS_CUSTOMER_ID']) ?? readConfig().customerId
+    const customer = normalizeCustomerId(mcpCustomer) ?? normalizeCustomerId(process.env['GOOGLE_ADS_CUSTOMER_ID']) ?? readConfig().customerId
     const products = await client.products.list()
     const stats = computeContextStats(products, 'gross')
     const content = renderProductMarketing(stats, { vatBasis: 'gross', monthlyBudget: customer ? monthlyBudgetFor(customer) : undefined, date: new Date().toISOString().slice(0, 10) })
@@ -389,5 +394,8 @@ export function buildMcp(client: HasznoClient, version: string): Command {
   return new Command('mcp')
     .description('Helyi Google Ads MCP szerver (stdio) Claude-hoz — olvasó és (execute=true esetén) író eszközök')
     .addHelpText('after', '\nPélda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz írási eszközök alapból csak tervet adnak (dry-run); a költségkeret-védelem felülírása csak a CLI-ben lehetséges (--force-budget).\n')
-    .action(async () => { await runAdsMcp(client, version) })
+    .action(async (_o: unknown, cmd: Command) => {
+      mcpCustomer = (cmd.optsWithGlobals() as { customer?: string }).customer
+      await runAdsMcp(client, version)
+    })
 }

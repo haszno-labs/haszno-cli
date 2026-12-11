@@ -535,6 +535,9 @@ function configureCommandErrors(command, wantsJson) {
   });
   for (const child of command.commands) configureCommandErrors(child, wantsJson);
 }
+function redactSecrets(value) {
+  return redact(value);
+}
 function redact(value) {
   for (const secret of redactions) value = value.replace(secret, "[kitakarva]");
   return value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, "[kitakarva]");
@@ -8902,7 +8905,7 @@ var scrubSecrets = (text) => {
   return out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer ***");
 };
 var textResult = (data, isError = false) => ({
-  content: [{ type: "text", text: scrubSecrets(JSON.stringify(data)) }],
+  content: [{ type: "text", text: redactSecrets(scrubSecrets(JSON.stringify(data))) }],
   ...isError && { isError: true }
 });
 function errorResult(e) {
@@ -8922,7 +8925,8 @@ async function guarded(fn) {
   }
 }
 var id = (v) => String(v).trim();
-var mcpCtx = () => resolveCtx({}, true);
+var mcpCustomer;
+var mcpCtx = () => resolveCtx(mcpCustomer ? { customer: mcpCustomer } : {}, true);
 function refuseGuard(g) {
   if (g.violations.length > 0) {
     throw new ToolError("budget_guard", `K\xF6lts\xE9gkeret-v\xE9delem: ${g.violations.map((v) => v.message).join("; ")}. MCP-n kereszt\xFCl nem \xEDrhat\xF3 fel\xFCl \u2014 emberi j\xF3v\xE1hagy\xE1s kell (CLI: --force-budget).`, { guard: g, violations: g.violations });
@@ -8989,12 +8993,13 @@ function createAdsMcpServer(client2, version) {
   server.registerTool("ads_query", { description: `Run a read-only GAQL query. Only SELECT statements are accepted; at most ${QUERY_ROW_CAP} rows are returned.`, inputSchema: { gaql: z.string().describe("GAQL SELECT query") }, annotations: READ }, ({ gaql }) => guarded(async () => {
     if (!/^\s*select\b/i.test(gaql)) throw new ToolError("invalid_input", "Csak SELECT GAQL lek\xE9rdez\xE9s enged\xE9lyezett.");
     const ctx = mcpCtx();
-    const q = /\blimit\s+\d+\s*$/i.test(gaql.trim()) ? gaql : `${gaql.trim()} LIMIT ${QUERY_ROW_CAP + 1}`;
+    const trimmed = gaql.trim().replace(/;\s*$/, "");
+    const q = /\blimit\s+\d+\s*$/i.test(trimmed) ? trimmed.replace(/\blimit\s+(\d+)\s*$/i, (m, n) => Number(n) > QUERY_ROW_CAP + 1 ? `LIMIT ${QUERY_ROW_CAP + 1}` : m) : `${trimmed} LIMIT ${QUERY_ROW_CAP + 1}`;
     const rows = await gaqlRows(ctx, q, true);
     return { rows: rows.slice(0, QUERY_ROW_CAP), total: rows.length, truncated: rows.length > QUERY_ROW_CAP };
   }));
   server.registerTool("ads_context_preview", { description: "Preview of the product-marketing.md context (margin, breakeven/target ROAS) built from the shop products. Dry-run: nothing is written to disk.", inputSchema: {}, annotations: READ }, () => guarded(async () => {
-    const customer = normalizeCustomerId(process.env["GOOGLE_ADS_CUSTOMER_ID"]) ?? readConfig().customerId;
+    const customer = normalizeCustomerId(mcpCustomer) ?? normalizeCustomerId(process.env["GOOGLE_ADS_CUSTOMER_ID"]) ?? readConfig().customerId;
     const products = await client2.products.list();
     const stats = computeContextStats(products, "gross");
     const content = renderProductMarketing(stats, { vatBasis: "gross", monthlyBudget: customer ? monthlyBudgetFor(customer) : void 0, date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) });
@@ -9205,7 +9210,8 @@ async function runAdsMcp(client2, version) {
   console.error(`haszno-ads MCP ${version} ready (stdio)`);
 }
 function buildMcp(client2, version) {
-  return new Command2("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async () => {
+  return new Command2("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
+    mcpCustomer = cmd.optsWithGlobals().customer;
     await runAdsMcp(client2, version);
   });
 }

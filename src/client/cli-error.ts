@@ -29,6 +29,11 @@ export function configureCommandErrors(command: Command, wantsJson: () => boolea
   for (const child of command.commands) configureCommandErrors(child, wantsJson)
 }
 
+/** The CLI's secret redaction (configured tokens + Haszno key shapes), reused for MCP tool output. */
+export function redactSecrets(value: string): string {
+  return redact(value)
+}
+
 function redact(value: string): string {
   for (const secret of redactions) value = value.replace(secret, '[kitakarva]')
   return value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, '[kitakarva]')
