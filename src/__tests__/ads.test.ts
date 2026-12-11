@@ -533,6 +533,15 @@ describe('ads sync-spend', () => {
     expect(everything()).not.toContain(SECRET)
   })
 
+  it('maps Google\'s lowercased item ids back to the shop\'s SKU spelling', async () => {
+    productsForRun = [{ sku: 'ABC-1', name: 'x' }] as never
+    fetchMock.mockResolvedValueOnce(customerResp('HUF')).mockResolvedValueOnce(spendResp())
+    const r = await run(['sync-spend', '--customer', '1234567890', '--dry-run'])
+    expect(r.code).toBe(0)
+    const preview = JSON.parse(out.join('\n'))
+    expect(preview.body.rows.map((x: { sku: string }) => x.sku)).toEqual(['ABC-1', 'xyz'])
+  })
+
   it('--json without --yes → exit 2, nothing pushed', async () => {
     noTty()
     fetchMock.mockResolvedValueOnce(customerResp('HUF')).mockResolvedValueOnce(spendResp())

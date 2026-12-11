@@ -1002,6 +1002,11 @@ export function renderProductMarketing(stats: ContextStats, o: { vatBasis: VatBa
   L.push(`- Alsó határ (hard floor = breakeven): ${x(stats.hardFloorRoas)}`)
   L.push(`- Havi költségkeret: ${o.monthlyBudget === undefined ? MISSING : `${o.monthlyBudget.toLocaleString('hu-HU')} HUF`}`, '')
   L.push('### Conversions', '', '| Konverzió | Érték | Alap | Elsődleges |', '|---|---|---|---|', '| Haszno profit (offline upload) | rendelés haszna | profit_net | igen |', '')
+  L.push(
+    '> A fenti ROAS-értékek **bevétel** alapú konverzióértékre szólnak. Ha az elsődleges konverzió a Haszno profit',
+    `> (offline feltöltés), az érték már a haszon: ott a nullszaldó ROAS = 1,0×, a cél ${String(TARGET_ROAS_FACTOR).replace('.', ',')}×, a kemény padló 1,0×.`,
+    '',
+  )
   L.push('### Top 10 legjobb fedezetű készleten lévő termék', '')
   if (stats.topProducts.length) {
     L.push('| Termék | Fedezet | Bruttó ár | Készlet |', '|---|---|---|---|')
@@ -1176,7 +1181,13 @@ function buildSyncSpend(client: HasznoClient): Command {
       if (cur !== 'HUF') failCli(`Hiba: a Google Ads fiók pénzneme ${cur || 'ismeretlen'}, a költség-szinkronhoz HUF szükséges.`, 1, { json, code: 'currency_mismatch' })
       const gaql = await gaqlRows(ctx,
         `SELECT segments.product_item_id, metrics.cost_micros, metrics.clicks, metrics.impressions FROM shopping_performance_view WHERE segments.date BETWEEN '${from}' AND '${to}'`, json)
-      const rows = aggregateSpend(gaql, from, to)
+      // Google reports Shopping item ids in lowercase: map them back to the shop's own SKU spelling.
+      let skuSpelling = new Map<string, string>()
+      try {
+        const products = await client.products.list()
+        skuSpelling = new Map(products.filter((p) => typeof p.sku === 'string').map((p) => [String(p.sku).toLowerCase(), String(p.sku)]))
+      } catch (err: unknown) { failCli(err, 1, { json }) }
+      const rows = aggregateSpend(gaql, from, to).map((r) => ({ ...r, sku: skuSpelling.get(r.sku.toLowerCase()) ?? r.sku }))
       if (rows.length === 0) {
         emit(json, { periodFrom: from, periodTo: to, rows: 0, inserted: 0, updated: 0, unknownSkus: [] }, () => console.log(`Nincs Shopping költségadat (${from} – ${to}).`))
         return
@@ -1250,6 +1261,11 @@ function buildConversions(client: HasznoClient): Command {
       requireId(opts.action, 'a konverziós művelet azonosítója', json)
       if (!isRealDate(opts.since)) failCli('Hiba: --since formátuma YYYY-MM-DD legyen.', 2, { json })
       if (opts.until !== undefined && !isRealDate(opts.until)) failCli('Hiba: --until formátuma YYYY-MM-DD legyen.', 2, { json })
+      const untilDay = opts.until ?? new Date().toISOString().slice(0, 10)
+      if (untilDay < opts.since) failCli('Hiba: --until nem lehet korábbi, mint --since.', 2, { json })
+      if ((Date.parse(`${untilDay}T00:00:00Z`) - Date.parse(`${opts.since}T00:00:00Z`)) / 86_400_000 > 90) {
+        failCli('Hiba: legfeljebb 90 napos időszak adható meg.', 2, { json })
+      }
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
       let res
       try { res = await client.ads.listConversions({ since: opts.since, until: opts.until }) } catch (err: unknown) { failCli(err, 1, { json }) }

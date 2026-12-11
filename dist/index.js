@@ -9656,6 +9656,11 @@ function renderProductMarketing(stats, o) {
   L.push(`- Als\xF3 hat\xE1r (hard floor = breakeven): ${x(stats.hardFloorRoas)}`);
   L.push(`- Havi k\xF6lts\xE9gkeret: ${o.monthlyBudget === void 0 ? MISSING : `${o.monthlyBudget.toLocaleString("hu-HU")} HUF`}`, "");
   L.push("### Conversions", "", "| Konverzi\xF3 | \xC9rt\xE9k | Alap | Els\u0151dleges |", "|---|---|---|---|", "| Haszno profit (offline upload) | rendel\xE9s haszna | profit_net | igen |", "");
+  L.push(
+    "> A fenti ROAS-\xE9rt\xE9kek **bev\xE9tel** alap\xFA konverzi\xF3\xE9rt\xE9kre sz\xF3lnak. Ha az els\u0151dleges konverzi\xF3 a Haszno profit",
+    `> (offline felt\xF6lt\xE9s), az \xE9rt\xE9k m\xE1r a haszon: ott a nullszald\xF3 ROAS = 1,0\xD7, a c\xE9l ${String(TARGET_ROAS_FACTOR).replace(".", ",")}\xD7, a kem\xE9ny padl\xF3 1,0\xD7.`,
+    ""
+  );
   L.push("### Top 10 legjobb fedezet\u0171 k\xE9szleten l\xE9v\u0151 term\xE9k", "");
   if (stats.topProducts.length) {
     L.push("| Term\xE9k | Fedezet | Brutt\xF3 \xE1r | K\xE9szlet |", "|---|---|---|---|");
@@ -9816,7 +9821,14 @@ function buildSyncSpend(client2) {
       `SELECT segments.product_item_id, metrics.cost_micros, metrics.clicks, metrics.impressions FROM shopping_performance_view WHERE segments.date BETWEEN '${from}' AND '${to}'`,
       json
     );
-    const rows = aggregateSpend(gaql, from, to);
+    let skuSpelling = /* @__PURE__ */ new Map();
+    try {
+      const products = await client2.products.list();
+      skuSpelling = new Map(products.filter((p) => typeof p.sku === "string").map((p) => [String(p.sku).toLowerCase(), String(p.sku)]));
+    } catch (err) {
+      failCli(err, 1, { json });
+    }
+    const rows = aggregateSpend(gaql, from, to).map((r) => ({ ...r, sku: skuSpelling.get(r.sku.toLowerCase()) ?? r.sku }));
     if (rows.length === 0) {
       emit(json, { periodFrom: from, periodTo: to, rows: 0, inserted: 0, updated: 0, unknownSkus: [] }, () => console.log(`Nincs Shopping k\xF6lts\xE9gadat (${from} \u2013 ${to}).`));
       return;
@@ -9884,6 +9896,11 @@ function buildConversions(client2) {
     requireId(opts.action, "a konverzi\xF3s m\u0171velet azonos\xEDt\xF3ja", json);
     if (!isRealDate(opts.since)) failCli("Hiba: --since form\xE1tuma YYYY-MM-DD legyen.", 2, { json });
     if (opts.until !== void 0 && !isRealDate(opts.until)) failCli("Hiba: --until form\xE1tuma YYYY-MM-DD legyen.", 2, { json });
+    const untilDay = opts.until ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    if (untilDay < opts.since) failCli("Hiba: --until nem lehet kor\xE1bbi, mint --since.", 2, { json });
+    if ((Date.parse(`${untilDay}T00:00:00Z`) - Date.parse(`${opts.since}T00:00:00Z`)) / 864e5 > 90) {
+      failCli("Hiba: legfeljebb 90 napos id\u0151szak adhat\xF3 meg.", 2, { json });
+    }
     const ctx = resolveCtx(cmd.optsWithGlobals(), json);
     let res;
     try {
