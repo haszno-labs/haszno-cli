@@ -20,7 +20,7 @@ import {
 } from "./chunk-HOIDK4EJ.js";
 
 // src/index.ts
-import { Command as Command3, CommanderError } from "commander";
+import { Command as Command4, CommanderError } from "commander";
 
 // package.json
 var package_default = {
@@ -54,6 +54,7 @@ var package_default = {
     test: "vitest run --passWithNoTests"
   },
   dependencies: {
+    "@vercel/blob": "^2.9.0",
     commander: "^12.1.0"
   },
   devDependencies: {
@@ -2383,11 +2384,11 @@ async function checkDoctor(opts, { deep = false } = {}) {
   const credentialMode = isShop ? "shop-token (Bearer)" : conn.apiKey ? "api-key (x-api-key)" : conn.basicAuth ? "Basic" : "nincs hiteles\xEDt\xE9s";
   const hasCredentials = Boolean(conn.apiKey || conn.basicAuth);
   const fetchFn = opts.fetch ?? fetch;
-  async function probe(path2, init, read) {
+  async function probe(path3, init, read) {
     let response;
     const signal = AbortSignal.timeout(opts.timeoutMs ?? 8e3);
     try {
-      response = await fetchFn(conn.baseUrl + path2, { ...init, redirect: "manual", signal });
+      response = await fetchFn(conn.baseUrl + path3, { ...init, redirect: "manual", signal });
     } catch {
       return { status: signal.aborted ? "timeout" : "unreachable" };
     }
@@ -6633,18 +6634,18 @@ function allowedOriginsFor(baseUrl, extra = []) {
   for (const o of extra) add(o);
   return [...out];
 }
-function loadOrCreatePairingToken(path2 = PAIRING_PATH) {
+function loadOrCreatePairingToken(path3 = PAIRING_PATH) {
   try {
-    if (existsSync(path2)) {
-      const parsed = JSON.parse(readFileSync5(path2, "utf8"));
+    if (existsSync(path3)) {
+      const parsed = JSON.parse(readFileSync5(path3, "utf8"));
       const token2 = parsed?.token;
       if (typeof token2 === "string" && /^[a-f0-9]{48}$/.test(token2)) return token2;
     }
   } catch {
   }
   const token = randomBytes2(24).toString("hex");
-  mkdirSync2(join2(path2, ".."), { recursive: true });
-  writeFileSync2(path2, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
+  mkdirSync2(join2(path3, ".."), { recursive: true });
+  writeFileSync2(path3, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
   return token;
 }
 function pairingLink(baseUrl, port, token) {
@@ -7666,11 +7667,11 @@ function deriveRisk(method, op) {
 }
 function specEntries(spec) {
   const entries = [];
-  for (const [path2, item] of Object.entries(spec.paths ?? {})) {
+  for (const [path3, item] of Object.entries(spec.paths ?? {})) {
     for (const method of HTTP_METHODS) {
       const op = item[method];
       if (op) {
-        entries.push({ method: method.toUpperCase(), path: path2, operation: op, risk: deriveRisk(method, op) });
+        entries.push({ method: method.toUpperCase(), path: path3, operation: op, risk: deriveRisk(method, op) });
       }
     }
   }
@@ -7698,16 +7699,16 @@ function matchPathTemplate(template, literal) {
   }
   return params;
 }
-function findEntry(entries, method, path2) {
+function findEntry(entries, method, path3) {
   const upper = method.toUpperCase();
   for (const e of entries) {
-    if (e.method === upper && e.path === path2) {
+    if (e.method === upper && e.path === path3) {
       return { entry: e, pathParams: {} };
     }
   }
   for (const e of entries) {
     if (e.method === upper) {
-      const params = matchPathTemplate(e.path, path2);
+      const params = matchPathTemplate(e.path, path3);
       if (params !== null) return { entry: e, pathParams: params };
     }
   }
@@ -7770,12 +7771,12 @@ async function cmdApiLs(query, opts) {
     );
   }
 }
-async function cmdApiDescribe(method, path2, opts) {
+async function cmdApiDescribe(method, path3, opts) {
   const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig });
   const entries = specEntries(spec);
-  const match = findEntry(entries, method, path2);
+  const match = findEntry(entries, method, path3);
   if (!match) {
-    const message = `Ismeretlen v\xE9gpont: ${method.toUpperCase()} ${path2}`;
+    const message = `Ismeretlen v\xE9gpont: ${method.toUpperCase()} ${path3}`;
     failCli(message, 1, { json: opts.json, code: "not_found", human: message });
   }
   const { entry } = match;
@@ -7804,7 +7805,7 @@ ${entry.operation.description}`);
     if (types.length) console.log(`Content-Type: ${types.join(", ")}`);
   }
 }
-async function cmdApiCall(method, path2, opts) {
+async function cmdApiCall(method, path3, opts) {
   const isTtyFn = opts._isTTY ?? isTTY;
   const askFn = opts._askConfirm ?? askConfirm5;
   let entry = null;
@@ -7815,7 +7816,7 @@ async function cmdApiCall(method, path2, opts) {
     const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig });
     serverPrefix = extractServerPrefix(spec);
     const entries = specEntries(spec);
-    const match = findEntry(entries, method, path2);
+    const match = findEntry(entries, method, path3);
     if (match) {
       entry = match.entry;
       pathParams = match.pathParams;
@@ -7840,13 +7841,13 @@ async function cmdApiCall(method, path2, opts) {
         { json: opts.json, code: "confirmation_required" }
       );
     } else {
-      const ok = await askFn(`Meger\u0151s\xEDted a k\xF6vetkez\u0151 h\xEDv\xE1st: ${method.toUpperCase()} ${path2}?`);
+      const ok = await askFn(`Meger\u0151s\xEDted a k\xF6vetkez\u0151 h\xEDv\xE1st: ${method.toUpperCase()} ${path3}?`);
       if (!ok) {
         failCli("Megszak\xEDtva.", 1, { json: opts.json, code: "cancelled" });
       }
     }
   }
-  const templatePath = entry ? entry.path : path2;
+  const templatePath = entry ? entry.path : path3;
   const filledPath = fillPathParams(templatePath, pathParams);
   const resolvedPath = serverPrefix && !filledPath.startsWith(serverPrefix) ? serverPrefix + filledPath : filledPath;
   let queryString = "";
@@ -7904,14 +7905,14 @@ function registerApiCommands(program2, clientOpts) {
   api.command("ls [query]").description("List\xE1zza az el\xE9rhet\u0151 API v\xE9gpontokat (forr\xE1s: /api/openapi.json)").option("--tag <tag>", "sz\u0171r\xE9s tag alapj\xE1n").option("--risk <szint>", "sz\u0171r\xE9s kock\xE1zati szint alapj\xE1n: read|write|confirm|blocked").option("--refresh", "gyors\xEDt\xF3t\xE1r megker\xFCl\xE9se, friss let\xF6lt\xE9s").action(async (query, opts, cmd) => {
     await cmdApiLs(query, { ...opts, json: isJsonMode12(cmd), ...clientOpts });
   });
-  api.command("describe <METHOD> <path>").description("Egy v\xE9gpont param\xE9tereinek \xE9s t\xF6rzss\xE9m\xE1j\xE1nak le\xEDr\xE1sa").action(async (method, path2, _opts, cmd) => {
-    await cmdApiDescribe(method, path2, { json: isJsonMode12(cmd), ...clientOpts });
+  api.command("describe <METHOD> <path>").description("Egy v\xE9gpont param\xE9tereinek \xE9s t\xF6rzss\xE9m\xE1j\xE1nak le\xEDr\xE1sa").action(async (method, path3, _opts, cmd) => {
+    await cmdApiDescribe(method, path3, { json: isJsonMode12(cmd), ...clientOpts });
   });
   const HTTP_METHOD_NAMES = ["GET", "POST", "PUT", "PATCH", "DELETE"];
   for (const method of HTTP_METHOD_NAMES) {
     const lc = method.toLowerCase();
-    const methodCmd = api.command(`${lc} <path>`).alias(method).description(`HTTP ${method} k\xE9r\xE9s v\xE9grehajt\xE1sa (pl. haszno api ${lc} /health)`).option("--query <k=v>", "query param\xE9ter (ism\xE9telhet\u0151)", (val, prev) => [...prev, val], []).option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt, vagy @f\xE1jl.json").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (confirm v\xE9gpontokn\xE1l)").action(async (path2, opts, cmd) => {
-      await cmdApiCall(method, path2, { ...opts, json: isJsonMode12(cmd), ...clientOpts });
+    const methodCmd = api.command(`${lc} <path>`).alias(method).description(`HTTP ${method} k\xE9r\xE9s v\xE9grehajt\xE1sa (pl. haszno api ${lc} /health)`).option("--query <k=v>", "query param\xE9ter (ism\xE9telhet\u0151)", (val, prev) => [...prev, val], []).option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt, vagy @f\xE1jl.json").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (confirm v\xE9gpontokn\xE1l)").action(async (path3, opts, cmd) => {
+      await cmdApiCall(method, path3, { ...opts, json: isJsonMode12(cmd), ...clientOpts });
     });
     void methodCmd;
   }
@@ -7932,9 +7933,9 @@ function maskAdminToken(token) {
   if (token.length <= 8) return token.slice(0, 4) + "\u2026";
   return `${ADMIN_TOKEN_PREFIX}\u2026${token.slice(-4)}`;
 }
-function readConfigObject2(path2 = CONFIG_PATH2, forWrite = false) {
+function readConfigObject2(path3 = CONFIG_PATH2, forWrite = false) {
   try {
-    const parsed = JSON.parse(readFileSync8(path2, "utf-8"));
+    const parsed = JSON.parse(readFileSync8(path3, "utf-8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return parsed;
     }
@@ -7946,10 +7947,10 @@ function readConfigObject2(path2 = CONFIG_PATH2, forWrite = false) {
   }
   return {};
 }
-function writeConfigObject(path2, obj) {
-  mkdirSync5(dirname2(path2), { recursive: true, mode: 448 });
-  writeFileSync4(path2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
-  chmodSync(path2, 384);
+function writeConfigObject(path3, obj) {
+  mkdirSync5(dirname2(path3), { recursive: true, mode: 448 });
+  writeFileSync4(path3, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
+  chmodSync(path3, 384);
 }
 function resolveAdminConnection(opts = {}) {
   const env = opts.env ?? process.env;
@@ -7969,27 +7970,27 @@ function resolveAdminConnection(opts = {}) {
   baseUrl = (baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   return { baseUrl, adminToken };
 }
-function saveAdminToken(token, path2 = CONFIG_PATH2) {
-  const obj = readConfigObject2(path2, true);
+function saveAdminToken(token, path3 = CONFIG_PATH2) {
+  const obj = readConfigObject2(path3, true);
   obj["adminToken"] = token;
-  writeConfigObject(path2, obj);
+  writeConfigObject(path3, obj);
 }
-function removeAdminToken(path2 = CONFIG_PATH2) {
-  const obj = readConfigObject2(path2, true);
+function removeAdminToken(path3 = CONFIG_PATH2) {
+  const obj = readConfigObject2(path3, true);
   if (!("adminToken" in obj)) return false;
   delete obj["adminToken"];
-  writeConfigObject(path2, obj);
+  writeConfigObject(path3, obj);
   return true;
 }
 
 // src/commands/admin.ts
-function resolvePath(path2) {
-  if (path2.startsWith("/api/")) return path2;
-  return ADMIN_API_BASE + (path2.startsWith("/") ? path2 : "/" + path2);
+function resolvePath(path3) {
+  if (path3.startsWith("/api/")) return path3;
+  return ADMIN_API_BASE + (path3.startsWith("/") ? path3 : "/" + path3);
 }
-async function adminFetch(method, path2, body, conn, opts = {}) {
+async function adminFetch(method, path3, body, conn, opts = {}) {
   const fetchFn = opts._fetch ?? globalThis.fetch;
-  const url = conn.baseUrl + resolvePath(path2);
+  const url = conn.baseUrl + resolvePath(path3);
   let res;
   try {
     res = await fetchFn(url, {
@@ -8025,11 +8026,11 @@ function requireAdminConn(opts, json = false) {
   }
   return conn;
 }
-function assertOk(r, method, path2) {
+function assertOk(r, method, path3) {
   if (r.status >= 200 && r.status < 300) return;
   const apiMsg = r.json && typeof r.json === "object" && r.json !== null ? r.json["error"] ?? r.json["message"] : void 0;
   const detail = typeof apiMsg === "string" ? apiMsg : r.text.slice(0, 300);
-  const prefix = `${method} ${path2} \u2192 ${r.status}`;
+  const prefix = `${method} ${path3} \u2192 ${r.status}`;
   if (r.status === 401 || r.status === 403) {
     failCli(`${prefix}: ${detail}
 Ellen\u0151rizd az admin tokent: haszno admin whoami`, 2, { code: "unauthenticated" });
@@ -8083,13 +8084,13 @@ function render2(value, depth = 0, title = "", rowLimit = 15) {
   }
   return out.join("\n");
 }
-function pickSection(value, path2) {
-  if (!path2) return value;
+function pickSection(value, path3) {
+  if (!path3) return value;
   let v = value;
-  for (const key of path2.split(".")) {
+  for (const key of path3.split(".")) {
     if (v == null || typeof v !== "object" || !(key in v)) {
       const avail = v && typeof v === "object" ? Object.keys(v).join(", ") : "(nem objektum)";
-      failCli(`--section ${path2}: nincs "${key}" kulcs; el\xE9rhet\u0151: ${avail}`, 1);
+      failCli(`--section ${path3}: nincs "${key}" kulcs; el\xE9rhet\u0151: ${avail}`, 1);
     }
     v = v[key];
   }
@@ -8273,11 +8274,11 @@ async function cmdAdminConversation(id, opts, json) {
   assertOk(r, "GET", `/conversations/${id}`);
   printResult(r.json, json, "Besz\xE9lget\xE9s");
 }
-async function cmdAdminGet(path2, opts, json) {
+async function cmdAdminGet(path3, opts, json) {
   const conn = requireAdminConn(opts, json);
-  const r = await adminFetch("GET", path2, void 0, conn, opts);
-  assertOk(r, "GET", path2);
-  printResult(pickSection(r.json, opts.section), json, opts.section ?? path2);
+  const r = await adminFetch("GET", path3, void 0, conn, opts);
+  assertOk(r, "GET", path3);
+  printResult(pickSection(r.json, opts.section), json, opts.section ?? path3);
 }
 async function cmdAdminJobs(opts, json) {
   const conn = requireAdminConn(opts, json);
@@ -8306,11 +8307,11 @@ async function cmdAdminDeploy(opts, json, yes, _isTTY = isTTY2, _ask = askConfir
   assertOk(r, "POST", "/deploy");
   printResult(r.json, json, "Release-k\xE9r\xE9s r\xF6gz\xEDtve");
 }
-async function cmdAdminRequest(method, path2, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
+async function cmdAdminRequest(method, path3, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
   const conn = requireAdminConn(opts, json);
   const isWrite = method.toUpperCase() !== "GET";
   if (isWrite) {
-    await requireYes(`${method.toUpperCase()} ${path2}`, yes, json, _isTTY, _ask);
+    await requireYes(`${method.toUpperCase()} ${path3}`, yes, json, _isTTY, _ask);
   }
   let body;
   if (opts.data) {
@@ -8320,8 +8321,8 @@ async function cmdAdminRequest(method, path2, opts, json, yes, _isTTY = isTTY2, 
       failCli("\xC9rv\xE9nytelen JSON-t\xF6rzs (--data).", 2, { json, code: "invalid_input" });
     }
   }
-  const r = await adminFetch(method.toUpperCase(), path2, body, conn, opts);
-  assertOk(r, method.toUpperCase(), path2);
+  const r = await adminFetch(method.toUpperCase(), path3, body, conn, opts);
+  assertOk(r, method.toUpperCase(), path3);
   printResult(r.json, json);
 }
 function registerAdminCommands(program2, clientOpts) {
@@ -8374,8 +8375,8 @@ function registerAdminCommands(program2, clientOpts) {
   admin.command("conversation <id>").description("Egy besz\xE9lget\xE9s \xE9s \xFCzenetei").option("--admin-token <token>", "admin token").action(async (id, opts, cmd) => {
     await cmdAdminConversation(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
   });
-  admin.command("get <path>").description("Generikus GET a /api/support/admin/* alatt (vagy /api/\u2026 teljes \xFAtvonal)").option("--section <a.b>", "csak ez a szakasz").option("--admin-token <token>", "admin token").action(async (path2, opts, cmd) => {
-    await cmdAdminGet(path2, { ...clientOpts, adminToken: opts.adminToken, section: opts.section }, isJsonMode13(cmd));
+  admin.command("get <path>").description("Generikus GET a /api/support/admin/* alatt (vagy /api/\u2026 teljes \xFAtvonal)").option("--section <a.b>", "csak ez a szakasz").option("--admin-token <token>", "admin token").action(async (path3, opts, cmd) => {
+    await cmdAdminGet(path3, { ...clientOpts, adminToken: opts.adminToken, section: opts.section }, isJsonMode13(cmd));
   });
   admin.command("jobs").description("\xDCtemezett feladatok list\xE1ja").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminJobs({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
@@ -8390,8 +8391,8 @@ function registerAdminCommands(program2, clientOpts) {
   deployCmd.command("status").description("\xC9l\u0151 verzi\xF3, legut\xF3bbi deployok \xE9s release-k\xE9r\xE9sek").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminDeployStatus({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
   });
-  admin.command("request <METHOD> <path>").description("Generikus admin API h\xEDv\xE1s (nem-GET eset\xE9n --yes sz\xFCks\xE9ges)").option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (write m\u0171veletekn\xE9l)").option("--admin-token <token>", "admin token").action(async (method, path2, opts, cmd) => {
-    await cmdAdminRequest(method, path2, { ...clientOpts, adminToken: opts.adminToken, data: opts.data }, isJsonMode13(cmd), !!opts.yes);
+  admin.command("request <METHOD> <path>").description("Generikus admin API h\xEDv\xE1s (nem-GET eset\xE9n --yes sz\xFCks\xE9ges)").option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (write m\u0171veletekn\xE9l)").option("--admin-token <token>", "admin token").action(async (method, path3, opts, cmd) => {
+    await cmdAdminRequest(method, path3, { ...clientOpts, adminToken: opts.adminToken, data: opts.data }, isJsonMode13(cmd), !!opts.yes);
   });
 }
 
@@ -8442,9 +8443,9 @@ function newerStableVersion(current, latest) {
   const firstChange = candidate.findIndex((part, i) => part !== installed[i]);
   return firstChange !== -1 && candidate[firstChange] > installed[firstChange];
 }
-function argument(path2) {
-  if (!isAbsolute(path2) || /[\x00-\x1f\x7f]/.test(path2)) throw new Error("\xC9rv\xE9nytelen program\xFAtvonal.");
-  return '"' + path2.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%") + '"';
+function argument(path3) {
+  if (!isAbsolute(path3) || /[\x00-\x1f\x7f]/.test(path3)) throw new Error("\xC9rv\xE9nytelen program\xFAtvonal.");
+  return '"' + path3.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%") + '"';
 }
 function updateUnitFiles(node, cli) {
   return {
@@ -8654,9 +8655,9 @@ function readPackageJson() {
     return void 0;
   }
 }
-function executable(path2) {
+function executable(path3) {
   try {
-    accessSync2(path2, constants2.X_OK);
+    accessSync2(path3, constants2.X_OK);
     return true;
   } catch {
     return false;
@@ -9988,6 +9989,216 @@ function registerAdsCommands(program2, client2) {
   program2.addCommand(ads);
 }
 
+// src/commands/video.ts
+import { spawn as spawn4 } from "child_process";
+import * as fs2 from "fs";
+import * as os2 from "os";
+import * as path2 from "path";
+import { Option as Option2 } from "commander";
+import { put as put2 } from "@vercel/blob";
+var MAX_VIDEO_BYTES = 60 * 1024 * 1024;
+var VIDEO_MODELS = { seedance: "seedance_2_5", kling: "kling3_0_turbo", veo: "veo3_1" };
+var ASPECTS = ["9:16", "16:9", "1:1"];
+var INSTALL_HINT = "A Higgsfield CLI nincs telep\xEDtve. Telep\xEDtsd: npm i -g @higgsfield/cli";
+var LOGIN_HINT = "A Higgsfield CLI nincs bejelentkezve. Futtasd: higgsfield auth login";
+var NO_CREDITS = "A Higgsfield-fi\xF3kodban nincs kredit (0). A vide\xF3gener\xE1l\xE1shoz Higgsfield-el\u0151fizet\xE9s kell: https://higgsfield.ai";
+var MissingBinaryError = class extends Error {
+};
+var spawnHiggsfield = (args, opts = {}) => new Promise((resolve2, reject) => {
+  const child = spawn4("higgsfield", args, { stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (d) => {
+    stdout += d.toString();
+  });
+  child.stderr.on("data", (d) => {
+    stderr += d.toString();
+    if (opts.stream) process.stderr.write(d);
+  });
+  child.on("error", (e) => reject(e.code === "ENOENT" ? new MissingBinaryError("higgsfield") : e));
+  child.on("close", (code) => resolve2({ code: code ?? 1, stdout, stderr }));
+});
+function parseJson3(text) {
+  const t = text.trim();
+  if (!t) return void 0;
+  try {
+    return JSON.parse(t);
+  } catch {
+  }
+  const items = [];
+  for (const line of t.split("\n")) {
+    try {
+      items.push(JSON.parse(line.trim()));
+    } catch {
+    }
+  }
+  return items.length ? items : void 0;
+}
+function extractVideoUrl(value) {
+  const urls = [];
+  const walk = (v, key, depth) => {
+    if (depth > 8) return;
+    if (typeof v === "string") {
+      if (!/^https?:\/\//i.test(v)) return;
+      let score = 0;
+      if (/\.mp4(\?|#|$)/i.test(v)) score += 4;
+      if (/video/i.test(key)) score += 2;
+      if (/^(url|result_url|raw_url|min_url)$/i.test(key) || /url$/i.test(key)) score += 1;
+      if (/\.(png|jpe?g|webp|gif)(\?|#|$)/i.test(v) || /thumb|preview|poster/i.test(key)) score -= 5;
+      urls.push({ url: v, score });
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1));
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k, depth + 1);
+  };
+  walk(value, "", 0);
+  urls.sort((a, b) => b.score - a.score);
+  return urls[0] && urls[0].score >= 0 ? urls[0].url : void 0;
+}
+function declaredParams(model) {
+  const params = model?.params;
+  return Array.isArray(params) ? new Set(params.map((p) => String(p.name))) : void 0;
+}
+function buildGenerateArgs(jobType, declared, o) {
+  const has = (n) => !declared || declared.has(n);
+  const args = ["generate", "create", jobType, "--prompt", o.prompt];
+  if (declared?.has("start_image")) args.push("--start-image", o.image);
+  else args.push("--image", o.image);
+  if (o.aspect && has("aspect_ratio")) args.push("--aspect_ratio", o.aspect);
+  if (o.duration && has("duration")) args.push("--duration", o.duration);
+  args.push("--wait", "--json");
+  return args;
+}
+async function ensureHiggsfield(run2) {
+  let res;
+  try {
+    res = await run2(["account", "status", "--json"]);
+  } catch (e) {
+    if (e instanceof MissingBinaryError) throw new PrereqError(INSTALL_HINT);
+    throw e;
+  }
+  const status = res.code === 0 ? parseJson3(res.stdout) : void 0;
+  if (!status || typeof status !== "object" || Array.isArray(status)) throw new PrereqError(LOGIN_HINT);
+  const credits = Number(status.credits);
+  if (Number.isFinite(credits) && credits <= 0) throw new PrereqError(NO_CREDITS);
+}
+var PrereqError = class extends Error {
+};
+function isUrl(s) {
+  return /^https?:\/\//i.test(s);
+}
+async function downloadVideo(url, fetchFn, dest) {
+  const res = await fetchFn(url);
+  if (!res.ok) throw new Error(`A vide\xF3 let\xF6lt\xE9se nem siker\xFClt (HTTP ${res.status}).`);
+  const declared = Number(res.headers.get("content-length") ?? 0);
+  if (declared > MAX_VIDEO_BYTES) throw new Error(`A vide\xF3 t\xFAl nagy (${Math.round(declared / 1048576)} MB, max 60 MB).`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > MAX_VIDEO_BYTES) throw new Error(`A vide\xF3 t\xFAl nagy (${Math.round(buf.length / 1048576)} MB, max 60 MB).`);
+  fs2.writeFileSync(dest, buf);
+  return buf.length;
+}
+function defaultDeps(http) {
+  return {
+    higgsfield: spawnHiggsfield,
+    callTool: (name, args) => callMcpTool(name, args, http),
+    putBlob: (pathname, data, token) => put2(pathname, data, { access: "public", token, contentType: "video/mp4", addRandomSuffix: false }),
+    fetchFn: fetch
+  };
+}
+async function createVideo(opts, deps, log) {
+  const jobType = VIDEO_MODELS[opts.model];
+  if (!jobType) throw new PrereqError(`Ismeretlen modell: ${opts.model}. V\xE1laszthat\xF3: ${Object.keys(VIDEO_MODELS).join(", ")}`);
+  if (opts.aspect && !ASPECTS.includes(opts.aspect)) throw new PrereqError(`Ismeretlen k\xE9par\xE1ny: ${opts.aspect}. V\xE1laszthat\xF3: ${ASPECTS.join(", ")}`);
+  if (opts.duration && !/^[1-9]\d{0,2}$/.test(opts.duration)) throw new PrereqError("A --duration eg\xE9sz m\xE1sodperc legyen.");
+  if (opts.product && !/^[1-9]\d*$/.test(opts.product)) throw new PrereqError("A --product eg\xE9sz azonos\xEDt\xF3 legyen.");
+  if (!isUrl(opts.image) && !fs2.existsSync(opts.image)) throw new PrereqError(`A k\xE9p nem tal\xE1lhat\xF3: ${opts.image}`);
+  await ensureHiggsfield(deps.higgsfield);
+  let declared;
+  try {
+    const m = await deps.higgsfield(["model", "get", jobType, "--json"]);
+    if (m.code === 0) declared = declaredParams(parseJson3(m.stdout));
+  } catch {
+  }
+  log(`Gener\xE1l\xE1s: ${jobType} (a Higgsfield-fi\xF3kod kreditj\xE9b\u0151l)\u2026`);
+  const gen = await deps.higgsfield(buildGenerateArgs(jobType, declared, { prompt: opts.prompt, image: opts.image, aspect: opts.aspect, duration: opts.duration }), { stream: true });
+  if (gen.code !== 0) {
+    if (/insufficient (credits?|balance)|not enough credits?|no credits? (left|remaining)|out of credits?/i.test(gen.stderr + gen.stdout)) throw new PrereqError(NO_CREDITS);
+    throw new Error(`A Higgsfield gener\xE1l\xE1s nem siker\xFClt (kil\xE9p\xE9si k\xF3d ${gen.code}).${gen.stderr.trim() ? " " + gen.stderr.trim().split("\n").pop() : ""}`);
+  }
+  const parsed = parseJson3(gen.stdout);
+  const videoUrl = extractVideoUrl(parsed);
+  if (!videoUrl) {
+    log(`Nem tal\xE1lhat\xF3 vide\xF3-URL a Higgsfield v\xE1lasz\xE1ban. Nyers kimenet:
+${gen.stdout.slice(0, 2e3)}`);
+    throw new Error("A Higgsfield v\xE1lasz\xE1b\xF3l nem olvashat\xF3 ki a vide\xF3 c\xEDme.");
+  }
+  const dir = fs2.mkdtempSync(path2.join(os2.tmpdir(), "haszno-video-"));
+  const file = path2.join(dir, "video.mp4");
+  try {
+    log("Vide\xF3 let\xF6lt\xE9se\u2026");
+    const size = await downloadVideo(videoUrl, deps.fetchFn, file);
+    log("Felt\xF6lt\xE9s a Haszno t\xE1rhelyre\u2026");
+    const up = JSON.parse(await deps.callTool("haszno_marketing_video_upload_url", { filename: "video.mp4", contentType: "video/mp4", size }));
+    const blob = await deps.putBlob(up.pathname, fs2.readFileSync(file), up.clientToken);
+    const registered = await deps.callTool("haszno_marketing_video_register", {
+      blobUrl: blob.url,
+      prompt: opts.prompt,
+      model: opts.model,
+      ...opts.title ? { title: opts.title } : {},
+      ...isUrl(opts.image) ? { imageUrl: opts.image } : {},
+      ...opts.product ? { productId: Number(opts.product) } : {}
+    });
+    try {
+      return JSON.parse(registered);
+    } catch {
+      return registered;
+    }
+  } catch (e) {
+    log(`A legener\xE1lt vide\xF3 (a kredit m\xE1r levonva) itt \xE9rhet\u0151 el: ${videoUrl}`);
+    throw e;
+  } finally {
+    fs2.rmSync(dir, { recursive: true, force: true });
+  }
+}
+function registerVideoCommands(program2, http, depsOverride) {
+  const deps = () => ({ ...defaultDeps(http), ...depsOverride });
+  const json = (c) => Boolean(c.optsWithGlobals().json);
+  const video = program2.command("video").description("Marketingvide\xF3k (Higgsfield \u2014 a saj\xE1t fi\xF3koddal)");
+  video.command("create").description("Vide\xF3 gener\xE1l\xE1sa a helyi Higgsfield CLI-vel \xE9s felt\xF6lt\xE9se a Haszn\xF3ba").requiredOption("--image <path|url>", "kiindul\xF3 k\xE9p (f\xE1jl vagy URL)").requiredOption("--prompt <text>", "a vide\xF3 le\xEDr\xE1sa").addOption(new Option2("--model <model>", "modell").default("seedance")).option("--aspect <ratio>", "k\xE9par\xE1ny: 9:16 | 16:9 | 1:1").option("--duration <s>", "hossz m\xE1sodpercben").option("--title <title>", "c\xEDm").option("--product <id>", "term\xE9k azonos\xEDt\xF3").action(async (o, command) => {
+    const asJson = json(command);
+    try {
+      const result = await createVideo(o, deps(), (m) => process.stderr.write(m + "\n"));
+      if (asJson) process.stdout.write(JSON.stringify(result) + "\n");
+      else {
+        const r = result;
+        process.stdout.write(`K\xE9sz. Vide\xF3${r?.id ? ` #${r.id}` : ""}: ${r?.videoUrl ?? r?.url ?? JSON.stringify(result)}
+`);
+      }
+    } catch (e) {
+      if (e instanceof PrereqError) failCli(e, 2, { json: asJson, code: "video_prerequisite" });
+      failCli(e, 1, { json: asJson, code: "video_failed" });
+    }
+  });
+  video.command("list").description("A bolt marketingvide\xF3i").action(async (_o, command) => {
+    const asJson = json(command);
+    try {
+      const text = await deps().callTool("haszno_marketing_video_list", {});
+      if (asJson) {
+        process.stdout.write(text.trim() + "\n");
+        return;
+      }
+      const data = JSON.parse(text);
+      const rows = data.videos ?? [];
+      if (!rows.length) {
+        process.stdout.write("M\xE9g nincs marketingvide\xF3.\n");
+        return;
+      }
+      for (const v of rows) process.stdout.write(`#${v.id}  ${v.status}  ${v.provider ?? ""}  ${v.model ?? ""}  ${v.title ?? ""}  ${v.videoUrl ?? ""}
+`);
+    } catch (e) {
+      failCli(e, 1, { json: asJson, code: "video_failed" });
+    }
+  });
+}
+
 // src/commands/help.ts
 var examples = [
   { command: "haszno login", description: "Jelentkezz be a saj\xE1t Haszno-fi\xF3kodba." },
@@ -10016,11 +10227,11 @@ function options(command) {
 }
 function registerHelpCommands(program2) {
   program2.addHelpText("before", () => "Kezd\xE9shez: haszno help\nAgenteknek: haszno help --json\n");
-  program2.command("help [command...]").description("Gyors \xFAtmutat\xF3 \xE9s parancss\xFAg\xF3; agenteknek: --json").action((path2, _opts, cmd) => {
+  program2.command("help [command...]").description("Gyors \xFAtmutat\xF3 \xE9s parancss\xFAg\xF3; agenteknek: --json").action((path3, _opts, cmd) => {
     const json = cmd.optsWithGlobals().json === true;
     const canonical = [];
     let target2 = program2;
-    for (const part of path2) {
+    for (const part of path3) {
       const next = visibleCommands(target2).find((child) => child.name() === part || child.aliases().includes(part));
       if (!next) failCli("Ismeretlen parancs a s\xFAg\xF3ban. A parancslist\xE1hoz futtasd: haszno help", 2);
       canonical.push(next.name());
@@ -10069,7 +10280,7 @@ function registerHelpCommands(program2) {
 }
 
 // src/index.ts
-var program = new Command3().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
+var program = new Command4().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -10115,6 +10326,7 @@ registerSupplierCommands(program, sharedOpts);
 registerUpdateCommands(program);
 registerPreviewCommands(program);
 registerAdsCommands(program, client);
+registerVideoCommands(program, sharedOpts);
 registerHelpCommands(program);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
 function commandPath(action) {
@@ -10142,9 +10354,9 @@ if (diagnostics) {
   captureParserExit(program);
 }
 program.hook("preAction", (_owner, action) => {
-  const path2 = commandPath(action);
-  target = path2.join(".");
-  setCurrentCommandPath(`cli ${path2.join(" ")}`.trimEnd());
+  const path3 = commandPath(action);
+  target = path3.join(".");
+  setCurrentCommandPath(`cli ${path3.join(" ")}`.trimEnd());
 });
 async function run() {
   let result;
