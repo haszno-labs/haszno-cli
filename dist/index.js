@@ -9636,7 +9636,8 @@ function computeContextStats(products, vatBasis) {
 }
 var cell2 = (v) => v.replace(/\|/g, "/").replace(/\s+/g, " ").trim();
 function renderProductMarketing(stats, o) {
-  const x = (n) => n === null ? "HI\xC1NYZIK" : `${n.toFixed(2)}\xD7`;
+  const unprofitable = stats.avgMarginPct !== null && stats.avgMarginPct <= 0;
+  const x = (n) => n === null ? unprofitable ? "NEM \xC9RTELMEZHET\u0150 \u2013 az \xE1tlagos fedezet \u2264 0%, hirdet\xE9s el\u0151tt \xE1raz \xFAjra" : "HI\xC1NYZIK" : `${n.toFixed(2)}\xD7`;
   const pct = (n) => n === null ? "HI\xC1NYZIK" : `${n.toFixed(1)}%`;
   const basisText = o.vatBasis === "gross" ? `brutt\xF3 (\xC1FA-s) alapon: a Google Ads konverzi\xF3s \xE9rt\xE9k \xC1FA-val egy\xFCtt \xE9rtend\u0151, ez\xE9rt a 1 / fedezet \xE9rt\xE9k ${VAT_FACTOR}-szeres\xE9vel sz\xE1molunk` : "nett\xF3 alapon: 1 / fedezet (\xC1FA n\xE9lk\xFCli konverzi\xF3s \xE9rt\xE9k eset\xE9n)";
   const L = [];
@@ -9813,7 +9814,7 @@ function buildContext(client2) {
     fs.writeFileSync(target2, content);
     emit(json, { path: target2, written: true, stats }, () => {
       console.log(`K\xE9sz: ${target2}`);
-      console.log(stats.breakevenRoas === null ? "Fedezeti ROAS: HI\xC1NYZIK (nincs fedezetadat)" : `Fedezeti ROAS: ${stats.breakevenRoas.toFixed(2)}\xD7 (${basis}) \xB7 c\xE9l-ROAS: ${stats.targetRoas.toFixed(2)}\xD7`);
+      console.log(stats.breakevenRoas === null ? stats.avgMarginPct !== null && stats.avgMarginPct <= 0 ? "Fedezeti ROAS: nem \xE9rtelmezhet\u0151 \u2014 az \xE1tlagos fedezet \u2264 0%" : "Fedezeti ROAS: HI\xC1NYZIK (nincs fedezetadat)" : `Fedezeti ROAS: ${stats.breakevenRoas.toFixed(2)}\xD7 (${basis}) \xB7 c\xE9l-ROAS: ${stats.targetRoas.toFixed(2)}\xD7`);
       if (budget === void 0) console.log("Havi keret nincs megadva \u2014 add meg: --monthly-budget <n>");
     });
   }), "haszno ads context --monthly-budget 150000 --dry-run");
@@ -9861,6 +9862,8 @@ function buildSyncSpend(client2) {
       inserted += res.inserted ?? 0;
       updated += res.updated ?? 0;
       for (const u of res.unknownSkus ?? []) unknown.add(u);
+      if (batches.length > 1) process.stderr.write(`K\xF6teg k\xE9sz: eddig \xFAj ${inserted}, friss\xEDtett ${updated}
+`);
     }
     const unknownSkus = [...unknown];
     emit(json, { periodFrom: from, periodTo: to, rows: rows.length, inserted, updated, unknownSkus }, () => {
@@ -9922,7 +9925,7 @@ function buildConversions(client2) {
       failCli(err, 1, { json });
     }
     const { conversions, skipped: localSkipped } = buildClickConversions(ctx.customerId, opts.action, res.conversions ?? []);
-    const skipped = { ...res.skipped ?? { noProfit: 0, cancelled: 0 }, ...localSkipped };
+    const skipped = Object.assign({ noProfit: 0, cancelled: 0 }, res.skipped ?? {}, localSkipped);
     const skippedTotal = Object.values(skipped).reduce((a, b) => a + b, 0);
     if (conversions.length === 0) {
       emit(json, { uploaded: 0, failed: 0, skipped, validateOnly: opts.validateOnly === true }, () => console.log(`Nincs felt\xF6lthet\u0151 konverzi\xF3 (kihagyva: ${skippedTotal}).`));
@@ -9952,6 +9955,8 @@ function buildConversions(client2) {
       failed += p.failed;
       alreadyUploaded += p.alreadyUploaded;
       messages.push(...p.messages);
+      if (conversions.length > CONVERSION_BATCH_SIZE) process.stderr.write(`K\xF6teg k\xE9sz: eddig felt\xF6ltve ${uploaded}, kor\xE1bban m\xE1r fent ${alreadyUploaded}, hiba ${failed}
+`);
     }
     if (opts.dryRun) return;
     const validateOnly = opts.validateOnly === true;

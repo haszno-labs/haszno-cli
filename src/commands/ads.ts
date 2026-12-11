@@ -980,7 +980,9 @@ export function computeContextStats(products: Product[], vatBasis: VatBasis): Co
 const cell = (v: string) => v.replace(/\|/g, '/').replace(/\s+/g, ' ').trim()
 
 export function renderProductMarketing(stats: ContextStats, o: { vatBasis: VatBasis; monthlyBudget?: number; date: string }): string {
-  const x = (n: number | null) => (n === null ? 'HIÁNYZIK' : `${n.toFixed(2)}×`)
+  // A null ROAS with margin data present means the catalogue is not profitable, not that data is missing.
+  const unprofitable = stats.avgMarginPct !== null && stats.avgMarginPct <= 0
+  const x = (n: number | null) => (n === null ? (unprofitable ? 'NEM ÉRTELMEZHETŐ – az átlagos fedezet ≤ 0%, hirdetés előtt áraz újra' : 'HIÁNYZIK') : `${n.toFixed(2)}×`)
   const pct = (n: number | null) => (n === null ? 'HIÁNYZIK' : `${n.toFixed(1)}%`)
   const basisText = o.vatBasis === 'gross'
     ? `bruttó (ÁFA-s) alapon: a Google Ads konverziós érték ÁFA-val együtt értendő, ezért a 1 / fedezet érték ${VAT_FACTOR}-szeresével számolunk`
@@ -1173,7 +1175,7 @@ function buildContext(client: HasznoClient): Command {
       fs.writeFileSync(target, content)
       emit(json, { path: target, written: true, stats }, () => {
         console.log(`Kész: ${target}`)
-        console.log(stats.breakevenRoas === null ? 'Fedezeti ROAS: HIÁNYZIK (nincs fedezetadat)' : `Fedezeti ROAS: ${stats.breakevenRoas.toFixed(2)}× (${basis}) · cél-ROAS: ${stats.targetRoas!.toFixed(2)}×`)
+        console.log(stats.breakevenRoas === null ? (stats.avgMarginPct !== null && stats.avgMarginPct <= 0 ? 'Fedezeti ROAS: nem értelmezhető — az átlagos fedezet ≤ 0%' : 'Fedezeti ROAS: HIÁNYZIK (nincs fedezetadat)') : `Fedezeti ROAS: ${stats.breakevenRoas.toFixed(2)}× (${basis}) · cél-ROAS: ${stats.targetRoas!.toFixed(2)}×`)
         if (budget === undefined) console.log('Havi keret nincs megadva — add meg: --monthly-budget <n>')
       })
     }), 'haszno ads context --monthly-budget 150000 --dry-run')
@@ -1219,6 +1221,7 @@ function buildSyncSpend(client: HasznoClient): Command {
         inserted += res.inserted ?? 0
         updated += res.updated ?? 0
         for (const u of res.unknownSkus ?? []) unknown.add(u)
+        if (batches.length > 1) process.stderr.write(`Köteg kész: eddig új ${inserted}, frissített ${updated}\n`)
       }
       const unknownSkus = [...unknown]
       emit(json, { periodFrom: from, periodTo: to, rows: rows.length, inserted, updated, unknownSkus }, () => {
@@ -1286,7 +1289,7 @@ function buildConversions(client: HasznoClient): Command {
       let res
       try { res = await client.ads.listConversions({ since: opts.since, until: opts.until }) } catch (err: unknown) { failCli(err, 1, { json }) }
       const { conversions, skipped: localSkipped } = buildClickConversions(ctx.customerId, opts.action, res.conversions ?? [])
-      const skipped = { ...(res.skipped ?? { noProfit: 0, cancelled: 0 }), ...localSkipped }
+      const skipped: Record<string, number> = Object.assign({ noProfit: 0, cancelled: 0 }, res.skipped ?? {}, localSkipped)
       const skippedTotal = Object.values(skipped).reduce((a, b) => a + b, 0)
       if (conversions.length === 0) {
         emit(json, { uploaded: 0, failed: 0, skipped, validateOnly: opts.validateOnly === true }, () => console.log(`Nincs feltölthető konverzió (kihagyva: ${skippedTotal}).`))
@@ -1313,6 +1316,8 @@ function buildConversions(client: HasznoClient): Command {
         failed += p.failed
         alreadyUploaded += p.alreadyUploaded
         messages.push(...p.messages)
+        // Progress on stderr: if a later batch fails, what was already sent stays visible.
+        if (conversions.length > CONVERSION_BATCH_SIZE) process.stderr.write(`Köteg kész: eddig feltöltve ${uploaded}, korábban már fent ${alreadyUploaded}, hiba ${failed}\n`)
       }
       if (opts.dryRun) return
       const validateOnly = opts.validateOnly === true
