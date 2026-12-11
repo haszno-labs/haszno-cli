@@ -20,7 +20,7 @@ import {
 } from "./chunk-HOIDK4EJ.js";
 
 // src/index.ts
-import { Command as Command2, CommanderError } from "commander";
+import { Command as Command3, CommanderError } from "commander";
 
 // package.json
 var package_default = {
@@ -482,8 +482,8 @@ async function reportCliInvocation(enabled, { baseUrl, apiKey: apiKey2 }, target
 // src/client/cli-error.ts
 var jsonMode = () => false;
 var redactions = [];
-function configureCliErrors(isJson2, secrets) {
-  jsonMode = isJson2;
+function configureCliErrors(isJson3, secrets) {
+  jsonMode = isJson3;
   redactions = secrets.filter((s) => Boolean(s)).sort((a, b) => b.length - a.length).map((secret) => {
     const literal = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const pattern = secret.length < 6 ? `(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])` : literal;
@@ -606,10 +606,10 @@ function statusLabel(p) {
 }
 async function askConfirm(question) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve(answer.trim().toLowerCase() === "y");
+      resolve2(answer.trim().toLowerCase() === "y");
     });
   });
 }
@@ -1597,10 +1597,10 @@ function printOrdersTable(orders) {
   ]);
   const all = [header, ...rows];
   const widths = header.map((_, ci) => Math.max(...all.map((r) => r[ci].length)));
-  const sep = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => c.padEnd(widths[i])).join(" | ");
   console.log(fmtRow(header));
-  console.log(sep);
+  console.log(sep2);
   for (const row of rows) console.log(fmtRow(row));
 }
 function printOrderDetail(o) {
@@ -1631,12 +1631,12 @@ Rendel\xE9s #${o.id}`);
 }
 async function interactiveConfirm(question) {
   if (!process.stdin.isTTY) return false;
-  const { createInterface: createInterface6 } = await import("readline");
-  const rl = createInterface6({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => {
+  const { createInterface: createInterface7 } = await import("readline");
+  const rl = createInterface7({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve2) => {
     rl.question(`${question} [i/n] `, (answer) => {
       rl.close();
-      resolve(answer.trim().toLowerCase() === "i");
+      resolve2(answer.trim().toLowerCase() === "i");
     });
   });
 }
@@ -1745,11 +1745,11 @@ function isJson(rootProgram) {
   return rootProgram.opts().json === true;
 }
 function confirm(question) {
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const rl = readline2.createInterface({ input: process.stdin, output: process.stderr });
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve(answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "igen");
+      resolve2(answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "igen");
     });
   });
 }
@@ -1757,10 +1757,10 @@ function printTable2(headers, rows) {
   const widths = headers.map(
     (h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length))
   );
-  const sep = widths.map((w) => "-".repeat(w)).join("  ");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("  ");
   const line = (cols) => cols.map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ");
   console.log(line(headers));
-  console.log(sep);
+  console.log(sep2);
   for (const row of rows) {
     console.log(line(row));
   }
@@ -1906,10 +1906,10 @@ async function readContent(filePath) {
 }
 async function askConfirm2(question) {
   const rl = createInterface2({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (ans) => {
       rl.close();
-      resolve(ans.trim().toLowerCase() === "y");
+      resolve2(ans.trim().toLowerCase() === "y");
     });
   });
 }
@@ -2367,11 +2367,11 @@ async function checkDoctor(opts, { deep = false } = {}) {
   const credentialMode = isShop ? "shop-token (Bearer)" : conn.apiKey ? "api-key (x-api-key)" : conn.basicAuth ? "Basic" : "nincs hiteles\xEDt\xE9s";
   const hasCredentials = Boolean(conn.apiKey || conn.basicAuth);
   const fetchFn = opts.fetch ?? fetch;
-  async function probe(path, init, read) {
+  async function probe(path2, init, read) {
     let response;
     const signal = AbortSignal.timeout(opts.timeoutMs ?? 8e3);
     try {
-      response = await fetchFn(conn.baseUrl + path, { ...init, redirect: "manual", signal });
+      response = await fetchFn(conn.baseUrl + path2, { ...init, redirect: "manual", signal });
     } catch {
       return { status: signal.aborted ? "timeout" : "unreachable" };
     }
@@ -2524,37 +2524,37 @@ function handleError2(err) {
 async function askConfirm3(message) {
   if (!process.stdin.isTTY) return false;
   const rl = createInterface3({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${message} [y/N] `, (ans) => {
       rl.close();
-      resolve(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
+      resolve2(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
     });
   });
 }
 async function askInput(message) {
   const rl = createInterface3({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(message, (ans) => {
       rl.close();
-      resolve(ans.trim());
+      resolve2(ans.trim());
     });
   });
 }
 async function readPasswordNoEcho(prompt) {
   if (!process.stdin.isTTY) {
     const rl = createInterface3({ input: process.stdin });
-    return new Promise((resolve) => {
+    return new Promise((resolve2) => {
       rl.once("line", (line) => {
         rl.close();
-        resolve(line.trim());
+        resolve2(line.trim());
       });
     });
   }
   process.stderr.write(prompt);
   process.stdin.setRawMode(true);
   process.stdin.resume();
-  return new Promise((resolve) => {
-    const chars = [];
+  return new Promise((resolve2) => {
+    const chars2 = [];
     const onData = (buf) => {
       const ch = buf.toString();
       if (ch === "\r" || ch === "\n") {
@@ -2562,15 +2562,15 @@ async function readPasswordNoEcho(prompt) {
         process.stdin.pause();
         process.stdin.removeListener("data", onData);
         process.stderr.write("\n");
-        resolve(chars.join(""));
+        resolve2(chars2.join(""));
       } else if (ch === "") {
         process.stdin.setRawMode(false);
         process.stdin.pause();
         process.exit(1);
       } else if (ch === "\x7F" || ch === "\b") {
-        chars.pop();
+        chars2.pop();
       } else {
-        chars.push(ch);
+        chars2.push(ch);
       }
     };
     process.stdin.on("data", onData);
@@ -3150,10 +3150,10 @@ function printTable3(headers, rows) {
   }
   const all = [headers, ...rows];
   const widths = headers.map((_, ci) => Math.max(...all.map((r) => (r[ci] ?? "").length)));
-  const sep = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => (c ?? "").padEnd(widths[i])).join(" | ");
   console.log(fmtRow(headers));
-  console.log(sep);
+  console.log(sep2);
   for (const row of rows) console.log(fmtRow(row));
 }
 function printCatalogueTable(items) {
@@ -3350,10 +3350,10 @@ function printInvitesTable(invites) {
   ]);
   const all = [headers, ...rows];
   const widths = headers.map((_, ci) => Math.max(...all.map((r) => r[ci].length)));
-  const sep = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => c.padEnd(widths[i])).join(" | ");
   console.log(fmtRow(headers));
-  console.log(sep);
+  console.log(sep2);
   for (const row of rows) console.log(fmtRow(row));
 }
 function registerPeersCommands(program2, client2) {
@@ -3717,10 +3717,10 @@ function die4(msg, code = 1) {
   return failCli(msg, code);
 }
 async function readStdin() {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     const chunks = [];
     process.stdin.on("data", (chunk) => chunks.push(chunk));
-    process.stdin.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
+    process.stdin.on("end", () => resolve2(Buffer.concat(chunks).toString("utf-8")));
     process.stdin.on("error", reject);
   });
 }
@@ -4070,10 +4070,10 @@ function printReservation(r) {
 async function askConfirm4(message) {
   if (!process.stdin.isTTY) return false;
   const rl = createInterface4({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${message} [y/N] `, (ans) => {
       rl.close();
-      resolve(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
+      resolve2(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
     });
   });
 }
@@ -5385,10 +5385,10 @@ function printPricesTable(modules) {
   ]);
   const all = [headers, ...rows];
   const widths = headers.map((_, ci) => Math.max(...all.map((r) => (r[ci] ?? "").length)));
-  const sep = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => (c ?? "").padEnd(widths[i])).join(" | ");
   console.log(fmtRow(headers));
-  console.log(sep);
+  console.log(sep2);
   for (const row of rows) console.log(fmtRow(row));
 }
 function printSubscriptionsTable(subs) {
@@ -5401,10 +5401,10 @@ function printSubscriptionsTable(subs) {
   const rows = subs.map((s) => [s.moduleId, s.status, fmt4(s.activatedAt), fmt4(s.expiresAt)]);
   const all = [headers, ...rows];
   const widths = headers.map((_, ci) => Math.max(...all.map((r) => (r[ci] ?? "").length)));
-  const sep = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => (c ?? "").padEnd(widths[i])).join(" | ");
   console.log(fmtRow(headers));
-  console.log(sep);
+  console.log(sep2);
   for (const row of rows) console.log(fmtRow(row));
 }
 function registerModulesCommands(program2, client2) {
@@ -6097,8 +6097,8 @@ var AcpConnection = class {
   request(method, params) {
     if (this.closed) return Promise.reject({ code: -32099, message: "Az adapter le\xE1llt." });
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+    return new Promise((resolve2, reject) => {
+      this.pending.set(id, { resolve: resolve2, reject });
       this.transport.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
     });
   }
@@ -6381,8 +6381,8 @@ var VaszonAgent = class {
     }
     const input = isRecord(call["rawInput"]) ? call["rawInput"] : {};
     this.upsertTool(toolId, rawName, { input });
-    return new Promise((resolve) => {
-      this.permissions.set(toolId, { options: options2, resolve });
+    return new Promise((resolve2) => {
+      this.permissions.set(toolId, { options: options2, resolve: resolve2 });
       this.emit({ type: "permission", id: toolId, toolId, tool: displayToolName(rawName), input });
     });
   }
@@ -6449,28 +6449,28 @@ function isLoopbackHost(host, port) {
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 function readJson(req) {
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        resolve(null);
+        resolve2(null);
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
     req.on("end", () => {
-      if (size === 0) return resolve({});
+      if (size === 0) return resolve2({});
       try {
         const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        resolve(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null);
+        resolve2(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null);
       } catch {
-        resolve(null);
+        resolve2(null);
       }
     });
-    req.on("error", () => resolve(null));
+    req.on("error", () => resolve2(null));
   });
 }
 function createBridgeServer(opts) {
@@ -6617,18 +6617,18 @@ function allowedOriginsFor(baseUrl, extra = []) {
   for (const o of extra) add(o);
   return [...out];
 }
-function loadOrCreatePairingToken(path = PAIRING_PATH) {
+function loadOrCreatePairingToken(path2 = PAIRING_PATH) {
   try {
-    if (existsSync(path)) {
-      const parsed = JSON.parse(readFileSync5(path, "utf8"));
+    if (existsSync(path2)) {
+      const parsed = JSON.parse(readFileSync5(path2, "utf8"));
       const token2 = parsed?.token;
       if (typeof token2 === "string" && /^[a-f0-9]{48}$/.test(token2)) return token2;
     }
   } catch {
   }
   const token = randomBytes2(24).toString("hex");
-  mkdirSync2(join2(path, ".."), { recursive: true });
-  writeFileSync2(path, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
+  mkdirSync2(join2(path2, ".."), { recursive: true });
+  writeFileSync2(path2, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
   return token;
 }
 function pairingLink(baseUrl, port, token) {
@@ -6696,11 +6696,11 @@ function registerVaszonCommands(program2, sharedOpts2, version) {
 `);
     });
     try {
-      await new Promise((resolve, reject) => {
+      await new Promise((resolve2, reject) => {
         server.once("error", reject);
         server.listen(port, "127.0.0.1", () => {
           server.removeListener("error", reject);
-          resolve();
+          resolve2();
         });
       });
     } catch (err) {
@@ -6822,9 +6822,9 @@ function wrap(text, width) {
   for (const paragraph of sanitize(text, true).split("\n")) {
     let line = "";
     for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-      const sep = line ? " " : "";
-      if (visibleWidth(line + sep + word) <= width) {
-        line += sep + word;
+      const sep2 = line ? " " : "";
+      if (visibleWidth(line + sep2 + word) <= width) {
+        line += sep2 + word;
         continue;
       }
       if (line) lines.push(line);
@@ -6956,11 +6956,11 @@ function render(state, cols, rows, opts = {}) {
     out.push(showLeft ? `${left[row]}${c.dim}\u2502${c.reset}${right[row]}` : right[row] ?? "");
   }
   const promptWidth = Math.max(1, cols - 3);
-  const chars = [...state.input];
-  while (chars.length > 0 && visibleWidth(chars.join("")) > promptWidth) chars.shift();
+  const chars2 = [...state.input];
+  while (chars2.length > 0 && visibleWidth(chars2.join("")) > promptWidth) chars2.shift();
   const cursor = state.focus === "input" ? `${c.inverse} ${c.reset}` : "";
   const mark = state.focus === "input" ? `${c.teal}${c.bold}\u203A${c.reset}` : `${c.dim}\u203A${c.reset}`;
-  out.push(fit(`${mark} ${chars.join("")}${cursor}`, cols));
+  out.push(fit(`${mark} ${chars2.join("")}${cursor}`, cols));
   out.push(`${c.dim}${fit(footerText(state, cols), cols)}${c.reset}`);
   return out;
 }
@@ -7650,11 +7650,11 @@ function deriveRisk(method, op) {
 }
 function specEntries(spec) {
   const entries = [];
-  for (const [path, item] of Object.entries(spec.paths ?? {})) {
+  for (const [path2, item] of Object.entries(spec.paths ?? {})) {
     for (const method of HTTP_METHODS) {
       const op = item[method];
       if (op) {
-        entries.push({ method: method.toUpperCase(), path, operation: op, risk: deriveRisk(method, op) });
+        entries.push({ method: method.toUpperCase(), path: path2, operation: op, risk: deriveRisk(method, op) });
       }
     }
   }
@@ -7682,16 +7682,16 @@ function matchPathTemplate(template, literal) {
   }
   return params;
 }
-function findEntry(entries, method, path) {
+function findEntry(entries, method, path2) {
   const upper = method.toUpperCase();
   for (const e of entries) {
-    if (e.method === upper && e.path === path) {
+    if (e.method === upper && e.path === path2) {
       return { entry: e, pathParams: {} };
     }
   }
   for (const e of entries) {
     if (e.method === upper) {
-      const params = matchPathTemplate(e.path, path);
+      const params = matchPathTemplate(e.path, path2);
       if (params !== null) return { entry: e, pathParams: params };
     }
   }
@@ -7710,10 +7710,10 @@ function isJsonMode12(cmd) {
 }
 async function askConfirm5(question) {
   const rl = readline3.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve(answer.trim().toLowerCase() === "y");
+      resolve2(answer.trim().toLowerCase() === "y");
     });
   });
 }
@@ -7754,12 +7754,12 @@ async function cmdApiLs(query, opts) {
     );
   }
 }
-async function cmdApiDescribe(method, path, opts) {
+async function cmdApiDescribe(method, path2, opts) {
   const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig });
   const entries = specEntries(spec);
-  const match = findEntry(entries, method, path);
+  const match = findEntry(entries, method, path2);
   if (!match) {
-    const message = `Ismeretlen v\xE9gpont: ${method.toUpperCase()} ${path}`;
+    const message = `Ismeretlen v\xE9gpont: ${method.toUpperCase()} ${path2}`;
     failCli(message, 1, { json: opts.json, code: "not_found", human: message });
   }
   const { entry } = match;
@@ -7788,7 +7788,7 @@ ${entry.operation.description}`);
     if (types.length) console.log(`Content-Type: ${types.join(", ")}`);
   }
 }
-async function cmdApiCall(method, path, opts) {
+async function cmdApiCall(method, path2, opts) {
   const isTtyFn = opts._isTTY ?? isTTY;
   const askFn = opts._askConfirm ?? askConfirm5;
   let entry = null;
@@ -7799,7 +7799,7 @@ async function cmdApiCall(method, path, opts) {
     const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig });
     serverPrefix = extractServerPrefix(spec);
     const entries = specEntries(spec);
-    const match = findEntry(entries, method, path);
+    const match = findEntry(entries, method, path2);
     if (match) {
       entry = match.entry;
       pathParams = match.pathParams;
@@ -7824,13 +7824,13 @@ async function cmdApiCall(method, path, opts) {
         { json: opts.json, code: "confirmation_required" }
       );
     } else {
-      const ok = await askFn(`Meger\u0151s\xEDted a k\xF6vetkez\u0151 h\xEDv\xE1st: ${method.toUpperCase()} ${path}?`);
+      const ok = await askFn(`Meger\u0151s\xEDted a k\xF6vetkez\u0151 h\xEDv\xE1st: ${method.toUpperCase()} ${path2}?`);
       if (!ok) {
         failCli("Megszak\xEDtva.", 1, { json: opts.json, code: "cancelled" });
       }
     }
   }
-  const templatePath = entry ? entry.path : path;
+  const templatePath = entry ? entry.path : path2;
   const filledPath = fillPathParams(templatePath, pathParams);
   const resolvedPath = serverPrefix && !filledPath.startsWith(serverPrefix) ? serverPrefix + filledPath : filledPath;
   let queryString = "";
@@ -7888,14 +7888,14 @@ function registerApiCommands(program2, clientOpts) {
   api.command("ls [query]").description("List\xE1zza az el\xE9rhet\u0151 API v\xE9gpontokat (forr\xE1s: /api/openapi.json)").option("--tag <tag>", "sz\u0171r\xE9s tag alapj\xE1n").option("--risk <szint>", "sz\u0171r\xE9s kock\xE1zati szint alapj\xE1n: read|write|confirm|blocked").option("--refresh", "gyors\xEDt\xF3t\xE1r megker\xFCl\xE9se, friss let\xF6lt\xE9s").action(async (query, opts, cmd) => {
     await cmdApiLs(query, { ...opts, json: isJsonMode12(cmd), ...clientOpts });
   });
-  api.command("describe <METHOD> <path>").description("Egy v\xE9gpont param\xE9tereinek \xE9s t\xF6rzss\xE9m\xE1j\xE1nak le\xEDr\xE1sa").action(async (method, path, _opts, cmd) => {
-    await cmdApiDescribe(method, path, { json: isJsonMode12(cmd), ...clientOpts });
+  api.command("describe <METHOD> <path>").description("Egy v\xE9gpont param\xE9tereinek \xE9s t\xF6rzss\xE9m\xE1j\xE1nak le\xEDr\xE1sa").action(async (method, path2, _opts, cmd) => {
+    await cmdApiDescribe(method, path2, { json: isJsonMode12(cmd), ...clientOpts });
   });
   const HTTP_METHOD_NAMES = ["GET", "POST", "PUT", "PATCH", "DELETE"];
   for (const method of HTTP_METHOD_NAMES) {
     const lc = method.toLowerCase();
-    const methodCmd = api.command(`${lc} <path>`).alias(method).description(`HTTP ${method} k\xE9r\xE9s v\xE9grehajt\xE1sa (pl. haszno api ${lc} /health)`).option("--query <k=v>", "query param\xE9ter (ism\xE9telhet\u0151)", (val, prev) => [...prev, val], []).option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt, vagy @f\xE1jl.json").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (confirm v\xE9gpontokn\xE1l)").action(async (path, opts, cmd) => {
-      await cmdApiCall(method, path, { ...opts, json: isJsonMode12(cmd), ...clientOpts });
+    const methodCmd = api.command(`${lc} <path>`).alias(method).description(`HTTP ${method} k\xE9r\xE9s v\xE9grehajt\xE1sa (pl. haszno api ${lc} /health)`).option("--query <k=v>", "query param\xE9ter (ism\xE9telhet\u0151)", (val, prev) => [...prev, val], []).option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt, vagy @f\xE1jl.json").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (confirm v\xE9gpontokn\xE1l)").action(async (path2, opts, cmd) => {
+      await cmdApiCall(method, path2, { ...opts, json: isJsonMode12(cmd), ...clientOpts });
     });
     void methodCmd;
   }
@@ -7916,9 +7916,9 @@ function maskAdminToken(token) {
   if (token.length <= 8) return token.slice(0, 4) + "\u2026";
   return `${ADMIN_TOKEN_PREFIX}\u2026${token.slice(-4)}`;
 }
-function readConfigObject2(path = CONFIG_PATH2, forWrite = false) {
+function readConfigObject2(path2 = CONFIG_PATH2, forWrite = false) {
   try {
-    const parsed = JSON.parse(readFileSync8(path, "utf-8"));
+    const parsed = JSON.parse(readFileSync8(path2, "utf-8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return parsed;
     }
@@ -7930,50 +7930,50 @@ function readConfigObject2(path = CONFIG_PATH2, forWrite = false) {
   }
   return {};
 }
-function writeConfigObject(path, obj) {
-  mkdirSync5(dirname2(path), { recursive: true, mode: 448 });
-  writeFileSync4(path, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
-  chmodSync(path, 384);
+function writeConfigObject(path2, obj) {
+  mkdirSync5(dirname2(path2), { recursive: true, mode: 448 });
+  writeFileSync4(path2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
+  chmodSync(path2, 384);
 }
 function resolveAdminConnection(opts = {}) {
   const env = opts.env ?? process.env;
-  const readConfig = opts.readConfig ?? readConfigObject2;
+  const readConfig2 = opts.readConfig ?? readConfigObject2;
   let adminToken = opts.adminToken;
   if (!adminToken) adminToken = env["HASZNO_ADMIN_TOKEN"];
   if (!adminToken) {
-    const cfg = readConfig();
+    const cfg = readConfig2();
     if (typeof cfg["adminToken"] === "string") adminToken = cfg["adminToken"];
   }
   if (!adminToken) return null;
   let baseUrl = opts.baseUrl ?? env["HASZNO_API_URL"] ?? env["ARFUTAR_API_URL"];
   if (!baseUrl) {
-    const cfg = readConfig();
+    const cfg = readConfig2();
     if (typeof cfg["apiUrl"] === "string") baseUrl = cfg["apiUrl"];
   }
   baseUrl = (baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   return { baseUrl, adminToken };
 }
-function saveAdminToken(token, path = CONFIG_PATH2) {
-  const obj = readConfigObject2(path, true);
+function saveAdminToken(token, path2 = CONFIG_PATH2) {
+  const obj = readConfigObject2(path2, true);
   obj["adminToken"] = token;
-  writeConfigObject(path, obj);
+  writeConfigObject(path2, obj);
 }
-function removeAdminToken(path = CONFIG_PATH2) {
-  const obj = readConfigObject2(path, true);
+function removeAdminToken(path2 = CONFIG_PATH2) {
+  const obj = readConfigObject2(path2, true);
   if (!("adminToken" in obj)) return false;
   delete obj["adminToken"];
-  writeConfigObject(path, obj);
+  writeConfigObject(path2, obj);
   return true;
 }
 
 // src/commands/admin.ts
-function resolvePath(path) {
-  if (path.startsWith("/api/")) return path;
-  return ADMIN_API_BASE + (path.startsWith("/") ? path : "/" + path);
+function resolvePath(path2) {
+  if (path2.startsWith("/api/")) return path2;
+  return ADMIN_API_BASE + (path2.startsWith("/") ? path2 : "/" + path2);
 }
-async function adminFetch(method, path, body, conn, opts = {}) {
+async function adminFetch(method, path2, body, conn, opts = {}) {
   const fetchFn = opts._fetch ?? globalThis.fetch;
-  const url = conn.baseUrl + resolvePath(path);
+  const url = conn.baseUrl + resolvePath(path2);
   let res;
   try {
     res = await fetchFn(url, {
@@ -8009,11 +8009,11 @@ function requireAdminConn(opts, json = false) {
   }
   return conn;
 }
-function assertOk(r, method, path) {
+function assertOk(r, method, path2) {
   if (r.status >= 200 && r.status < 300) return;
   const apiMsg = r.json && typeof r.json === "object" && r.json !== null ? r.json["error"] ?? r.json["message"] : void 0;
   const detail = typeof apiMsg === "string" ? apiMsg : r.text.slice(0, 300);
-  const prefix = `${method} ${path} \u2192 ${r.status}`;
+  const prefix = `${method} ${path2} \u2192 ${r.status}`;
   if (r.status === 401 || r.status === 403) {
     failCli(`${prefix}: ${detail}
 Ellen\u0151rizd az admin tokent: haszno admin whoami`, 2, { code: "unauthenticated" });
@@ -8067,13 +8067,13 @@ function render2(value, depth = 0, title = "", rowLimit = 15) {
   }
   return out.join("\n");
 }
-function pickSection(value, path) {
-  if (!path) return value;
+function pickSection(value, path2) {
+  if (!path2) return value;
   let v = value;
-  for (const key of path.split(".")) {
+  for (const key of path2.split(".")) {
     if (v == null || typeof v !== "object" || !(key in v)) {
       const avail = v && typeof v === "object" ? Object.keys(v).join(", ") : "(nem objektum)";
-      failCli(`--section ${path}: nincs "${key}" kulcs; el\xE9rhet\u0151: ${avail}`, 1);
+      failCli(`--section ${path2}: nincs "${key}" kulcs; el\xE9rhet\u0151: ${avail}`, 1);
     }
     v = v[key];
   }
@@ -8096,10 +8096,10 @@ function isJsonMode13(cmd) {
 }
 async function askConfirm6(question) {
   const rl = readline4.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve(answer.trim().toLowerCase() === "y");
+      resolve2(answer.trim().toLowerCase() === "y");
     });
   });
 }
@@ -8257,11 +8257,11 @@ async function cmdAdminConversation(id, opts, json) {
   assertOk(r, "GET", `/conversations/${id}`);
   printResult(r.json, json, "Besz\xE9lget\xE9s");
 }
-async function cmdAdminGet(path, opts, json) {
+async function cmdAdminGet(path2, opts, json) {
   const conn = requireAdminConn(opts, json);
-  const r = await adminFetch("GET", path, void 0, conn, opts);
-  assertOk(r, "GET", path);
-  printResult(pickSection(r.json, opts.section), json, opts.section ?? path);
+  const r = await adminFetch("GET", path2, void 0, conn, opts);
+  assertOk(r, "GET", path2);
+  printResult(pickSection(r.json, opts.section), json, opts.section ?? path2);
 }
 async function cmdAdminJobs(opts, json) {
   const conn = requireAdminConn(opts, json);
@@ -8290,11 +8290,11 @@ async function cmdAdminDeploy(opts, json, yes, _isTTY = isTTY2, _ask = askConfir
   assertOk(r, "POST", "/deploy");
   printResult(r.json, json, "Release-k\xE9r\xE9s r\xF6gz\xEDtve");
 }
-async function cmdAdminRequest(method, path, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
+async function cmdAdminRequest(method, path2, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm6) {
   const conn = requireAdminConn(opts, json);
   const isWrite = method.toUpperCase() !== "GET";
   if (isWrite) {
-    await requireYes(`${method.toUpperCase()} ${path}`, yes, json, _isTTY, _ask);
+    await requireYes(`${method.toUpperCase()} ${path2}`, yes, json, _isTTY, _ask);
   }
   let body;
   if (opts.data) {
@@ -8304,8 +8304,8 @@ async function cmdAdminRequest(method, path, opts, json, yes, _isTTY = isTTY2, _
       failCli("\xC9rv\xE9nytelen JSON-t\xF6rzs (--data).", 2, { json, code: "invalid_input" });
     }
   }
-  const r = await adminFetch(method.toUpperCase(), path, body, conn, opts);
-  assertOk(r, method.toUpperCase(), path);
+  const r = await adminFetch(method.toUpperCase(), path2, body, conn, opts);
+  assertOk(r, method.toUpperCase(), path2);
   printResult(r.json, json);
 }
 function registerAdminCommands(program2, clientOpts) {
@@ -8358,8 +8358,8 @@ function registerAdminCommands(program2, clientOpts) {
   admin.command("conversation <id>").description("Egy besz\xE9lget\xE9s \xE9s \xFCzenetei").option("--admin-token <token>", "admin token").action(async (id, opts, cmd) => {
     await cmdAdminConversation(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
   });
-  admin.command("get <path>").description("Generikus GET a /api/support/admin/* alatt (vagy /api/\u2026 teljes \xFAtvonal)").option("--section <a.b>", "csak ez a szakasz").option("--admin-token <token>", "admin token").action(async (path, opts, cmd) => {
-    await cmdAdminGet(path, { ...clientOpts, adminToken: opts.adminToken, section: opts.section }, isJsonMode13(cmd));
+  admin.command("get <path>").description("Generikus GET a /api/support/admin/* alatt (vagy /api/\u2026 teljes \xFAtvonal)").option("--section <a.b>", "csak ez a szakasz").option("--admin-token <token>", "admin token").action(async (path2, opts, cmd) => {
+    await cmdAdminGet(path2, { ...clientOpts, adminToken: opts.adminToken, section: opts.section }, isJsonMode13(cmd));
   });
   admin.command("jobs").description("\xDCtemezett feladatok list\xE1ja").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminJobs({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
@@ -8374,8 +8374,8 @@ function registerAdminCommands(program2, clientOpts) {
   deployCmd.command("status").description("\xC9l\u0151 verzi\xF3, legut\xF3bbi deployok \xE9s release-k\xE9r\xE9sek").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminDeployStatus({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
   });
-  admin.command("request <METHOD> <path>").description("Generikus admin API h\xEDv\xE1s (nem-GET eset\xE9n --yes sz\xFCks\xE9ges)").option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (write m\u0171veletekn\xE9l)").option("--admin-token <token>", "admin token").action(async (method, path, opts, cmd) => {
-    await cmdAdminRequest(method, path, { ...clientOpts, adminToken: opts.adminToken, data: opts.data }, isJsonMode13(cmd), !!opts.yes);
+  admin.command("request <METHOD> <path>").description("Generikus admin API h\xEDv\xE1s (nem-GET eset\xE9n --yes sz\xFCks\xE9ges)").option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (write m\u0171veletekn\xE9l)").option("--admin-token <token>", "admin token").action(async (method, path2, opts, cmd) => {
+    await cmdAdminRequest(method, path2, { ...clientOpts, adminToken: opts.adminToken, data: opts.data }, isJsonMode13(cmd), !!opts.yes);
   });
 }
 
@@ -8426,9 +8426,9 @@ function newerStableVersion(current, latest) {
   const firstChange = candidate.findIndex((part, i) => part !== installed[i]);
   return firstChange !== -1 && candidate[firstChange] > installed[firstChange];
 }
-function argument(path) {
-  if (!isAbsolute(path) || /[\x00-\x1f\x7f]/.test(path)) throw new Error("\xC9rv\xE9nytelen program\xFAtvonal.");
-  return '"' + path.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%") + '"';
+function argument(path2) {
+  if (!isAbsolute(path2) || /[\x00-\x1f\x7f]/.test(path2)) throw new Error("\xC9rv\xE9nytelen program\xFAtvonal.");
+  return '"' + path2.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%") + '"';
 }
 function updateUnitFiles(node, cli) {
   return {
@@ -8620,11 +8620,11 @@ function localUrl(host, port) {
   return `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
 }
 function portAnswers(host, port) {
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     const socket = connect({ host: host.replace(/^\[|\]$/g, ""), port });
     const done = (ok) => {
       socket.destroy();
-      resolve(ok);
+      resolve2(ok);
     };
     socket.setTimeout(2e3, () => done(false));
     socket.once("connect", () => done(true));
@@ -8638,9 +8638,9 @@ function readPackageJson() {
     return void 0;
   }
 }
-function executable(path) {
+function executable(path2) {
   try {
-    accessSync2(path, constants2.X_OK);
+    accessSync2(path2, constants2.X_OK);
     return true;
   } catch {
     return false;
@@ -8695,7 +8695,7 @@ async function findCloudflared() {
 }
 var MAX_MISSES = 3;
 function runTunnel({ binary, host, port, hours, json }) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve2, reject) => {
     const child = spawn3(binary, ["tunnel", "--url", localUrl(host, port), "--http-host-header", `${host}:${port}`, "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
     const expiresAt = Date.now() + hours * 36e5;
     let misses = 0;
@@ -8770,7 +8770,7 @@ ${log.trim().slice(-1e3)}`));
       cleanup();
       if (failure) reject(failure);
       else if (stopping && !url) reject(new Error("Az el\u0151n\xE9zet le\xE1llt, miel\u0151tt link k\xE9sz\xFClt volna."));
-      else if (stopping) resolve();
+      else if (stopping) resolve2();
       else reject(new Error(`A cloudflared v\xE1ratlanul le\xE1llt (kil\xE9p\xE9si k\xF3d: ${code ?? "ismeretlen"}).
 ${log.trim().slice(-1e3)}`));
     });
@@ -8813,6 +8813,782 @@ function registerPreviewCommands(program2) {
   });
 }
 
+// src/commands/ads.ts
+import { Command as Command2 } from "commander";
+import { execFile } from "child_process";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import * as readline5 from "readline";
+var ADS_API_BASE = "https://googleads.googleapis.com/v24";
+var GCLOUD_LOGIN_CMD = "gcloud auth application-default login --scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform";
+var ADS_SKILLS = [
+  ...["ads", "ad-creative", "conversion-tracking", "attribution", "analytics", "cro", "copywriting", "ab-testing"].map((name) => ({ name, repo: "coreyhaines31/marketingskills", path: `skills/${name}` })),
+  ...["google-ads-api-quickstart", "google-ads-api-mcp-setup", "google-ads-api-account-diagnostics"].map((name) => ({ name, repo: "google/skills", path: `skills/ads/${name}` }))
+];
+function githubHeaders() {
+  const h = { "User-Agent": "haszno-cli", Accept: "application/vnd.github+json" };
+  const t = process.env["GITHUB_TOKEN"];
+  if (t) h["Authorization"] = `Bearer ${t}`;
+  return h;
+}
+function isSafeRelPath(p) {
+  if (!p || p.startsWith("/") || p.includes("\\") || p.includes("\0") || /^[A-Za-z]:/.test(p)) return false;
+  return p.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
+}
+function defaultSkillsDir() {
+  return path.join(os.homedir(), ".claude", "skills");
+}
+async function installSkills(opts) {
+  const selected = opts.only ? ADS_SKILLS.filter((s) => opts.only.includes(s.name)) : ADS_SKILLS;
+  const trees = /* @__PURE__ */ new Map();
+  const loadTree = (repo) => {
+    if (!trees.has(repo)) {
+      trees.set(repo, (async () => {
+        const res = await fetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, { headers: githubHeaders() });
+        if (!res.ok) throw new Error(`GitHub f\xE1jllista hiba (${repo}): HTTP ${res.status}`);
+        const data = await res.json();
+        if (data.truncated) throw new Error(`A GitHub f\xE1jllista csonkolt (${repo}) \u2014 pr\xF3b\xE1ld GITHUB_TOKEN-nel vagy k\xE9s\u0151bb.`);
+        return data.tree ?? [];
+      })());
+    }
+    return trees.get(repo);
+  };
+  const root = path.resolve(opts.dir);
+  const results = [];
+  for (const skill of selected) {
+    const target2 = path.join(root, skill.name);
+    if (fs.existsSync(target2) && !opts.force) {
+      results.push({ name: skill.name, status: "skipped", error: "m\xE1r l\xE9tezik (--force fel\xFCl\xEDrja)" });
+      continue;
+    }
+    try {
+      const tree = await loadTree(skill.repo);
+      const prefix = skill.path + "/";
+      const blobs = tree.filter((e) => e.type === "blob" && e.path.startsWith(prefix));
+      if (blobs.length === 0) throw new Error(`nem tal\xE1lhat\xF3 a ${skill.repo}/${skill.path} \xFAtvonal`);
+      const files = blobs.map((b) => ({ src: b.path, rel: b.path.slice(prefix.length) }));
+      for (const f of files) {
+        if (!isSafeRelPath(f.rel) || !isSafeRelPath(f.src)) throw new Error(`vesz\xE9lyes \xFAtvonal elutas\xEDtva: ${f.src}`);
+        const abs = path.resolve(target2, f.rel);
+        if (abs !== target2 && !abs.startsWith(target2 + path.sep)) throw new Error(`vesz\xE9lyes \xFAtvonal elutas\xEDtva: ${f.src}`);
+      }
+      const downloaded = [];
+      for (const f of files) {
+        const url = `https://raw.githubusercontent.com/${skill.repo}/HEAD/${f.src.split("/").map(encodeURIComponent).join("/")}`;
+        const res = await fetch(url, { headers: githubHeaders() });
+        if (!res.ok) throw new Error(`let\xF6lt\xE9si hiba (${f.src}): HTTP ${res.status}`);
+        downloaded.push({ abs: path.resolve(target2, f.rel), data: Buffer.from(await res.arrayBuffer()) });
+      }
+      if (opts.force) fs.rmSync(target2, { recursive: true, force: true });
+      for (const d of downloaded) {
+        fs.mkdirSync(path.dirname(d.abs), { recursive: true });
+        fs.writeFileSync(d.abs, d.data);
+      }
+      results.push({ name: skill.name, status: "installed", files: downloaded.length });
+    } catch (err) {
+      results.push({ name: skill.name, status: "failed", error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return results;
+}
+function adsConfigPath() {
+  const base = process.env["XDG_CONFIG_HOME"] || path.join(os.homedir(), ".config");
+  return path.join(base, "haszno", "google-ads.json");
+}
+function normalizeCustomerId(raw) {
+  if (typeof raw !== "string") return null;
+  const id = raw.trim().replace(/-/g, "");
+  return /^\d{10}$/.test(id) ? id : null;
+}
+function readConfig() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(adsConfigPath(), "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function writeConfig(cfg) {
+  const file = adsConfigPath();
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 448 });
+  fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + "\n", { mode: 384 });
+  fs.chmodSync(file, 384);
+}
+function gcloudToken() {
+  return new Promise((resolve2) => {
+    try {
+      execFile("gcloud", ["auth", "application-default", "print-access-token"], { timeout: 3e4 }, (err, stdout) => {
+        const t = err ? "" : String(stdout ?? "").trim();
+        resolve2(t || null);
+      });
+    } catch {
+      resolve2(null);
+    }
+  });
+}
+async function getAccessToken() {
+  const env = process.env["GOOGLE_ADS_TOKEN"]?.trim();
+  if (env) return env;
+  return gcloudToken();
+}
+var NO_TOKEN_MSG = `Nincs Google hozz\xE1f\xE9r\xE9si token. Jelentkezz be: ${GCLOUD_LOGIN_CMD}
+  (vagy \xE1ll\xEDtsd be a GOOGLE_ADS_TOKEN k\xF6rnyezeti v\xE1ltoz\xF3t)`;
+function resolveCtx(opts, json) {
+  const cfg = readConfig();
+  const rawCustomer = opts.customer ?? process.env["GOOGLE_ADS_CUSTOMER_ID"] ?? cfg.customerId;
+  if (!rawCustomer) {
+    failCli("Nincs megadva \xFCgyf\xE9lazonos\xEDt\xF3. Futtasd: haszno ads setup --customer 123-456-7890 (vagy --customer <id>).", 2, { json });
+  }
+  const customerId = normalizeCustomerId(rawCustomer);
+  if (!customerId) failCli("Hib\xE1s \xFCgyf\xE9lazonos\xEDt\xF3: 10 sz\xE1mjegy kell (k\xF6t\u0151jellel is megadhat\xF3).", 2, { json });
+  const login = process.env["GOOGLE_ADS_LOGIN_CUSTOMER_ID"] ?? cfg.loginCustomerId;
+  const loginCustomerId = login ? normalizeCustomerId(login) ?? void 0 : void 0;
+  const projectId = process.env["GOOGLE_CLOUD_PROJECT"] || cfg.projectId || void 0;
+  return { customerId, loginCustomerId, projectId };
+}
+function buildHeaders(ctx, token) {
+  const h = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  if (ctx.projectId) h["x-goog-user-project"] = ctx.projectId;
+  if (ctx.loginCustomerId) h["login-customer-id"] = ctx.loginCustomerId;
+  const dev = process.env["GOOGLE_ADS_DEVELOPER_TOKEN"];
+  if (dev) h["developer-token"] = dev;
+  return h;
+}
+function maskHeaders(h) {
+  const out = { ...h, Authorization: "Bearer ***" };
+  if (out["developer-token"]) out["developer-token"] = "***";
+  return out;
+}
+function scrub(text, token) {
+  let out = text;
+  for (const s of [token, process.env["GOOGLE_ADS_TOKEN"], process.env["GOOGLE_ADS_DEVELOPER_TOKEN"]]) {
+    if (s && s.length >= 4) out = out.split(s).join("***");
+  }
+  return out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer ***");
+}
+async function adsSend(ctx, method, apiPath, body, json) {
+  const token = await getAccessToken();
+  if (!token) failCli(NO_TOKEN_MSG, 1, { json, code: "no_token" });
+  let res;
+  let text;
+  try {
+    res = await fetch(`${ADS_API_BASE}${apiPath}`, {
+      method,
+      headers: buildHeaders(ctx, token),
+      body: body === void 0 ? void 0 : JSON.stringify(body),
+      signal: AbortSignal.timeout(12e4)
+    });
+    text = await res.text();
+  } catch (err) {
+    failCli(scrub(err instanceof Error ? err.message : String(err), token), 1, { json, code: "network_error" });
+  }
+  let parsed;
+  try {
+    parsed = text ? JSON.parse(text) : {};
+  } catch {
+    parsed = { body: text };
+  }
+  if (!res.ok) {
+    const e = parsed?.error;
+    const details = (e?.details ?? []).flatMap((d) => d.errors ?? []).map((x) => x.message).filter(Boolean);
+    const msg = [e?.message ?? text.slice(0, 300), ...details].join(" \u2014 ");
+    failCli(`Google Ads API hiba (HTTP ${res.status}): ${scrub(msg, token)}`, 1, { json, code: "google_ads_error" });
+  }
+  return parsed;
+}
+async function gaqlRows(ctx, query, json) {
+  const out = await adsSend(ctx, "POST", `/customers/${ctx.customerId}/googleAds:searchStream`, { query }, json);
+  const batches = Array.isArray(out) ? out : [out];
+  return batches.flatMap((b) => b.results ?? []);
+}
+async function customerCurrency(ctx, json) {
+  const rows = await gaqlRows(ctx, "SELECT customer.currency_code FROM customer", json);
+  return rows[0]?.customer?.currencyCode ?? "";
+}
+function isJson2(cmd) {
+  return cmd.optsWithGlobals().json === true;
+}
+function confirm2(question) {
+  return new Promise((resolve2) => {
+    const rl = readline5.createInterface({ input: process.stdin, output: process.stderr });
+    rl.question(`${question} [y/N] `, (answer) => {
+      rl.close();
+      const a = answer.trim().toLowerCase();
+      resolve2(a === "y" || a === "igen");
+    });
+  });
+}
+function printTable4(headers, rows) {
+  const widths = headers.map((h, i) => Math.max([...h].length, ...rows.map((r) => [...r[i] ?? ""].length)));
+  const line = (cols) => cols.map((c, i) => c + " ".repeat(Math.max(0, (widths[i] ?? 0) - [...c].length))).join("  ");
+  console.log(line(headers));
+  console.log(widths.map((w) => "-".repeat(w)).join("  "));
+  for (const r of rows) console.log(line(r));
+}
+function toMicros(raw) {
+  const m = typeof raw === "string" && raw.trim().match(/^(\d*)(?:\.(\d{0,6}))?$/);
+  if (!m || !/\d/.test(m[1] + (m[2] ?? ""))) return null;
+  return String(BigInt(m[1] || "0") * 1000000n + BigInt((m[2] ?? "").padEnd(6, "0")));
+}
+var fromMicros = (v) => Number(v ?? 0) / 1e6;
+var num = (v) => Number(v ?? 0);
+function money(n, currency) {
+  return `${n.toLocaleString("hu-HU", { maximumFractionDigits: 2 })}${currency ? " " + currency : ""}`;
+}
+function dateFilter(daysRaw, json) {
+  const raw = daysRaw ?? "30";
+  const d = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isInteger(d) || d < 1 || d > 3650) failCli("Hiba: --days 1 \xE9s 3650 k\xF6z\xF6tti eg\xE9sz sz\xE1m legyen.", 2, { json });
+  if ([7, 14, 30].includes(d)) return `segments.date DURING LAST_${d}_DAYS`;
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmt4 = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+  const end = /* @__PURE__ */ new Date();
+  end.setDate(end.getDate() - 1);
+  const start = new Date(end);
+  start.setDate(start.getDate() - (d - 1));
+  return `segments.date BETWEEN '${fmt4(start)}' AND '${fmt4(end)}'`;
+}
+function requireId(value, label, json) {
+  if (!/^\d+$/.test(value)) failCli(`Hiba: ${label} csak sz\xE1mjegyekb\u0151l \xE1llhat.`, 2, { json });
+  return value;
+}
+function collect(v, prev = []) {
+  return [...prev, v];
+}
+function parseKeywordList(raw, json) {
+  if (!raw) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const k of raw.split(",").map((x) => x.trim()).filter(Boolean)) {
+    if ([...k].length > 80) failCli(`Hiba: a kulcssz\xF3 t\xFAl hossz\xFA (max 80 karakter): "${k}"`, 2, { json });
+    if (/[!@%^()={};~`<>?\\|]/.test(k)) failCli(`Hiba: a kulcssz\xF3 tiltott karaktert tartalmaz: "${k}"`, 2, { json });
+    if (!seen.has(k.toLowerCase())) {
+      seen.add(k.toLowerCase());
+      out.push(k);
+    }
+  }
+  return out;
+}
+function parseMatch(raw, json) {
+  const m = (raw ?? "phrase").toLowerCase();
+  if (m !== "phrase" && m !== "exact" && m !== "broad") failCli("Hiba: --match \xE9rt\xE9ke phrase, exact vagy broad lehet.", 2, { json });
+  return m.toUpperCase();
+}
+function addExample(cmd, example) {
+  return cmd.addHelpText("after", `
+P\xE9lda:
+  ${example}
+`);
+}
+async function doWrite(o) {
+  const url = `${ADS_API_BASE}${o.apiPath}`;
+  if (o.opts.dryRun) {
+    const preview = {
+      _dry_run: true,
+      method: "POST",
+      url,
+      headers: maskHeaders(buildHeaders(o.ctx, "***")),
+      body: o.body
+    };
+    console.log(JSON.stringify(preview, null, o.json ? void 0 : 2));
+    return void 0;
+  }
+  if (!o.skipConfirm) {
+    const ok = o.opts.yes ? true : o.json ? false : await confirm2(o.question);
+    if (!ok) {
+      const msg = "Megszak\xEDtva: \xEDr\xE1si m\u0171velethez --yes kapcsol\xF3 (vagy interakt\xEDv igen) sz\xFCks\xE9ges.";
+      if (o.json) writeCliError(msg, { json: true, code: "confirmation_required" });
+      else console.log(msg);
+      exitCli(o.json ? 2 : 0);
+    }
+  }
+  return adsSend(o.ctx, "POST", o.apiPath, o.body, o.json);
+}
+function emit(json, data, human) {
+  if (json) console.log(JSON.stringify(data));
+  else human();
+}
+function buildCreateBody(customerId, p, validateOnly = false) {
+  const c = `customers/${customerId}`;
+  const budget = `${c}/campaignBudgets/-1`;
+  const campaign = `${c}/campaigns/-2`;
+  const adGroup = `${c}/adGroups/-3`;
+  const ops = [
+    { campaignBudgetOperation: { create: {
+      resourceName: budget,
+      name: `${p.name} k\xF6lts\xE9gkeret`,
+      amountMicros: p.dailyBudgetMicros,
+      deliveryMethod: "STANDARD",
+      explicitlyShared: false
+    } } },
+    { campaignOperation: { create: {
+      resourceName: campaign,
+      name: p.name,
+      advertisingChannelType: "SEARCH",
+      status: p.enable ? "ENABLED" : "PAUSED",
+      campaignBudget: budget,
+      targetSpend: p.maxCpcMicros ? { cpcBidCeilingMicros: p.maxCpcMicros } : {},
+      networkSettings: { targetGoogleSearch: true, targetSearchNetwork: false, targetContentNetwork: false, targetPartnerSearchNetwork: false },
+      containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
+    } } },
+    { campaignCriterionOperation: { create: { campaign, location: { geoTargetConstant: `geoTargetConstants/${p.locationId}` } } } },
+    { campaignCriterionOperation: { create: { campaign, language: { languageConstant: `languageConstants/${p.languageId}` } } } },
+    { adGroupOperation: { create: {
+      resourceName: adGroup,
+      name: `${p.name} hirdet\xE9scsoport`,
+      campaign,
+      status: "ENABLED",
+      type: "SEARCH_STANDARD"
+    } } },
+    { adGroupAdOperation: { create: {
+      adGroup,
+      status: "ENABLED",
+      ad: { finalUrls: [p.finalUrl], responsiveSearchAd: {
+        headlines: p.headlines.map((text) => ({ text })),
+        descriptions: p.descriptions.map((text) => ({ text }))
+      } }
+    } } },
+    ...p.keywords.map((text) => ({ adGroupCriterionOperation: { create: {
+      adGroup,
+      status: "ENABLED",
+      keyword: { text, matchType: p.match }
+    } } }))
+  ];
+  const body = { mutateOperations: ops };
+  if (validateOnly) body["validateOnly"] = true;
+  return body;
+}
+var chars = (s) => [...s].length;
+function trimTo(text, max) {
+  const s = text.replace(/\s+/g, " ").trim();
+  if (chars(s) <= max) return s;
+  let cut2 = [...s].slice(0, max).join("");
+  const sp = cut2.lastIndexOf(" ");
+  if (sp >= Math.floor(max / 2)) cut2 = cut2.slice(0, sp);
+  return cut2.replace(/[\s,\-–—:;/(&+.]+$/u, "");
+}
+var FILLER_HEADLINES = ["Gyors sz\xE1ll\xEDt\xE1s", "Kedvez\u0151 \xE1rak", "Rendelj m\xE9g ma", "K\xE9szletr\u0151l azonnal", "Megb\xEDzhat\xF3 webshop"];
+function deriveFromProducts(products, top, minMargin) {
+  const eligible = products.filter((p) => p.listed && p.stock > 0 && (minMargin === void 0 || p.current.marginPct >= minMargin)).sort((a, b) => b.current.marginPct - a.current.marginPct).slice(0, top);
+  const keywords = [];
+  const headlines = [];
+  const addUnique = (list, v) => {
+    if (v && !list.some((x) => x.toLowerCase() === v.toLowerCase())) list.push(v);
+  };
+  for (const p of eligible) {
+    const kw = trimTo(p.name.toLowerCase().replace(/[!@%^()={};~`<>?\\|,]/g, " "), 80);
+    if (kw.split(" ").length <= 10) addUnique(keywords, kw);
+    addUnique(headlines, trimTo(p.name, 30));
+  }
+  for (const f of FILLER_HEADLINES) addUnique(headlines, f);
+  const top1 = eligible[0]?.name ?? "";
+  const descriptions = [
+    "Kedvez\u0151 \xE1rak, gyors sz\xE1ll\xEDt\xE1s, megb\xEDzhat\xF3 \xFCgyf\xE9lszolg\xE1lat. N\xE9zd meg k\xEDn\xE1latunkat!",
+    trimTo(`${top1}${eligible.length > 1 ? ` \xE9s m\xE9g ${eligible.length - 1} term\xE9k` : ""} k\xE9szletr\u0151l \u2014 rendelj most!`, 90)
+  ];
+  return { products: eligible, keywords, headlines: headlines.slice(0, 15), descriptions };
+}
+function buildSetup() {
+  return addExample(new Command2("setup").description("Google Ads \xFCgyf\xE9l be\xE1ll\xEDt\xE1sa \xE9s ellen\u0151rz\xE9se (a --customer a csoport kapcsol\xF3ja)").option("--login-customer <id>", "manager (MCC) \xFCgyf\xE9lazonos\xEDt\xF3").option("--project <gcpProject>", "Google Cloud projekt (x-goog-user-project)").option("--no-check", "ne h\xEDvja meg a Google Ads API-t ellen\u0151rz\xE9sre").action(async (opts, cmd) => {
+    const o = cmd.optsWithGlobals();
+    const json = o.json === true;
+    if (!o.customer) failCli("Hiba: --customer <id> megad\xE1sa k\xF6telez\u0151 (10 sz\xE1mjegy).", 2, { json });
+    const customerId = normalizeCustomerId(o.customer);
+    if (!customerId) failCli("Hiba: az \xFCgyf\xE9lazonos\xEDt\xF3 10 sz\xE1mjegy legyen (k\xF6t\u0151jellel is j\xF3).", 2, { json });
+    let loginCustomerId;
+    if (o.loginCustomer) {
+      loginCustomerId = normalizeCustomerId(o.loginCustomer) ?? void 0;
+      if (!loginCustomerId) failCli("Hiba: a --login-customer 10 sz\xE1mjegy legyen.", 2, { json });
+    }
+    const cfg = { customerId, ...loginCustomerId && { loginCustomerId }, ...o.project && { projectId: o.project } };
+    writeConfig(cfg);
+    let accessible = null;
+    if (o.check !== false) {
+      const ctx = { customerId, loginCustomerId, projectId: process.env["GOOGLE_CLOUD_PROJECT"] || o.project };
+      const out = await adsSend(ctx, "GET", "/customers:listAccessibleCustomers", void 0, json);
+      accessible = (out.resourceNames ?? []).some((r) => r === `customers/${customerId}`);
+    }
+    emit(json, { configPath: adsConfigPath(), config: cfg, accessible }, () => {
+      console.log(`Be\xE1ll\xEDt\xE1s mentve: ${adsConfigPath()}`);
+      console.log(`\xDCgyf\xE9l: ${customerId}${loginCustomerId ? `  (manager: ${loginCustomerId})` : ""}${o.project ? `  projekt: ${o.project}` : ""}`);
+      if (accessible === true) console.log("Ellen\u0151rz\xE9s: az \xFCgyf\xE9l el\xE9rhet\u0151 \u2713");
+      else if (accessible === false) console.log("Ellen\u0151rz\xE9s: ez az \xFCgyf\xE9l NEM szerepel az el\xE9rhet\u0151 fi\xF3kok k\xF6z\xF6tt \u2014 n\xE9zd meg a --login-customer / jogosults\xE1gokat.");
+      else console.log("Ellen\u0151rz\xE9s kihagyva (--no-check).");
+    });
+    if (accessible === false) exitCli(1);
+  }), "haszno ads setup --customer 123-456-7890 --project my-gcp-project");
+}
+function buildStatus() {
+  return addExample(new Command2("status").description("Be\xE1ll\xEDt\xE1sok, token-el\xE9rhet\u0151s\xE9g \xE9s telep\xEDtett skillek").option("--dir <path>", "skill k\xF6nyvt\xE1r (alap\xE9rt.: ~/.claude/skills)").action(async (opts, cmd) => {
+    const json = isJson2(cmd);
+    const cfg = readConfig();
+    const token = await getAccessToken();
+    const dir = path.resolve(opts.dir ?? defaultSkillsDir());
+    const installed = ADS_SKILLS.filter((s) => fs.existsSync(path.join(dir, s.name))).map((s) => s.name);
+    const data = {
+      configPath: adsConfigPath(),
+      customerId: process.env["GOOGLE_ADS_CUSTOMER_ID"] ?? cfg.customerId ?? null,
+      loginCustomerId: process.env["GOOGLE_ADS_LOGIN_CUSTOMER_ID"] ?? cfg.loginCustomerId ?? null,
+      projectId: process.env["GOOGLE_CLOUD_PROJECT"] ?? cfg.projectId ?? null,
+      tokenAvailable: Boolean(token),
+      skillsDir: dir,
+      installedSkills: installed
+    };
+    emit(json, data, () => {
+      console.log(`Konfig:        ${data.configPath}`);
+      console.log(`\xDCgyf\xE9l:        ${data.customerId ?? "\u2014 (futtasd: haszno ads setup --customer <id>)"}`);
+      console.log(`Manager:       ${data.loginCustomerId ?? "\u2014"}`);
+      console.log(`GCP projekt:   ${data.projectId ?? "\u2014"}`);
+      console.log(`Token:         ${data.tokenAvailable ? "el\xE9rhet\u0151" : "NEM el\xE9rhet\u0151 \u2014 " + GCLOUD_LOGIN_CMD}`);
+      console.log(`Skillek (${dir}): ${installed.length ? installed.join(", ") : "nincs telep\xEDtve (haszno ads skills install)"}`);
+    });
+  }), "haszno ads status --json");
+}
+function buildSkills() {
+  const skills = new Command2("skills").description("Google Ads / marketing Claude skillek list\xE1z\xE1sa \xE9s telep\xEDt\xE9se");
+  skills.addCommand(addExample(new Command2("list").description("El\xE9rhet\u0151 skillek \xE9s telep\xEDt\xE9si \xE1llapotuk").option("--dir <path>", "skill k\xF6nyvt\xE1r (alap\xE9rt.: ~/.claude/skills)").action((opts, cmd) => {
+    const json = isJson2(cmd);
+    const dir = path.resolve(opts.dir ?? defaultSkillsDir());
+    const rows = ADS_SKILLS.map((s) => ({ ...s, installed: fs.existsSync(path.join(dir, s.name)) }));
+    emit(json, { dir, skills: rows }, () => {
+      printTable4(["Skill", "Forr\xE1s", "Telep\xEDtve"], rows.map((r) => [r.name, `${r.repo}/${r.path}`, r.installed ? "igen" : "nem"]));
+    });
+  }), "haszno ads skills list"));
+  skills.addCommand(addExample(new Command2("install").description("Skillek let\xF6lt\xE9se GitHubr\xF3l a skill k\xF6nyvt\xE1rba").option("--dir <path>", "c\xE9l k\xF6nyvt\xE1r (alap\xE9rt.: ~/.claude/skills)").option("--only <a,b>", "csak a felsorolt skillek").option("--force", "megl\xE9v\u0151 skill fel\xFCl\xEDr\xE1sa").action(async (opts, cmd) => {
+    const json = isJson2(cmd);
+    let only;
+    if (opts.only) {
+      only = opts.only.split(",").map((s) => s.trim()).filter(Boolean);
+      const unknown = only.filter((n) => !ADS_SKILLS.some((s) => s.name === n));
+      if (unknown.length || only.length === 0) failCli(`Hiba: ismeretlen skill: ${unknown.join(", ") || "(\xFCres)"}. Lista: haszno ads skills list`, 2, { json });
+    }
+    const dir = path.resolve(opts.dir ?? defaultSkillsDir());
+    const results = await installSkills({ dir, only, force: opts.force });
+    emit(json, { dir, results }, () => {
+      for (const r of results) {
+        const label = r.status === "installed" ? `telep\xEDtve (${r.files} f\xE1jl)` : r.status === "skipped" ? `kihagyva \u2014 ${r.error}` : `HIBA \u2014 ${r.error}`;
+        console.log(`${r.name}: ${label}`);
+      }
+    });
+    if (results.some((r) => r.status === "failed")) exitCli(1);
+  }), "haszno ads skills install --only ads,ad-creative --force"));
+  return skills;
+}
+function buildAccount() {
+  return addExample(new Command2("account").description("Google Ads fi\xF3k adatai").action(async (_o, cmd) => {
+    const json = isJson2(cmd);
+    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    const rows = await gaqlRows(ctx, "SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager, customer.test_account FROM customer", json);
+    const c = rows[0]?.customer ?? {};
+    emit(json, c, () => {
+      console.log(`Azonos\xEDt\xF3:  ${c.id}`);
+      console.log(`N\xE9v:        ${c.descriptiveName ?? "\u2014"}`);
+      console.log(`P\xE9nznem:    ${c.currencyCode ?? "\u2014"}`);
+      console.log(`Id\u0151z\xF3na:    ${c.timeZone ?? "\u2014"}`);
+      console.log(`Manager:    ${c.manager ? "igen" : "nem"}   Teszt: ${c.testAccount ? "igen" : "nem"}`);
+    });
+  }), "haszno ads account");
+}
+function buildQuery() {
+  return addExample(new Command2("query").description("Tetsz\u0151leges GAQL lek\xE9rdez\xE9s futtat\xE1sa").argument("<gaql>", "GAQL lek\xE9rdez\xE9s").action(async (gaql, _o, cmd) => {
+    const json = isJson2(cmd);
+    if (!gaql.trim()) failCli("Hiba: a GAQL lek\xE9rdez\xE9s nem lehet \xFCres.", 2, { json });
+    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    const rows = await gaqlRows(ctx, gaql, json);
+    console.log(JSON.stringify(rows, null, json ? void 0 : 2));
+  }), `haszno ads query "SELECT campaign.id, campaign.name FROM campaign LIMIT 10"`);
+}
+async function fetchPerf(ctx, days, json) {
+  const where = dateFilter(days, json);
+  const rows = await gaqlRows(
+    ctx,
+    `SELECT campaign.id, campaign.name, campaign.status, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value FROM campaign WHERE ${where} AND campaign.status != 'REMOVED' ORDER BY metrics.cost_micros DESC`,
+    json
+  );
+  return rows.map((r) => {
+    const m = r.metrics ?? {};
+    const cost = fromMicros(m.costMicros);
+    const conversions = num(m.conversions);
+    const conversionValue = num(m.conversionsValue);
+    return {
+      id: String(r.campaign?.id ?? ""),
+      name: String(r.campaign?.name ?? ""),
+      status: String(r.campaign?.status ?? ""),
+      impressions: num(m.impressions),
+      clicks: num(m.clicks),
+      cost,
+      conversions,
+      conversionValue,
+      roas: cost > 0 ? conversionValue / cost : null,
+      cpa: conversions > 0 ? cost / conversions : null,
+      wasteful: cost > 0 && conversions === 0
+    };
+  });
+}
+function buildCampaigns(client2) {
+  const campaigns = new Command2("campaigns").description("Kamp\xE1nyok list\xE1z\xE1sa, teljes\xEDtm\xE9nye, ind\xEDt\xE1sa/le\xE1ll\xEDt\xE1sa \xE9s l\xE9trehoz\xE1sa");
+  campaigns.addCommand(addExample(new Command2("list").description("Kamp\xE1nyok list\xE1ja (k\xF6lts\xE9gkeret-azonos\xEDt\xF3val)").action(async (_o, cmd) => {
+    const json = isJson2(cmd);
+    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    const rows = await gaqlRows(ctx, "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign_budget.id, campaign_budget.amount_micros FROM campaign WHERE campaign.status != 'REMOVED' ORDER BY campaign.id", json);
+    const cur = await customerCurrency(ctx, json);
+    const data = rows.map((r) => ({
+      id: String(r.campaign?.id),
+      name: r.campaign?.name,
+      status: r.campaign?.status,
+      type: r.campaign?.advertisingChannelType,
+      budgetId: String(r.campaignBudget?.id ?? ""),
+      dailyBudget: fromMicros(r.campaignBudget?.amountMicros)
+    }));
+    emit(json, data, () => {
+      if (!data.length) {
+        console.log("Nincs kamp\xE1ny.");
+        return;
+      }
+      printTable4(["ID", "N\xE9v", "St\xE1tusz", "T\xEDpus", "Keret-ID", "Napi keret"], data.map((d) => [d.id, d.name, d.status, d.type ?? "", d.budgetId, money(d.dailyBudget, cur)]));
+    });
+  }), "haszno ads campaigns list"));
+  campaigns.addCommand(addExample(new Command2("performance").description("Kamp\xE1nyok teljes\xEDtm\xE9nye az utols\xF3 N napban").option("--days <n>", "napok sz\xE1ma (1\u20133650)", "30").action(async (opts, cmd) => {
+    const json = isJson2(cmd);
+    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    const rows = await fetchPerf(ctx, opts.days, json);
+    const cur = await customerCurrency(ctx, json);
+    emit(json, { currency: cur, campaigns: rows }, () => {
+      if (!rows.length) {
+        console.log("Nincs adat.");
+        return;
+      }
+      printTable4(
+        ["ID", "N\xE9v", "Megjelen\xE9s", "Kattint\xE1s", "K\xF6lts\xE9g", "Konverzi\xF3"],
+        rows.map((r) => [r.id, r.name, String(r.impressions), String(r.clicks), money(r.cost, cur), String(r.conversions)])
+      );
+    });
+  }), "haszno ads campaigns performance --days 14"));
+  for (const [name, status, verb] of [["pause", "PAUSED", "le\xE1ll\xEDt\xE1sa"], ["enable", "ENABLED", "elind\xEDt\xE1sa"]]) {
+    campaigns.addCommand(addExample(new Command2(name).description(`Kamp\xE1ny ${verb} (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)`).argument("<id>", "kamp\xE1nyazonos\xEDt\xF3").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (id, opts, cmd) => {
+      const json = isJson2(cmd);
+      requireId(id, "a kamp\xE1nyazonos\xEDt\xF3", json);
+      const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+      const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaigns/${id}`, status }, updateMask: "status" }] };
+      const out = await doWrite({ ctx, json, opts, question: `Kamp\xE1ny #${id} ${verb}?`, apiPath: `/customers/${ctx.customerId}/campaigns:mutate`, body });
+      if (out === void 0) return;
+      emit(json, out, () => console.log(`Kamp\xE1ny #${id}: ${status === "PAUSED" ? "le\xE1ll\xEDtva" : "elind\xEDtva"}.`));
+    }), `haszno ads campaigns ${name} 123456789 --yes`));
+  }
+  campaigns.addCommand(buildCreate(client2));
+  return campaigns;
+}
+function buildCreate(client2) {
+  return addExample(new Command2("create").description("Keres\u0151h\xE1l\xF3zati kamp\xE1ny l\xE9trehoz\xE1sa egyetlen atomi k\xE9r\xE9ssel (alapb\xF3l SZ\xDCNETELVE)").option("--name <name>", "kamp\xE1ny neve").option("--daily-budget <n>", "napi keret a fi\xF3k p\xE9nznem\xE9ben (pl. 5000 vagy 12.5)").option("--final-url <url>", "c\xE9l-URL (https)").option("--headline <text>", "c\xEDmsor (ism\xE9telhet\u0151, 3\u201315, max 30 karakter)", collect).option("--description <text>", "le\xEDr\xE1s (ism\xE9telhet\u0151, 2\u20134, max 90 karakter)", collect).option("--keywords <a,b,c>", "kulcsszavak vessz\u0151vel elv\xE1lasztva").option("--match <type>", "phrase | exact | broad", "phrase").option("--location <geoTargetId>", "f\xF6ldrajzi c\xE9l azonos\xEDt\xF3 (alap\xE9rt.: 2348 = Magyarorsz\xE1g)", "2348").option("--language <id>", "nyelv azonos\xEDt\xF3 (alap\xE9rt.: 1024 = magyar)", "1024").option("--max-cpc <n>", "maxim\xE1lis CPC a fi\xF3k p\xE9nznem\xE9ben").option("--enable", "azonnal ENABLED st\xE1tusszal indul (alapb\xF3l PAUSED)").option("--from-products", "kulcsszavak/c\xEDmsorok/le\xEDr\xE1sok sz\xE1rmaztat\xE1sa a bolt legjobb fedezet\u0171 k\xE9szleten l\xE9v\u0151 term\xE9keib\u0151l").option("--top <n>", "--from-products: ennyi term\xE9kb\u0151l (alap\xE9rt.: 10)", "10").option("--min-margin <pct>", "--from-products: minim\xE1lis fedezet % ").option("--validate-only", "Google validateOnly: csak ellen\u0151riztet, nem hoz l\xE9tre").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (opts, cmd) => {
+    const json = isJson2(cmd);
+    const fail = (m) => failCli(`Hiba: ${m}`, 2, { json });
+    const budgetMicros = opts.dailyBudget === void 0 ? null : toMicros(opts.dailyBudget);
+    if (opts.dailyBudget === void 0) fail("--daily-budget k\xF6telez\u0151.");
+    if (budgetMicros === null || BigInt(budgetMicros) <= 0n) fail("--daily-budget pozit\xEDv, tizedesponttal \xEDrt sz\xE1m legyen (max 6 tizedes), pl. 5000 vagy 12.5.");
+    let maxCpcMicros;
+    if (opts.maxCpc !== void 0) {
+      const m = toMicros(opts.maxCpc);
+      if (m === null || BigInt(m) <= 0n) fail("--max-cpc pozit\xEDv sz\xE1m legyen.");
+      maxCpcMicros = m;
+    }
+    if (!opts.finalUrl) fail("--final-url k\xF6telez\u0151 (https c\xEDm).");
+    let url;
+    try {
+      url = new URL(opts.finalUrl);
+    } catch {
+      fail("--final-url \xE9rv\xE9nytelen URL.");
+    }
+    if (url.protocol !== "https:") fail("--final-url csak https lehet.");
+    if (!/^\d+$/.test(opts.location ?? "")) fail("--location sz\xE1mjegyekb\u0151l \xE1ll\xF3 geo-c\xE9l azonos\xEDt\xF3 legyen.");
+    if (!/^\d+$/.test(opts.language ?? "")) fail("--language sz\xE1mjegyekb\u0151l \xE1ll\xF3 nyelvazonos\xEDt\xF3 legyen.");
+    const match = parseMatch(opts.match, json);
+    let keywords = parseKeywordList(opts.keywords, json);
+    let headlines = opts.headline ?? [];
+    let descriptions = opts.description ?? [];
+    let derivedPlan;
+    if (opts.fromProducts) {
+      const top = Number(opts.top ?? "10");
+      if (!/^\d+$/.test(opts.top ?? "10") || top < 1 || top > 50) fail("--top 1 \xE9s 50 k\xF6z\xF6tti eg\xE9sz sz\xE1m legyen.");
+      let minMargin;
+      if (opts.minMargin !== void 0) {
+        minMargin = Number(opts.minMargin);
+        if (opts.minMargin.trim() === "" || !Number.isFinite(minMargin)) fail("--min-margin sz\xE1m legyen (sz\xE1zal\xE9k).");
+      }
+      let products;
+      try {
+        products = await client2.products.list();
+      } catch (err) {
+        failCli(err, 1, { json });
+      }
+      derivedPlan = deriveFromProducts(products, top, minMargin);
+      if (derivedPlan.products.length === 0) failCli("Hiba: nincs a felt\xE9teleknek megfelel\u0151, k\xE9szleten l\xE9v\u0151 list\xE1zott term\xE9k.", 1, { json });
+      if (keywords.length === 0) keywords = derivedPlan.keywords;
+      if (headlines.length === 0) headlines = derivedPlan.headlines;
+      if (descriptions.length === 0) descriptions = derivedPlan.descriptions;
+    }
+    if (headlines.length < 3 || headlines.length > 15) fail("3\u201315 darab --headline sz\xFCks\xE9ges.");
+    for (const h of headlines) if (chars(h) === 0 || chars(h) > 30) fail(`a c\xEDmsor max 30 karakter lehet: "${h}" (${chars(h)})`);
+    if (descriptions.length < 2 || descriptions.length > 4) fail("2\u20134 darab --description sz\xFCks\xE9ges.");
+    for (const d of descriptions) if (chars(d) === 0 || chars(d) > 90) fail(`a le\xEDr\xE1s max 90 karakter lehet: "${d}" (${chars(d)})`);
+    if (keywords.length === 0) fail("--keywords k\xF6telez\u0151 (vessz\u0151vel elv\xE1lasztva).");
+    const plan = {
+      name: opts.name?.trim() || `Haszno keres\u0151 ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}`,
+      dailyBudgetMicros: budgetMicros,
+      enable: opts.enable === true,
+      locationId: opts.location,
+      languageId: opts.language,
+      finalUrl: opts.finalUrl,
+      headlines,
+      descriptions,
+      keywords,
+      match,
+      maxCpcMicros
+    };
+    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    const body = buildCreateBody(ctx.customerId, plan, opts.validateOnly === true);
+    if (derivedPlan && !json) {
+      console.log(`Term\xE9kekb\u0151l sz\xE1rmaztatott terv (${derivedPlan.products.length} term\xE9k):`);
+      for (const p of derivedPlan.products) console.log(`  - ${p.name}  (fedezet ${p.current.marginPct.toFixed(1)}%, k\xE9szlet ${p.stock})`);
+      console.log(`Kulcsszavak (${keywords.length}): ${keywords.join(", ")}`);
+      console.log(`C\xEDmsorok (${headlines.length}): ${headlines.join(" | ")}`);
+      console.log(`Le\xEDr\xE1sok: ${descriptions.join(" | ")}`);
+      console.log(`C\xE9l-URL: ${plan.finalUrl}  \xB7  napi keret: ${opts.dailyBudget}  \xB7  st\xE1tusz: ${plan.enable ? "ENABLED" : "PAUSED"}
+`);
+    }
+    const out = await doWrite({
+      ctx,
+      json,
+      opts,
+      question: `L\xE9trehozzam a "${plan.name}" kamp\xE1nyt (${plan.enable ? "ENABLED" : "PAUSED"}, napi keret ${opts.dailyBudget})?`,
+      apiPath: `/customers/${ctx.customerId}/googleAds:mutate`,
+      body,
+      skipConfirm: opts.validateOnly === true
+    });
+    if (out === void 0) return;
+    const responses = out.mutateOperationResponses ?? [];
+    const campaignRn = responses.map((r) => r.campaignResult?.resourceName).find(Boolean);
+    const campaignId = campaignRn?.split("/").pop();
+    emit(json, { validateOnly: opts.validateOnly === true, campaign: campaignRn ?? null, campaignId: campaignId ?? null, status: plan.enable ? "ENABLED" : "PAUSED", response: out }, () => {
+      if (opts.validateOnly) {
+        console.log("Valid\xE1l\xE1s sikeres \u2014 a kamp\xE1ny nem j\xF6tt l\xE9tre (--validate-only).");
+        return;
+      }
+      console.log(`Kamp\xE1ny l\xE9trehozva: ${campaignRn ?? "(ismeretlen er\u0151forr\xE1sn\xE9v)"}`);
+      if (!plan.enable) console.log(`A kamp\xE1ny SZ\xDCNETELVE van, am\xEDg el nem ind\xEDtod: haszno ads campaigns enable ${campaignId ?? "<id>"} --yes`);
+    });
+  }), 'haszno ads campaigns create --daily-budget 5000 --final-url https://shop.hu --headline "Gyors sz\xE1ll\xEDt\xE1s" --headline "Kedvez\u0151 \xE1rak" --headline "Rendelj m\xE9g ma" --description "Kedvez\u0151 \xE1rak, gyors sz\xE1ll\xEDt\xE1s." --description "N\xE9zd meg k\xEDn\xE1latunkat!" --keywords "ker\xE9kp\xE1r sisak,mtb sisak" --dry-run');
+}
+function buildBudgets() {
+  const budgets = new Command2("budgets").description("K\xF6lts\xE9gkeretek kezel\xE9se");
+  budgets.addCommand(addExample(new Command2("update").description("Napi k\xF6lts\xE9gkeret m\xF3dos\xEDt\xE1sa (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)").argument("<budgetId>", "k\xF6lts\xE9gkeret-azonos\xEDt\xF3 (l\xE1sd: campaigns list)").requiredOption("--amount <n>", "\xFAj napi keret a fi\xF3k p\xE9nznem\xE9ben, pl. 5000 vagy 12.5").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (budgetId, opts, cmd) => {
+    const json = isJson2(cmd);
+    requireId(budgetId, "a k\xF6lts\xE9gkeret-azonos\xEDt\xF3", json);
+    const micros = toMicros(opts.amount);
+    if (micros === null || BigInt(micros) <= 0n) failCli("Hiba: --amount pozit\xEDv, tizedesponttal \xEDrt sz\xE1m legyen (max 6 tizedes).", 2, { json });
+    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaignBudgets/${budgetId}`, amountMicros: micros }, updateMask: "amount_micros" }] };
+    const out = await doWrite({ ctx, json, opts, question: `A(z) ${budgetId} k\xF6lts\xE9gkeret napi \xF6sszege legyen ${opts.amount}?`, apiPath: `/customers/${ctx.customerId}/campaignBudgets:mutate`, body });
+    if (out === void 0) return;
+    emit(json, out, () => console.log(`K\xF6lts\xE9gkeret ${budgetId}: napi ${opts.amount} be\xE1ll\xEDtva.`));
+  }), "haszno ads budgets update 987654321 --amount 7500 --yes"));
+  return budgets;
+}
+function buildKeywords() {
+  const kw = new Command2("keywords").description("Kulcssz\xF3-teljes\xEDtm\xE9ny \xE9s kiz\xE1r\xF3 kulcsszavak");
+  kw.addCommand(addExample(new Command2("performance").description("Kulcsszavak teljes\xEDtm\xE9nye az utols\xF3 N napban").option("--days <n>", "napok sz\xE1ma (1\u20133650)", "30").option("--limit <n>", "legfeljebb ennyi sor", "50").action(async (opts, cmd) => {
+    const json = isJson2(cmd);
+    const limit = Number(opts.limit ?? "50");
+    if (!/^\d+$/.test(opts.limit ?? "50") || limit < 1 || limit > 1e4) failCli("Hiba: --limit 1 \xE9s 10000 k\xF6z\xF6tti eg\xE9sz sz\xE1m legyen.", 2, { json });
+    const where = dateFilter(opts.days, json);
+    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    const rows = await gaqlRows(ctx, `SELECT campaign.name, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.average_cpc FROM keyword_view WHERE ${where} ORDER BY metrics.clicks DESC LIMIT ${limit}`, json);
+    const cur = await customerCurrency(ctx, json);
+    const data = rows.map((r) => ({
+      campaign: r.campaign?.name,
+      keyword: r.adGroupCriterion?.keyword?.text,
+      match: r.adGroupCriterion?.keyword?.matchType,
+      impressions: num(r.metrics?.impressions),
+      clicks: num(r.metrics?.clicks),
+      cost: fromMicros(r.metrics?.costMicros),
+      conversions: num(r.metrics?.conversions),
+      avgCpc: fromMicros(r.metrics?.averageCpc)
+    }));
+    emit(json, { currency: cur, keywords: data }, () => {
+      if (!data.length) {
+        console.log("Nincs adat.");
+        return;
+      }
+      printTable4(
+        ["Kulcssz\xF3", "Egyez\xE9s", "Kamp\xE1ny", "Kattint\xE1s", "K\xF6lts\xE9g", "Konv.", "\xC1tl. CPC"],
+        data.map((d) => [String(d.keyword ?? ""), String(d.match ?? ""), String(d.campaign ?? ""), String(d.clicks), money(d.cost, cur), String(d.conversions), money(d.avgCpc, cur)])
+      );
+    });
+  }), "haszno ads keywords performance --days 30"));
+  const negative = new Command2("negative").description("Kiz\xE1r\xF3 kulcsszavak");
+  negative.addCommand(addExample(new Command2("add").description("Kiz\xE1r\xF3 kulcsszavak hozz\xE1ad\xE1sa egy kamp\xE1nyhoz (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)").argument("<campaignId>", "kamp\xE1nyazonos\xEDt\xF3").requiredOption("--keywords <a,b,c>", "kiz\xE1r\xF3 kulcsszavak vessz\u0151vel elv\xE1lasztva").option("--match <type>", "phrase | exact | broad", "phrase").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (campaignId, opts, cmd) => {
+    const json = isJson2(cmd);
+    requireId(campaignId, "a kamp\xE1nyazonos\xEDt\xF3", json);
+    const keywords = parseKeywordList(opts.keywords, json);
+    if (keywords.length === 0) failCli("Hiba: legal\xE1bb egy kiz\xE1r\xF3 kulcssz\xF3 sz\xFCks\xE9ges.", 2, { json });
+    const match = parseMatch(opts.match, json);
+    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    const campaign = `customers/${ctx.customerId}/campaigns/${campaignId}`;
+    const body = { operations: keywords.map((text) => ({ create: { campaign, negative: true, keyword: { text, matchType: match } } })) };
+    const out = await doWrite({ ctx, json, opts, question: `${keywords.length} kiz\xE1r\xF3 kulcssz\xF3 hozz\xE1ad\xE1sa a(z) #${campaignId} kamp\xE1nyhoz?`, apiPath: `/customers/${ctx.customerId}/campaignCriteria:mutate`, body });
+    if (out === void 0) return;
+    emit(json, out, () => console.log(`${keywords.length} kiz\xE1r\xF3 kulcssz\xF3 hozz\xE1adva a(z) #${campaignId} kamp\xE1nyhoz.`));
+  }), 'haszno ads keywords negative add 123456789 --keywords "ingyen,haszn\xE1lt" --yes'));
+  kw.addCommand(negative);
+  return kw;
+}
+function buildReport() {
+  return addExample(new Command2("report").description("Kamp\xE1nyonk\xE9nti k\xF6lts\xE9g, kattint\xE1s, konverzi\xF3, ROAS, CPA \u2014 a pazarl\xF3 kamp\xE1nyok jel\xF6l\xE9s\xE9vel").option("--days <n>", "napok sz\xE1ma (1\u20133650)", "30").action(async (opts, cmd) => {
+    const json = isJson2(cmd);
+    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
+    const rows = await fetchPerf(ctx, opts.days, json);
+    const cur = await customerCurrency(ctx, json);
+    const totals = rows.reduce((t, r) => ({ cost: t.cost + r.cost, clicks: t.clicks + r.clicks, conversions: t.conversions + r.conversions, conversionValue: t.conversionValue + r.conversionValue }), { cost: 0, clicks: 0, conversions: 0, conversionValue: 0 });
+    emit(json, { currency: cur, days: Number(opts.days ?? 30), totals, campaigns: rows }, () => {
+      if (!rows.length) {
+        console.log("Nincs adat.");
+        return;
+      }
+      printTable4(
+        ["Kamp\xE1ny", "K\xF6lts\xE9g", "Kattint\xE1s", "Konv.", "Konv. \xE9rt\xE9k", "ROAS", "CPA", ""],
+        rows.map((r) => [
+          r.name,
+          money(r.cost, cur),
+          String(r.clicks),
+          String(r.conversions),
+          money(r.conversionValue, cur),
+          r.roas === null ? "\u2014" : r.roas.toFixed(2),
+          r.cpa === null ? "\u2014" : money(r.cpa, cur),
+          r.wasteful ? "pazarl\xF3" : ""
+        ])
+      );
+      const waste = rows.filter((r) => r.wasteful);
+      console.log(`
+\xD6sszesen: ${money(totals.cost, cur)} k\xF6lts\xE9g, ${totals.clicks} kattint\xE1s, ${totals.conversions} konverzi\xF3.`);
+      if (waste.length) console.log(`Pazarl\xF3 kamp\xE1nyok (k\xF6lts\xE9g > 0, konverzi\xF3 0): ${waste.map((w) => w.name).join(", ")}`);
+    });
+  }), "haszno ads report --days 30");
+}
+function registerAdsCommands(program2, client2) {
+  const ads = new Command2("ads").description("Google Ads kamp\xE1nyok be\xE1ll\xEDt\xE1sa \xE9s kezel\xE9se a helyi g\xE9pr\u0151l (a Google adatok nem hagyj\xE1k el a g\xE9pet)").option("--customer <id>", "Google Ads \xFCgyf\xE9lazonos\xEDt\xF3 (fel\xFCl\xEDrja a konfigot \xE9s a GOOGLE_ADS_CUSTOMER_ID-t)");
+  addExample(ads, "haszno ads setup --customer 123-456-7890 && haszno ads report --json");
+  ads.addCommand(buildSetup());
+  ads.addCommand(buildStatus());
+  ads.addCommand(buildSkills());
+  ads.addCommand(buildAccount());
+  ads.addCommand(buildQuery());
+  ads.addCommand(buildCampaigns(client2));
+  ads.addCommand(buildBudgets());
+  ads.addCommand(buildKeywords());
+  ads.addCommand(buildReport());
+  program2.addCommand(ads);
+}
+
 // src/commands/help.ts
 var examples = [
   { command: "haszno login", description: "Jelentkezz be a saj\xE1t Haszno-fi\xF3kodba." },
@@ -8820,6 +9596,7 @@ var examples = [
   { command: "haszno shop search ker\xE9kp\xE1r", description: "Keress a piact\xE9ri hirdet\xE9sek k\xF6z\xF6tt." },
   { command: "haszno account doctor --json", description: "Ellen\u0151rizd az API-t, a hiteles\xEDt\xE9st \xE9s az MCP-kapcsolatot." },
   { command: "haszno preview", description: "K\xE9rj nyilv\xE1nos linket a helyben fut\xF3 alkalmaz\xE1sodhoz." },
+  { command: "haszno ads --help", description: "Google Ads kamp\xE1nyok be\xE1ll\xEDt\xE1sa \xE9s kezel\xE9se (helyi hiteles\xEDt\xE9ssel)." },
   { command: "haszno update status", description: "N\xE9zd meg a helyi h\xE1tt\xE9rfriss\xEDt\u0151 \xE1llapot\xE1t." }
 ];
 var agentTips = [
@@ -8840,11 +9617,11 @@ function options(command) {
 }
 function registerHelpCommands(program2) {
   program2.addHelpText("before", () => "Kezd\xE9shez: haszno help\nAgenteknek: haszno help --json\n");
-  program2.command("help [command...]").description("Gyors \xFAtmutat\xF3 \xE9s parancss\xFAg\xF3; agenteknek: --json").action((path, _opts, cmd) => {
+  program2.command("help [command...]").description("Gyors \xFAtmutat\xF3 \xE9s parancss\xFAg\xF3; agenteknek: --json").action((path2, _opts, cmd) => {
     const json = cmd.optsWithGlobals().json === true;
     const canonical = [];
     let target2 = program2;
-    for (const part of path) {
+    for (const part of path2) {
       const next = visibleCommands(target2).find((child) => child.name() === part || child.aliases().includes(part));
       if (!next) failCli("Ismeretlen parancs a s\xFAg\xF3ban. A parancslist\xE1hoz futtasd: haszno help", 2);
       canonical.push(next.name());
@@ -8893,7 +9670,7 @@ function registerHelpCommands(program2) {
 }
 
 // src/index.ts
-var program = new Command2().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
+var program = new Command3().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -8938,6 +9715,7 @@ registerAdminCommands(program, sharedOpts);
 registerSupplierCommands(program, sharedOpts);
 registerUpdateCommands(program);
 registerPreviewCommands(program);
+registerAdsCommands(program, client);
 registerHelpCommands(program);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
 function commandPath(action) {
@@ -8965,9 +9743,9 @@ if (diagnostics) {
   captureParserExit(program);
 }
 program.hook("preAction", (_owner, action) => {
-  const path = commandPath(action);
-  target = path.join(".");
-  setCurrentCommandPath(`cli ${path.join(" ")}`.trimEnd());
+  const path2 = commandPath(action);
+  target = path2.join(".");
+  setCurrentCommandPath(`cli ${path2.join(" ")}`.trimEnd());
 });
 async function run() {
   let result;
