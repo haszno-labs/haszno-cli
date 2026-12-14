@@ -100,6 +100,17 @@ var LegacyKeyNotSupportedError = class extends Error {
     this.operation = operation;
   }
 };
+async function checkHealth(opts) {
+  const invalidResponse = "\xC9rv\xE9nytelen v\xE1lasz az \xE1llapotellen\u0151rz\xE9sre. Ellen\u0151rizd a Haszno API c\xEDm\xE9t (--api-url).";
+  const response = await get("/api/health", opts).catch((err) => {
+    if (err instanceof SyntaxError) throw new Error(invalidResponse);
+    throw err;
+  });
+  if (!response || typeof response !== "object" || !("ok" in response) || typeof response.ok !== "boolean") {
+    throw new Error(invalidResponse);
+  }
+  return { ...response, ok: response.ok };
+}
 function notSupported(op) {
   return (..._args) => {
     return Promise.reject(new ShopTokenNotSupportedError(op));
@@ -121,7 +132,7 @@ function createShopTokenClient(opts) {
   const o = opts;
   return {
     health: {
-      check: () => get("/api/health", o)
+      check: () => checkHealth(o)
     },
     settings: {
       get: notSupported("settings.get"),
@@ -276,7 +287,7 @@ function createLegacyClient(opts) {
   const o = opts;
   return {
     health: {
-      check: () => get("/api/health", o)
+      check: () => checkHealth(o)
     },
     settings: {
       get: () => get("/api/settings", o),
