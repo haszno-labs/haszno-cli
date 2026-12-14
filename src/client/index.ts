@@ -350,6 +350,18 @@ export interface HasznoClient {
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
+async function checkHealth(opts: HttpOptions): Promise<{ ok: boolean }> {
+  const invalidResponse = 'Érvénytelen válasz az állapotellenőrzésre. Ellenőrizd a Haszno API címét (--api-url).'
+  const response = await get<unknown>('/api/health', opts).catch((err: unknown) => {
+    if (err instanceof SyntaxError) throw new Error(invalidResponse)
+    throw err
+  })
+  if (!response || typeof response !== 'object' || !('ok' in response) || typeof response.ok !== 'boolean') {
+    throw new Error(invalidResponse)
+  }
+  return { ...response, ok: response.ok }
+}
+
 /** Returns a function that returns a rejected Promise (zero HTTP calls). */
 function notSupported(op: string): (..._args: unknown[]) => Promise<never> {
   return (..._args: unknown[]): Promise<never> => {
@@ -385,7 +397,7 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
 
   return {
     health: {
-      check: () => get('/api/health', o),
+      check: () => checkHealth(o),
     },
 
     settings: {
@@ -574,7 +586,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
 
   return {
     health: {
-      check: () => get('/api/health', o),
+      check: () => checkHealth(o),
     },
 
     settings: {
