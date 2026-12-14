@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { Command } from 'commander'
-import type { HasznoClient } from '../client/index.js'
+import { createClient, type HasznoClient } from '../client/index.js'
 import {
   registerAccountCommands,
   readConfigFile,
@@ -398,6 +398,30 @@ describe('configure command', () => {
 // ── account ping ─────────────────────────────────────────────────────────────
 
 describe('account ping', () => {
+  it.each([
+    ['unrelated JSON', () => Response.json({ status: 'ok' })],
+    ['non-boolean status', () => Response.json({ ok: 'false' })],
+    ['null JSON', () => Response.json(null)],
+    ['non-JSON response', () => new Response('<html>PROXY-FIXTURE</html>')],
+  ] as const)('rejects a successful HTTP response with %s and points to the API URL', async (_label, response) => {
+    const fetch = vi.fn().mockImplementation(async () => response())
+    const client = createClient({ baseUrl: 'https://proxy.example', fetch, readConfig: () => ({}) })
+    const cap = captureOutput()
+    const exitSpy = mockExit()
+    try {
+      await expect(buildProgram(client).parseAsync(['account', 'ping'], { from: 'user' }))
+        .rejects.toThrow('process.exit called')
+      expect(exitSpy).toHaveBeenCalledWith(1)
+      expect(fetch).toHaveBeenCalledWith('https://proxy.example/api/health', expect.anything())
+      expect(cap.text()).toBe('')
+      expect(cap.errText()).toContain('--api-url')
+      expect(cap.errText()).not.toContain('PROXY-FIXTURE')
+    } finally {
+      cap.restore()
+      exitSpy.mockRestore()
+    }
+  })
+
   it('calls health.check() and prints ok message', async () => {
     const client = makeClient()
     const cap = captureOutput()
