@@ -103,6 +103,25 @@ Ez elmenti az API kulcsot és az URL-t a `~/.config/haszno/config.json` fájlba.
 > Elegendő egyszer futtatni a `haszno login` parancsot — a CLI és az MCP szerver
 > is azonnal konfigurálva lesz.
 
+### Regisztráció (magánszemély vagy cég)
+
+```bash
+# Céges fiók — az ÁSZF-et és az adatkezelést neked kell elolvasnod és elfogadnod (--accept-terms)
+HASZNO_SIGNUP_PASSWORD='...' haszno signup --company \
+  --company-name "Példa Kft." --company-address "1051 Budapest, Fő utca 1." \
+  --tax-number 12345678-1-42 --email info@example.hu --name "Kis Pista" \
+  --shop-name "Példa állásai" --accept-terms
+haszno signup --company ... --dry-run   # kiírja a JSON-t (jelszó: "***"), nem küld semmit
+```
+
+`--company` nélkül magánszemély-fiók jön létre. A `--accept-terms` kötelező: nélküle a parancs
+2-es kóddal kilép, és kiírja az [ÁSZF](https://haszno.com/aszf) és az
+[adatkezelési tájékoztató](https://haszno.com/adatkezeles) linkjét — az ügynök nem fogadhatja el csendben.
+Regisztráció után a CLI ugyanazzal az adatokkal bejelentkezik és elmenti az API-tokent (mint a
+`haszno login`), így a `haszno jobs post --help` azonnal használható. `--no-login`: nincs automatikus
+bejelentkezés; `--json`: gépi kimenet (`{ok, email, sellerType, loggedIn}`). A jelszó jöhet a `--password`
+kapcsolóból, a `HASZNO_SIGNUP_PASSWORD` változóból vagy TTY-n rejtett bekérésből. A szerver óránként 5 regisztrációt enged IP-nként.
+
 ---
 
 ## Haszno Shop
@@ -178,6 +197,24 @@ haszno shop reservations
 | `haszno tokens list` | Aktív API-tokenek listázása (session-hitelesítés) |
 | `haszno tokens revoke <id>` | API-token visszavonása (session-hitelesítés) |
 | `haszno logout` | Mentett token visszavonása a szerveren és törlése helyben |
+
+---
+
+## Állások — álláshirdetés cégként
+
+Az álláshirdetés egy hagyományos piactéri hirdetés (`szolgaltatas` / `allas`). A fióknak céges (`kereskedo`) eladói profil kell: `haszno shop profile seller-type kereskedo …` vagy `haszno signup --company`.
+
+```bash
+haszno jobs fields                      # megengedett értékek (offline)
+haszno jobs post --title "Pultos" --description "<min. 30 karakter>" \
+  --field vendeglatas --employment teljes --workplace helyszini \
+  --county Budapest --city Budapest --contact-name "HR" \
+  --salary 500000 --contact-email hr@example.com --dry-run
+haszno jobs post … --yes                # ügynököknél kötelező a --yes (TTY nélkül elutasítja)
+haszno jobs list                        # saját állások jelentkezőkkel (olvasatlan)
+haszno jobs edit <id> --workplace hibrid
+haszno jobs close <id>                  # / haszno jobs reopen <id>
+```
 
 ---
 
