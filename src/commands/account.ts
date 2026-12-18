@@ -33,7 +33,7 @@ import type { Command } from 'commander'
 import type { HasznoClient } from '../client/index.js'
 import { CONFIG_PATH, readConfigFile, readConfigObject, type HasznoConfig } from '../client/config.js'
 import { type HttpOptions } from '../client/http.js'
-import { cliLogin } from '../client/shop.js'
+import { cliLogin, type ShopLoginResult } from '../client/shop.js'
 import { checkDoctor, doctorPermissions } from '../client/doctor.js'
 import { exitCli, failCli } from '../client/cli-error.js'
 
@@ -108,7 +108,7 @@ export interface RegisterAccountOptions {
 
 // ── Password prompt (no echo) ─────────────────────────────────────────────────
 
-async function readPasswordNoEcho(prompt: string): Promise<string> {
+export async function readPasswordNoEcho(prompt: string): Promise<string> {
   if (!process.stdin.isTTY) {
     // Non-TTY: read a plain line (e.g. piped input or automated test)
     const rl = createInterface({ input: process.stdin })
@@ -144,6 +144,21 @@ async function readPasswordNoEcho(prompt: string): Promise<string> {
     }
     process.stdin.on('data', onData)
   })
+}
+
+/** Persist a successful cli-login result (token + user info) — shared by `login` and `signup`. */
+export function saveLoginResult(result: ShopLoginResult, apiUrl: string | undefined, configPath = CONFIG_PATH): void {
+  const existing: HasznoConfig & Record<string, unknown> = {
+    ...readConfigFile(configPath),
+    ...readConfigObject(configPath),
+  }
+  existing.apiKey = result.token
+  if (apiUrl) existing.apiUrl = apiUrl
+  // Store user info for `whoami` without needing a server call
+  existing['userEmail'] = result.user.email
+  existing['userName'] = result.user.name
+  existing['shopName'] = result.user.shopName
+  writeConfigFile(existing, configPath)
 }
 
 export function registerAccountCommands(
@@ -192,18 +207,7 @@ export function registerAccountCommands(
             loginOpts,
           )
 
-          const existing: HasznoConfig & Record<string, unknown> = {
-            ...readConfigFile(configPath),
-            ...readConfigObject(configPath),
-          }
-          existing.apiKey = result.token
-          if (apiUrl) existing.apiUrl = apiUrl
-          // Store user info for `whoami` without needing a server call
-          ;(existing as Record<string, unknown>)['userEmail'] = result.user.email
-          ;(existing as Record<string, unknown>)['userName'] = result.user.name
-          ;(existing as Record<string, unknown>)['shopName'] = result.user.shopName
-
-          writeConfigFile(existing, configPath)
+          saveLoginResult(result, apiUrl, configPath)
 
           process.stdout.write(
             `Bejelentkezve: ${result.user.name} <${result.user.email}>${result.user.shopName ? ` (${result.user.shopName})` : ''}\n` +

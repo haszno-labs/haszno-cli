@@ -88,6 +88,25 @@ This saves your API key and URL to `~/.config/haszno/config.json`.
 > **Note:** The MCP server (`haszno-mcp`) reads the same file.  
 > Running `haszno login` once configures both the CLI and the MCP server.
 
+### Sign up (personal or company account)
+
+```bash
+# Company account — you must read and accept the terms yourself (--accept-terms)
+HASZNO_SIGNUP_PASSWORD='...' haszno signup --company \
+  --company-name "Példa Kft." --company-address "1051 Budapest, Fő utca 1." \
+  --tax-number 12345678-1-42 --email info@example.hu --name "Kis Pista" \
+  --shop-name "Példa állásai" --accept-terms
+haszno signup --company ... --dry-run   # prints the JSON body (password as "***"), sends nothing
+```
+
+Without `--company` a private-person account is created. `--accept-terms` is mandatory:
+without it the command exits with 1 and links the [ÁSZF](https://haszno.com/aszf) and
+[adatkezelési tájékoztató](https://haszno.com/adatkezeles) — agents must not accept them silently.
+After registering, the CLI signs in with the same credentials and saves the API token (like
+`haszno login`), so `haszno jobs post --help` works right away. Use `--no-login` to skip that,
+`--json` for machine output (`{ok, email, sellerType, loggedIn}`). The password comes from
+`--password`, `HASZNO_SIGNUP_PASSWORD`, or a hidden prompt on a TTY. The server allows 5 signups/hour/IP.
+
 ---
 
 ## Haszno Shop
@@ -170,6 +189,23 @@ haszno shop reservations
 | `haszno tokens list` | List active API tokens (session auth required) |
 | `haszno tokens revoke <id>` | Revoke an API token (session auth required) |
 | `haszno logout` | Revoke token server-side and remove from local config |
+
+---
+
+## Jobs — post job ads as a company
+
+A job ad is a normal marketplace ad (`szolgaltatas` / `allas`). The account must have a company (`kereskedo`) seller profile: `haszno shop profile seller-type kereskedo …` or `haszno signup --company`.
+
+```bash
+haszno jobs fields                      # allowed values (offline)
+haszno jobs post --title "Pultos" --description "<min. 30 chars>" \
+  --field vendeglatas --employment teljes --workplace helyszini \
+  --salary 500000 --contact-email hr@example.com --dry-run
+haszno jobs post … --yes                # agents must pass --yes (no TTY = refuse)
+haszno jobs list                        # my job ads with applications (unread)
+haszno jobs edit <id> --workplace hibrid
+haszno jobs close <id>                  # / haszno jobs reopen <id>
+```
 
 ---
 
