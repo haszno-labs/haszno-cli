@@ -589,19 +589,57 @@ export interface ModulePriceList {
   modules: ModulePrice[]
 }
 
-export type ModuleSubscriptionStatus = 'pending' | 'active' | 'cancelled' | 'ended'
+export type ModuleSubscriptionStatus = 'none' | 'pending' | 'trial' | 'active' | 'cancelled' | 'ended'
 
+/** One row of GET /api/shop/modules/my (api/src/billing/modules.ts listShopModules). */
 export interface ModuleSubscription {
   moduleId: string
   status: ModuleSubscriptionStatus
-  activatedAt: string | null
-  expiresAt: string | null
+  billable: boolean
+  priceHuf: number
+  /** End of the paid period (paid modules only). */
+  paidThroughAt: string | null
   cancelledAt: string | null
+  /** The module's menu is shown in the Haszno app. */
+  inWorkspace: boolean
 }
 
 export interface ShopModuleList {
-  isOwner: boolean
-  modules: ModuleSubscription[]
+  items: ModuleSubscription[]
+  monthlyTotalHuf: number
+  trialEndsAt?: string | null
+}
+
+/** GET /api/agent/modules — one module with its live state and how an agent edits it. */
+export interface AgentModule {
+  id: string
+  label: string
+  summary: string
+  /** Menu pages that appear in the Haszno app while the module is on. */
+  menu: { path: string; label: string }[]
+  home: string
+  edit: { cli: string[]; mcpTools: string[]; api: string[]; firstSteps: string[] }
+  /** The module's menu is in the app now. */
+  on: boolean
+  subscription: { status: ModuleSubscriptionStatus; billable: boolean; priceHuf: number; paidThroughAt: string | null } | null
+}
+
+export interface AgentModulesView {
+  workspace: { mode: 'demo' | 'production'; modulesChosen: boolean; modules: string[] }
+  trialEndsAt: string | null
+  modules: AgentModule[]
+  nextStep: string
+}
+
+export interface AgentModuleSwitchResult {
+  moduleId: string
+  status: string
+  /** The module's menu is in the app after the call. */
+  on: boolean
+  message: string
+  checkout?: { redirectUrl: string; orderRef: string; provider: string; amountHuf: number } | null
+  manifest?: Omit<AgentModule, 'on' | 'subscription'>
+  nextStep?: string | null
 }
 
 export interface ModuleActivateResult {

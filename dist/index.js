@@ -246,7 +246,10 @@ function createShopTokenClient(opts) {
       listMy: () => get("/api/shop/modules/my", o),
       activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o)
+      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      manifest: () => get("/api/agent/modules", o),
+      enable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
+      disable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o)
     },
     ads: {
       listConversions: (params) => {
@@ -449,7 +452,10 @@ function createLegacyClient(opts) {
       listMy: () => get("/api/shop/modules/my", o),
       activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o)
+      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      manifest: () => get("/api/agent/modules", o),
+      enable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
+      disable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o)
     },
     ads: {
       listConversions: (params) => {
@@ -5877,6 +5883,22 @@ var MODULE_IDS = [
   "booking_other",
   "restaurant"
 ];
+var ALIASES = {
+  booking: "booking_other",
+  foglalas: "booking_other",
+  idopontfoglalo: "booking_other",
+  szalon: "booking_salon",
+  rendelo: "booking_clinic",
+  etterem: "restaurant",
+  dropshipping: "dropshipping_supplier",
+  beszallito: "dropshipping_supplier",
+  edzoterem: "fitness"
+};
+function resolveModuleId(input) {
+  const key = input.trim().toLowerCase();
+  if (MODULE_IDS.includes(key)) return key;
+  return ALIASES[key] ?? null;
+}
 function isJsonMode10(cmd) {
   let p = cmd;
   while (p) {
@@ -5886,39 +5908,72 @@ function isJsonMode10(cmd) {
   }
   return false;
 }
+function table(headers, rows) {
+  const all = [headers, ...rows];
+  const widths = headers.map((_, ci) => Math.max(...all.map((r) => (r[ci] ?? "").length)));
+  const fmtRow = (r) => r.map((c, i) => (c ?? "").padEnd(widths[i] ?? 0)).join(" | ");
+  console.log(fmtRow(headers));
+  console.log(widths.map((w) => "-".repeat(w)).join("-+-"));
+  for (const row of rows) console.log(fmtRow(row));
+}
 function printPricesTable(modules) {
-  const headers = ["Modul", "Havi \xE1r (HUF)", "Sz\xE1ml\xE1zott"];
-  const rows = modules.map((m) => [
+  table(["Modul", "Havi \xE1r (HUF)", "Sz\xE1ml\xE1zott"], modules.map((m) => [
     m.moduleId,
     m.priceHuf === 0 ? "ingyenes" : m.priceHuf.toLocaleString("hu-HU"),
     m.billable ? "igen" : "nem"
-  ]);
-  const all = [headers, ...rows];
-  const widths = headers.map((_, ci) => Math.max(...all.map((r) => (r[ci] ?? "").length)));
-  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
-  const fmtRow = (r) => r.map((c, i) => (c ?? "").padEnd(widths[i])).join(" | ");
-  console.log(fmtRow(headers));
-  console.log(sep2);
-  for (const row of rows) console.log(fmtRow(row));
+  ]));
 }
 function printSubscriptionsTable(subs) {
-  if (subs.length === 0) {
-    console.log("Nincs akt\xEDv modul.");
-    return;
-  }
-  const headers = ["Modul", "\xC1llapot", "Aktiv\xE1lva", "Lej\xE1r"];
   const fmt4 = (d) => d ? new Date(d).toLocaleDateString("hu-HU", { timeZone: "Europe/Budapest" }) : "-";
-  const rows = subs.map((s) => [s.moduleId, s.status, fmt4(s.activatedAt), fmt4(s.expiresAt)]);
-  const all = [headers, ...rows];
-  const widths = headers.map((_, ci) => Math.max(...all.map((r) => (r[ci] ?? "").length)));
-  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
-  const fmtRow = (r) => r.map((c, i) => (c ?? "").padEnd(widths[i])).join(" | ");
-  console.log(fmtRow(headers));
-  console.log(sep2);
-  for (const row of rows) console.log(fmtRow(row));
+  table(["Modul", "Men\xFCben", "El\u0151fizet\xE9s", "Fizetve eddig"], subs.map((s) => [s.moduleId, s.inWorkspace ? "igen" : "nem", s.status, fmt4(s.paidThroughAt)]));
+}
+function printModuleDetail(m) {
+  console.log(`${m.label} (${m.id}) \u2014 ${m.on ? "BEKAPCSOLVA" : "kikapcsolva"}`);
+  console.log(m.summary);
+  console.log("\nMen\xFC az appban:");
+  for (const p of m.menu) console.log(`  ${p.label}  ${p.path}`);
+  console.log("\nSzerkeszt\xE9s CLI-vel:");
+  for (const c of m.edit.cli) console.log(`  ${c}`);
+  console.log("\nMCP-eszk\xF6z\xF6k:");
+  console.log(`  ${m.edit.mcpTools.join(", ")}`);
+  if (m.edit.api.length) {
+    console.log("\nAgent API:");
+    for (const a of m.edit.api) console.log(`  ${a}`);
+  }
+  console.log("\nEls\u0151 l\xE9p\xE9sek:");
+  m.edit.firstSteps.forEach((s, i) => console.log(`  ${i + 1}. ${s}`));
+  if (!m.on) console.log(`
+Bekapcsol\xE1s: haszno modules on ${m.id}`);
+}
+function printSwitch(r) {
+  console.log(`Modul: ${r.moduleId} \u2014 ${r.on ? "a men\xFCben" : "nincs a men\xFCben"} (\xE1llapot: ${r.status})`);
+  console.log(r.message);
+  if (r.checkout?.redirectUrl) {
+    console.log(`
+Fizet\xE9si link (${r.checkout.amountHuf.toLocaleString("hu-HU")} Ft):
+  ${r.checkout.redirectUrl}`);
+    console.log("K\xFCldd el a tulajdonosnak: a modul a sikeres fizet\xE9s ut\xE1n kapcsol be.");
+  }
+  if (r.nextStep) console.log(`
+K\xF6vetkez\u0151 l\xE9p\xE9s: ${r.nextStep}`);
+}
+function moduleArg(input) {
+  const id2 = resolveModuleId(input);
+  if (!id2) {
+    writeCliError(`Ismeretlen modul: "${input}". \xC9rv\xE9nyes \xE9rt\xE9kek: ${MODULE_IDS.join(", ")}`);
+    process.exitCode = 1;
+  }
+  return id2;
 }
 function registerModulesCommands(program2, client2) {
-  const modules = program2.command("modules").description("Workspace modulok kezel\xE9se");
+  const modules = program2.command("modules").description("Haszno modulok be- \xE9s kikapcsol\xE1sa (a men\xFC azonnal k\xF6veti), \xE9s hogyan szerkeszti \u0151ket az agent").addHelpText("after", `
+Agenteknek (Claude Code, Codex):
+  haszno modules show                 minden modul: men\xFC, \xE1llapot, szerkeszt\u0151 parancsok
+  haszno modules on webshop           bekapcsol\xE1s \u2014 a Webshop men\xFC azonnal megjelenik az appban
+  haszno modules show webshop         mivel szerkesztheted a bekapcsolt modult
+  haszno modules off webshop --yes    kikapcsol\xE1s
+
+R\xF6vid nevek: booking, szalon, rendelo, etterem, dropshipping, edzoterem.`);
   modules.command("list").description("Modulok \xE1ra \xE9s el\xE9rhet\u0151s\xE9ge (nyilv\xE1nos)").action(async (_opts, cmd) => {
     try {
       const result = await client2.modules.listPrices();
@@ -5934,27 +5989,78 @@ function registerModulesCommands(program2, client2) {
       process.exitCode = 1;
     }
   });
-  modules.command("status").description("Az aktu\xE1lis bolt moduljainak list\xE1ja (bejelentkez\xE9s sz\xFCks\xE9ges)").action(async (_opts, cmd) => {
+  modules.command("status").description("A bolt moduljai: men\xFCben vannak-e, \xE9s az el\u0151fizet\xE9s\xFCk \xE1llapota (bejelentkez\xE9s sz\xFCks\xE9ges)").action(async (_opts, cmd) => {
     try {
       const result = await client2.modules.listMy();
       if (isJsonMode10(cmd)) {
         process.stdout.write(JSON.stringify(result, null, 2) + "\n");
       } else {
-        console.log(`Tulajdonos: ${result.isOwner ? "igen" : "nem"}
-`);
-        printSubscriptionsTable(result.modules);
+        printSubscriptionsTable(result.items ?? []);
+        if (result.monthlyTotalHuf) console.log(`
+Havi modul-d\xEDj: ${result.monthlyTotalHuf.toLocaleString("hu-HU")} Ft`);
       }
     } catch (err) {
       writeCliError(err);
       process.exitCode = 1;
     }
   });
-  modules.command("enable <moduleId>").description("Modul aktiv\xE1l\xE1sa (sz\xE1ml\xE1zott modul eset\xE9n SimplePay fizet\xE9si linket ad vissza)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (moduleId, opts, cmd) => {
-    if (!MODULE_IDS.includes(moduleId)) {
-      writeCliError(`Ismeretlen modul: "${moduleId}". \xC9rv\xE9nyes \xE9rt\xE9kek: ${MODULE_IDS.join(", ")}`);
+  modules.command("show [moduleId]").description("Mit ad a modul a men\xFCh\xF6z, \xE9s milyen CLI-paranccsal / MCP-eszk\xF6zzel szerkeszthet\u0151").action(async (input, _opts, cmd) => {
+    const id2 = input === void 0 ? void 0 : moduleArg(input);
+    if (id2 === null) return;
+    try {
+      const view = await client2.modules.manifest();
+      const picked = id2 ? view.modules.filter((m) => m.id === id2) : view.modules;
+      if (isJsonMode10(cmd)) {
+        process.stdout.write(JSON.stringify(id2 ? picked[0] ?? null : view, null, 2) + "\n");
+        return;
+      }
+      if (id2) {
+        if (picked[0]) printModuleDetail(picked[0]);
+        return;
+      }
+      console.log(`M\xF3d: ${view.workspace.mode === "demo" ? "Dem\xF3" : "\xC9les"}
+`);
+      table(["Modul", "Men\xFCben", "Le\xEDr\xE1s"], view.modules.map((m) => [m.id, m.on ? "igen" : "nem", m.summary]));
+      console.log(`
+K\xF6vetkez\u0151 l\xE9p\xE9s: ${view.nextStep}`);
+      console.log("R\xE9szletek egy modulr\xF3l: haszno modules show <modul>");
+    } catch (err) {
+      writeCliError(err);
+      process.exitCode = 1;
+    }
+  });
+  modules.command("on <moduleId>").description("Modul bekapcsol\xE1sa \u2014 a men\xFCje azonnal megjelenik a Haszno appban (fizet\u0151s moduln\xE1l fizet\xE9si linket ad)").action(async (input, _opts, cmd) => {
+    const id2 = moduleArg(input);
+    if (!id2) return;
+    try {
+      const result = await client2.modules.enable(id2);
+      if (isJsonMode10(cmd)) process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+      else printSwitch(result);
+    } catch (err) {
+      writeCliError(err);
+      process.exitCode = 1;
+    }
+  });
+  modules.command("off <moduleId>").description("Modul kikapcsol\xE1sa \u2014 a men\xFCje elt\u0171nik az appb\xF3l (fizetett id\u0151szak a v\xE9g\xE9ig fut)").option("--yes", "Meger\u0151s\xEDt\xE9s (k\xF6telez\u0151)").action(async (input, opts, cmd) => {
+    const id2 = moduleArg(input);
+    if (!id2) return;
+    if (!opts.yes) {
+      console.log(`Modul kikapcsol\xE1sa: ${id2}. Add meg a --yes kapcsol\xF3t a meger\u0151s\xEDt\xE9shez.`);
       process.exitCode = 1;
       return;
     }
+    try {
+      const result = await client2.modules.disable(id2);
+      if (isJsonMode10(cmd)) process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+      else printSwitch(result);
+    } catch (err) {
+      writeCliError(err);
+      process.exitCode = 1;
+    }
+  });
+  modules.command("enable <moduleId>").description("El\u0151fizet\xE9s ind\xEDt\xE1sa (r\xE9gebbi \xFAt; agenteknek: haszno modules on)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (input, opts, cmd) => {
+    const moduleId = moduleArg(input);
+    if (!moduleId) return;
     if (!opts.yes) {
       console.log(`Modul aktiv\xE1l\xE1sa: ${moduleId}`);
       console.log("Add meg a --yes kapcsol\xF3t a meger\u0151s\xEDt\xE9shez.");
@@ -5984,12 +6090,9 @@ Fizet\xE9si link:
       process.exitCode = 1;
     }
   });
-  modules.command("cancel <moduleId>").description("Modul el\u0151fizet\xE9s lemond\xE1sa (az id\u0151szak v\xE9g\xE9ig akt\xEDv marad)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (moduleId, opts, cmd) => {
-    if (!MODULE_IDS.includes(moduleId)) {
-      writeCliError(`Ismeretlen modul: "${moduleId}". \xC9rv\xE9nyes \xE9rt\xE9kek: ${MODULE_IDS.join(", ")}`);
-      process.exitCode = 1;
-      return;
-    }
+  modules.command("cancel <moduleId>").description("Modul el\u0151fizet\xE9s lemond\xE1sa (az id\u0151szak v\xE9g\xE9ig akt\xEDv marad)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (input, opts, cmd) => {
+    const moduleId = moduleArg(input);
+    if (!moduleId) return;
     if (!opts.yes) {
       console.log(`Modul lemond\xE1sa: ${moduleId}. Add meg a --yes kapcsol\xF3t a meger\u0151s\xEDt\xE9shez.`);
       process.exitCode = 1;
@@ -6008,12 +6111,9 @@ Fizet\xE9si link:
       process.exitCode = 1;
     }
   });
-  modules.command("resume <moduleId>").description("Lemondott modul \xFAjraind\xEDt\xE1sa (csak akkor, ha az id\u0151szak m\xE9g nem j\xE1rt le)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (moduleId, opts, cmd) => {
-    if (!MODULE_IDS.includes(moduleId)) {
-      writeCliError(`Ismeretlen modul: "${moduleId}". \xC9rv\xE9nyes \xE9rt\xE9kek: ${MODULE_IDS.join(", ")}`);
-      process.exitCode = 1;
-      return;
-    }
+  modules.command("resume <moduleId>").description("Lemondott modul \xFAjraind\xEDt\xE1sa (csak akkor, ha az id\u0151szak m\xE9g nem j\xE1rt le)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (input, opts, cmd) => {
+    const moduleId = moduleArg(input);
+    if (!moduleId) return;
     if (!opts.yes) {
       console.log(`Modul \xFAjraind\xEDt\xE1sa: ${moduleId}. Add meg a --yes kapcsol\xF3t a meger\u0151s\xEDt\xE9shez.`);
       process.exitCode = 1;
@@ -8536,7 +8636,7 @@ var cell = (v) => {
   return String(v);
 };
 var clip = (s, n) => s.length > n ? s.slice(0, n - 1) + "\u2026" : s;
-function table(rows, max) {
+function table2(rows, max) {
   const shown = rows.slice(0, max);
   const cols = [...new Set(shown.flatMap((r) => Object.keys(r)))];
   const data = shown.map((r) => cols.map((c) => clip(cell(r[c]), 60)));
@@ -8557,7 +8657,7 @@ function render2(value, depth = 0, title = "", rowLimit = 15) {
     if (!value.length) out.push(`${pad}  (\xFCres)`);
     else if (value.every((v) => v && typeof v === "object" && !Array.isArray(v))) {
       out.push(
-        table(value, rowLimit).split("\n").map((l) => pad + "  " + l).join("\n")
+        table2(value, rowLimit).split("\n").map((l) => pad + "  " + l).join("\n")
       );
     } else {
       out.push(`${pad}  ${value.slice(0, rowLimit * 2).map(cell).join(", ")}${value.length > rowLimit * 2 ? ` \u2026 +${value.length - rowLimit * 2}` : ""}`);

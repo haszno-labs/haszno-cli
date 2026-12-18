@@ -34,6 +34,20 @@ Az MCP szervert, a Claude Code-ot és a szerkesztő háttérfigyelőjét nem fri
 Állapot: `haszno update status`. Kikapcsolás: `haszno update disable`.
 Az időzítő a systemd felhasználói példányával együtt fut; a kimaradt ütemezett ellenőrzés a következő induláskor pótolható.
 
+## Modulok be- és kikapcsolása agenttel
+
+A Haszno app menüje a bekapcsolt modulokat követi. Egy üres munkaterületen („Agenttel indulok”) az agent rakja össze:
+
+```bash
+haszno modules show                 # minden modul: menüben van-e, mit ad, mivel szerkeszthető
+haszno modules on webshop           # bekapcsolás — a Webshop menü azonnal megjelenik az appban
+haszno modules show webshop         # a modul szerkesztő parancsai, MCP-eszközei és első lépései
+haszno modules off webshop --yes    # kikapcsolás (fizetett időszak a végéig fut)
+```
+
+Fizetős modulnál (pl. időpontfoglaló) próbaidő alatt azonnal bekapcsol, különben fizetési linket ad — a modul a fizetés
+után jelenik meg. Rövid nevek: `booking`, `szalon`, `rendelo`, `etterem`, `dropshipping`, `edzoterem`.
+
 ## Súgó felhasználóknak és agenteknek
 
 - `haszno help` — gyors kezdés; `haszno --help` — az összes parancs.
