@@ -5897,7 +5897,7 @@ var ALIASES = {
 function resolveModuleId(input) {
   const key = input.trim().toLowerCase();
   if (MODULE_IDS.includes(key)) return key;
-  return ALIASES[key] ?? null;
+  return Object.prototype.hasOwnProperty.call(ALIASES, key) ? ALIASES[key] ?? null : null;
 }
 function isJsonMode10(cmd) {
   let p = cmd;
@@ -5924,6 +5924,10 @@ function printPricesTable(modules) {
   ]));
 }
 function printSubscriptionsTable(subs) {
+  if (subs.length === 0) {
+    console.log("Nincs akt\xEDv modul.");
+    return;
+  }
   const fmt4 = (d) => d ? new Date(d).toLocaleDateString("hu-HU", { timeZone: "Europe/Budapest" }) : "-";
   table(["Modul", "Men\xFCben", "El\u0151fizet\xE9s", "Fizetve eddig"], subs.map((s) => [s.moduleId, s.inWorkspace ? "igen" : "nem", s.status, fmt4(s.paidThroughAt)]));
 }
@@ -6009,13 +6013,18 @@ Havi modul-d\xEDj: ${result.monthlyTotalHuf.toLocaleString("hu-HU")} Ft`);
     if (id2 === null) return;
     try {
       const view = await client2.modules.manifest();
-      const picked = id2 ? view.modules.filter((m) => m.id === id2) : view.modules;
-      if (isJsonMode10(cmd)) {
-        process.stdout.write(JSON.stringify(id2 ? picked[0] ?? null : view, null, 2) + "\n");
+      const entry = id2 ? (view.modules ?? []).find((m) => m.id === id2) : void 0;
+      if (id2 && !entry) {
+        writeCliError(`A modul nem szerepel a szerver v\xE1lasz\xE1ban: ${id2}`);
+        process.exitCode = 1;
         return;
       }
-      if (id2) {
-        if (picked[0]) printModuleDetail(picked[0]);
+      if (isJsonMode10(cmd)) {
+        process.stdout.write(JSON.stringify(entry ?? view, null, 2) + "\n");
+        return;
+      }
+      if (entry) {
+        printModuleDetail(entry);
         return;
       }
       console.log(`M\xF3d: ${view.workspace.mode === "demo" ? "Dem\xF3" : "\xC9les"}

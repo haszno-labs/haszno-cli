@@ -38,6 +38,7 @@ it('resolves module ids and short names', () => {
   expect(resolveModuleId('Etterem')).toBe('restaurant')
   expect(resolveModuleId('booking')).toBe('booking_other')
   expect(resolveModuleId('nincs')).toBeNull()
+  for (const k of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) expect(resolveModuleId(k)).toBeNull()
 })
 
 it('`on` switches a module on through the agent API, without a confirmation flag', async () => {
