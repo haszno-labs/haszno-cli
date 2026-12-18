@@ -5,8 +5,8 @@
  *   haszno oneletrajz set [options]        fill in fields — only the ones given change (PATCH /api/shop/jobs/profile)
  *   haszno oneletrajz sectors              valid --sectors values with their labels
  *
- * The page in the browser picks the new values up on its own. Consent and automatic applying are not settable here:
- * those stay the user's own switches on the page. Creating a profile needs --consent plus --name and --email.
+ * The page in the browser picks the new values up on its own. Only an existing profile can be filled: the user creates
+ * it (and gives the data-sharing consent) on the page. Consent and automatic applying are never set from here.
  */
 import type { Command } from 'commander'
 import { writeCliError } from '../client/cli-error.js'
@@ -35,7 +35,6 @@ export interface SetOptions {
   skills?: string
   addSkills?: string
   sectors?: string
-  consent?: boolean
 }
 
 const PAGE = 'https://haszno.com/shop/oneletrajzom'
@@ -55,16 +54,21 @@ export function buildPatch(o: SetOptions, current: JobSeekerProfile | null): Rec
   if (o.skills !== undefined) body['skills'] = splitList(o.skills)
   if (o.addSkills !== undefined) {
     const base = (body['skills'] as string[] | undefined) ?? current?.skills ?? []
-    body['skills'] = [...new Set([...base, ...splitList(o.addSkills)])]
+    const seen = new Set<string>()
+    body['skills'] = [...base, ...splitList(o.addSkills)].filter((s) => {
+      const k = s.toLowerCase()
+      if (seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
   }
   if (o.sectors !== undefined) body['desiredSectors'] = splitList(o.sectors)
-  if (o.consent) body['consent'] = true
   return body
 }
 
 function printProfile(p: JobSeekerProfile | null): void {
   if (!p) {
-    process.stdout.write(`Még nincs önéletrajz-profil. Létrehozás: haszno oneletrajz set --consent --name "…" --email "…"\n`)
+    process.stdout.write(`Még nincs önéletrajz-profil. Hozd létre az oldalon (ott adod meg a hozzájárulást): ${PAGE}\n`)
     return
   }
   const rows: Array<[string, string]> = [
@@ -116,7 +120,6 @@ export function registerOneletrajzCommands(program: Command, opts: HttpOptions):
     .option('--skills <lista>', 'Készségek vesszővel elválasztva — lecseréli a listát (≤30)')
     .option('--add-skills <lista>', 'Készségek hozzáadása a meglévőkhöz')
     .option('--sectors <lista>', 'Érdeklődési körök vesszővel (értékek: haszno oneletrajz sectors) — lecseréli a listát')
-    .option('--consent', 'Első kitöltéskor: a felhasználó hozzájárult, hogy jelentkezéskor a hirdető lássa a profilt')
     .action(async (o: SetOptions, c: Command) => {
       const json = isJson(c)
       try {

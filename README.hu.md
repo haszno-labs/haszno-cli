@@ -59,8 +59,8 @@ haszno oneletrajz set --add-skills "Docker"              # hozzáadás a meglév
 haszno oneletrajz sectors                                # a --sectors érvényes értékei
 ```
 
-Csak a megadott mezők változnak. A hozzájárulást és az automatikus jelentkezést csak a felhasználó kapcsolhatja az
-oldalon; új profilhoz `--consent --name … --email …` kell, és csak akkor, ha a felhasználó hozzájárult.
+Csak a megadott mezők változnak. A profilt (és az adatkezelési hozzájárulást) a felhasználó hozza létre az oldalon;
+a hozzájárulást és az automatikus jelentkezést csak ő kapcsolhatja.
 
 ## Súgó felhasználóknak és agenteknek
 

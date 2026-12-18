@@ -43,6 +43,13 @@ it('set sends a PATCH and never consent unless asked', async () => {
   expect(calls[0]?.body).toEqual({ headline: 'Fejlesztő' })
 })
 
+it('--add-skills reads the profile, then adds without case duplicates', async () => {
+  const { calls, run } = setup([{ profile }, { profile }])
+  await run('set', '--add-skills', 'sql,Go')
+  expect(calls.map((c) => c.method)).toEqual(['GET', 'PATCH'])
+  expect(calls[1]?.body).toEqual({ skills: ['SQL', 'Go'] })
+})
+
 it('set without fields fails without calling the API', async () => {
   const { calls, run } = setup([])
   await run('set')

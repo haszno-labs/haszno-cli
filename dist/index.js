@@ -6667,15 +6667,20 @@ function buildPatch(o, current) {
   if (o.skills !== void 0) body["skills"] = splitList(o.skills);
   if (o.addSkills !== void 0) {
     const base = body["skills"] ?? current?.skills ?? [];
-    body["skills"] = [.../* @__PURE__ */ new Set([...base, ...splitList(o.addSkills)])];
+    const seen = /* @__PURE__ */ new Set();
+    body["skills"] = [...base, ...splitList(o.addSkills)].filter((s) => {
+      const k = s.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
   }
   if (o.sectors !== void 0) body["desiredSectors"] = splitList(o.sectors);
-  if (o.consent) body["consent"] = true;
   return body;
 }
 function printProfile(p) {
   if (!p) {
-    process.stdout.write(`M\xE9g nincs \xF6n\xE9letrajz-profil. L\xE9trehoz\xE1s: haszno oneletrajz set --consent --name "\u2026" --email "\u2026"
+    process.stdout.write(`M\xE9g nincs \xF6n\xE9letrajz-profil. Hozd l\xE9tre az oldalon (ott adod meg a hozz\xE1j\xE1rul\xE1st): ${PAGE}
 `);
     return;
   }
@@ -6713,7 +6718,7 @@ function registerOneletrajzCommands(program2, opts) {
       process.exitCode = 1;
     }
   });
-  cmd.command("set").description("Mez\u0151k kit\xF6lt\xE9se \u2014 csak a megadottak v\xE1ltoznak").option("--name <n\xE9v>", "Teljes n\xE9v (2\u2013120 karakter)").option("--email <c\xEDm>", "E-mail c\xEDm").option("--phone <sz\xE1m>", 'Telefonsz\xE1m ("" t\xF6rli)').option("--headline <sz\xF6veg>", "R\xF6vid bemutatkoz\xE1s (\u2264160 karakter)").option("--about <sz\xF6veg>", "Bemutatkoz\xF3 sz\xF6veg (\u22642000 karakter)").option("--skills <lista>", "K\xE9szs\xE9gek vessz\u0151vel elv\xE1lasztva \u2014 lecser\xE9li a list\xE1t (\u226430)").option("--add-skills <lista>", "K\xE9szs\xE9gek hozz\xE1ad\xE1sa a megl\xE9v\u0151kh\xF6z").option("--sectors <lista>", "\xC9rdekl\u0151d\xE9si k\xF6r\xF6k vessz\u0151vel (\xE9rt\xE9kek: haszno oneletrajz sectors) \u2014 lecser\xE9li a list\xE1t").option("--consent", "Els\u0151 kit\xF6lt\xE9skor: a felhaszn\xE1l\xF3 hozz\xE1j\xE1rult, hogy jelentkez\xE9skor a hirdet\u0151 l\xE1ssa a profilt").action(async (o, c) => {
+  cmd.command("set").description("Mez\u0151k kit\xF6lt\xE9se \u2014 csak a megadottak v\xE1ltoznak").option("--name <n\xE9v>", "Teljes n\xE9v (2\u2013120 karakter)").option("--email <c\xEDm>", "E-mail c\xEDm").option("--phone <sz\xE1m>", 'Telefonsz\xE1m ("" t\xF6rli)').option("--headline <sz\xF6veg>", "R\xF6vid bemutatkoz\xE1s (\u2264160 karakter)").option("--about <sz\xF6veg>", "Bemutatkoz\xF3 sz\xF6veg (\u22642000 karakter)").option("--skills <lista>", "K\xE9szs\xE9gek vessz\u0151vel elv\xE1lasztva \u2014 lecser\xE9li a list\xE1t (\u226430)").option("--add-skills <lista>", "K\xE9szs\xE9gek hozz\xE1ad\xE1sa a megl\xE9v\u0151kh\xF6z").option("--sectors <lista>", "\xC9rdekl\u0151d\xE9si k\xF6r\xF6k vessz\u0151vel (\xE9rt\xE9kek: haszno oneletrajz sectors) \u2014 lecser\xE9li a list\xE1t").action(async (o, c) => {
     const json = isJson3(c);
     try {
       const current = o.addSkills !== void 0 ? (await get("/api/shop/jobs/profile", opts)).profile : null;
