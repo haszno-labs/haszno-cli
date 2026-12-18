@@ -335,7 +335,10 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
         if (existing.attrs?.['ber_idoszak'] === undefined) changes['ber_idoszak'] ??= 'ho'
         if (existing.attrs?.['ber_tipus'] === undefined) changes['ber_tipus'] ??= 'brutto'
       }
-      if (Object.keys(changes).length > 0) body.attrs = { ...existing.attrs, ...changes }
+      if (Object.keys(changes).length > 0) {
+        if (existing.attrs === undefined) failCli('A hirdetés meglévő attribútumai nem ismertek; a szerkesztés felülírná őket.\n', 1)
+        body.attrs = { ...existing.attrs, ...changes }
+      }
 
       if (Object.keys(body).length === 0) {
         failCli('Nincs módosítandó mező: adj meg legalább egy kapcsolót.\n', 2)

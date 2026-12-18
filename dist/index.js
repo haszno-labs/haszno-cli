@@ -3178,7 +3178,7 @@ function invalid(message) {
   return failCli(message, 2, { code: "invalid_input" });
 }
 async function postRegister(body, opts) {
-  const conn = resolveConnection({ baseUrl: opts.baseUrl }, process.env, () => ({}));
+  const conn = resolveConnection({ baseUrl: opts.baseUrl }, process.env);
   const fetchFn = opts.fetch ?? fetch;
   const response = await fetchFn(`${conn.baseUrl}/api/auth/register`, {
     method: "POST",
@@ -3253,7 +3253,7 @@ function registerSignupCommand(program2, { configPath = CONFIG_PATH, httpOpts = 
     };
     if (company) Object.assign(body, { companyName, companyAddress, taxNumber, taxAddress });
     if (opts.dryRun) {
-      printJson3({ dryRun: true, url: `${resolveConnection({ baseUrl: apiUrl ?? httpOpts.baseUrl }, process.env, () => ({})).baseUrl}/api/auth/register`, body: { ...body, password: "***" } });
+      printJson3({ dryRun: true, url: `${resolveConnection({ baseUrl: apiUrl ?? httpOpts.baseUrl }, process.env).baseUrl}/api/auth/register`, body: { ...body, password: "***" } });
       return;
     }
     const sellerType = company ? "kereskedo" : "maganszemely";
@@ -5811,7 +5811,10 @@ function registerJobsCommands(program2, shopClient2) {
         if (existing.attrs?.["ber_idoszak"] === void 0) changes["ber_idoszak"] ??= "ho";
         if (existing.attrs?.["ber_tipus"] === void 0) changes["ber_tipus"] ??= "brutto";
       }
-      if (Object.keys(changes).length > 0) body.attrs = { ...existing.attrs, ...changes };
+      if (Object.keys(changes).length > 0) {
+        if (existing.attrs === void 0) failCli("A hirdet\xE9s megl\xE9v\u0151 attrib\xFAtumai nem ismertek; a szerkeszt\xE9s fel\xFCl\xEDrn\xE1 \u0151ket.\n", 1);
+        body.attrs = { ...existing.attrs, ...changes };
+      }
       if (Object.keys(body).length === 0) {
         failCli("Nincs m\xF3dos\xEDtand\xF3 mez\u0151: adj meg legal\xE1bb egy kapcsol\xF3t.\n", 2);
       }

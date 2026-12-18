@@ -194,6 +194,7 @@ Az álláshirdetés egy hagyományos piactéri hirdetés (`szolgaltatas` / `alla
 haszno jobs fields                      # megengedett értékek (offline)
 haszno jobs post --title "Pultos" --description "<min. 30 karakter>" \
   --field vendeglatas --employment teljes --workplace helyszini \
+  --county Budapest --city Budapest --contact-name "HR" \
   --salary 500000 --contact-email hr@example.com --dry-run
 haszno jobs post … --yes                # ügynököknél kötelező a --yes (TTY nélkül elutasítja)
 haszno jobs list                        # saját állások jelentkezőkkel (olvasatlan)

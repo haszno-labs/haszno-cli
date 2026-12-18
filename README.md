@@ -200,6 +200,7 @@ A job ad is a normal marketplace ad (`szolgaltatas` / `allas`). The account must
 haszno jobs fields                      # allowed values (offline)
 haszno jobs post --title "Pultos" --description "<min. 30 chars>" \
   --field vendeglatas --employment teljes --workplace helyszini \
+  --county Budapest --city Budapest --contact-name "HR" \
   --salary 500000 --contact-email hr@example.com --dry-run
 haszno jobs post … --yes                # agents must pass --yes (no TTY = refuse)
 haszno jobs list                        # my job ads with applications (unread)

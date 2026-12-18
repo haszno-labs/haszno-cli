@@ -50,7 +50,7 @@ function invalid(message: string): never {
 }
 
 async function postRegister(body: Record<string, unknown>, opts: HttpOptions): Promise<void> {
-  const conn = resolveConnection({ baseUrl: opts.baseUrl }, process.env, () => ({}))
+  const conn = resolveConnection({ baseUrl: opts.baseUrl }, process.env)
   const fetchFn = opts.fetch ?? fetch
   const response = await fetchFn(`${conn.baseUrl}/api/auth/register`, {
     method: 'POST',
@@ -156,7 +156,7 @@ export function registerSignupCommand(
       if (company) Object.assign(body, { companyName, companyAddress, taxNumber, taxAddress })
 
       if (opts.dryRun) {
-        printJson({ dryRun: true, url: `${resolveConnection({ baseUrl: apiUrl ?? httpOpts.baseUrl }, process.env, () => ({})).baseUrl}/api/auth/register`, body: { ...body, password: '***' } })
+        printJson({ dryRun: true, url: `${resolveConnection({ baseUrl: apiUrl ?? httpOpts.baseUrl }, process.env).baseUrl}/api/auth/register`, body: { ...body, password: '***' } })
         return
       }
 
