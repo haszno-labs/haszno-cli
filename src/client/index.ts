@@ -71,6 +71,8 @@ import type {
   ModulePriceList,
   ShopModuleList,
   ModuleActivateResult,
+  AgentModulesView,
+  AgentModuleSwitchResult,
   BookingTheme,
   BookingService,
   BookingResource,
@@ -313,6 +315,12 @@ export interface HasznoClient {
     activate(moduleId: string): Promise<ModuleActivateResult>
     cancel(moduleId: string): Promise<{ moduleId: string; status: string }>
     resume(moduleId: string): Promise<{ moduleId: string; status: string }>
+    /** Every module with its menu state and how an agent edits it (GET /api/agent/modules). */
+    manifest(): Promise<AgentModulesView>
+    /** Switch a module on: its menu appears in the app (free/trial at once; paid: checkout link). */
+    enable(moduleId: string): Promise<AgentModuleSwitchResult>
+    /** Switch a module off: its menu leaves the app (a paid period runs to its end). */
+    disable(moduleId: string): Promise<AgentModuleSwitchResult>
   }
 
   /** Ads ↔ Haszno: ad spend upload and profit-valued offline conversions. */
@@ -530,6 +538,9 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       activate: (moduleId: string) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId: string) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
       resume: (moduleId: string) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      manifest: () => get('/api/agent/modules', o),
+      enable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
+      disable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o),
     },
 
     ads: {
@@ -767,6 +778,9 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       activate: (moduleId: string) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId: string) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
       resume: (moduleId: string) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      manifest: () => get('/api/agent/modules', o),
+      enable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
+      disable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o),
     },
 
     ads: {
