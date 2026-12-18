@@ -6652,6 +6652,106 @@ function registerRestaurantCommands(program2, options2) {
   });
 }
 
+// src/commands/oneletrajz.ts
+var PAGE = "https://haszno.com/shop/oneletrajzom";
+function splitList(v) {
+  return v.split(",").map((s) => s.trim()).filter(Boolean);
+}
+function buildPatch(o, current) {
+  const body = {};
+  if (o.name !== void 0) body["fullName"] = o.name;
+  if (o.email !== void 0) body["email"] = o.email;
+  if (o.phone !== void 0) body["phone"] = o.phone === "" ? null : o.phone;
+  if (o.headline !== void 0) body["headline"] = o.headline;
+  if (o.about !== void 0) body["about"] = o.about;
+  if (o.skills !== void 0) body["skills"] = splitList(o.skills);
+  if (o.addSkills !== void 0) {
+    const base = body["skills"] ?? current?.skills ?? [];
+    const seen = /* @__PURE__ */ new Set();
+    body["skills"] = [...base, ...splitList(o.addSkills)].filter((s) => {
+      const k = s.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+  if (o.sectors !== void 0) body["desiredSectors"] = splitList(o.sectors);
+  return body;
+}
+function printProfile(p) {
+  if (!p) {
+    process.stdout.write(`M\xE9g nincs \xF6n\xE9letrajz-profil. Hozd l\xE9tre az oldalon (ott adod meg a hozz\xE1j\xE1rul\xE1st): ${PAGE}
+`);
+    return;
+  }
+  const rows = [
+    ["N\xE9v", p.fullName],
+    ["E-mail", p.email],
+    ["Telefon", p.phone ?? "\u2014"],
+    ["R\xF6vid bemutatkoz\xE1s", p.headline || "\u2014"],
+    ["K\xE9szs\xE9gek", p.skills.length ? p.skills.join(", ") : "\u2014"],
+    ["\xC9rdekl\u0151d\xE9si k\xF6r\xF6k", p.desiredSectors.length ? p.desiredSectors.join(", ") : "\u2014"],
+    ["CV (PDF)", p.cvFileName ?? "\u2014"],
+    ["Automatikus jelentkez\xE9s", p.autoApply ? "be" : "ki"]
+  ];
+  const w = Math.max(...rows.map(([k]) => k.length));
+  for (const [k, v] of rows) process.stdout.write(`  ${k.padEnd(w)}  ${v}
+`);
+  process.stdout.write(`
+  Bemutatkoz\xF3 sz\xF6veg:
+  ${p.about ? p.about.replace(/\n/g, "\n  ") : "\u2014"}
+
+  ${PAGE}
+`);
+}
+function registerOneletrajzCommands(program2, opts) {
+  const cmd = program2.command("oneletrajz").alias("jobseeker").description("\xD6n\xE9letrajzom \u2014 az \xE1ll\xE1skeres\u0151 profilod kit\xF6lt\xE9se \xE9s olvas\xE1sa (haszno.com/shop/oneletrajzom)");
+  const isJson3 = (c) => c.optsWithGlobals().json === true;
+  cmd.command("show").description("A t\xE1rolt profil").action(async (_o, c) => {
+    const json = isJson3(c);
+    try {
+      const r = await get("/api/shop/jobs/profile", opts);
+      if (json) process.stdout.write(JSON.stringify(r) + "\n");
+      else printProfile(r.profile);
+    } catch (e) {
+      writeCliError(e, { json });
+      process.exitCode = 1;
+    }
+  });
+  cmd.command("set").description("Mez\u0151k kit\xF6lt\xE9se \u2014 csak a megadottak v\xE1ltoznak").option("--name <n\xE9v>", "Teljes n\xE9v (2\u2013120 karakter)").option("--email <c\xEDm>", "E-mail c\xEDm").option("--phone <sz\xE1m>", 'Telefonsz\xE1m ("" t\xF6rli)').option("--headline <sz\xF6veg>", "R\xF6vid bemutatkoz\xE1s (\u2264160 karakter)").option("--about <sz\xF6veg>", "Bemutatkoz\xF3 sz\xF6veg (\u22642000 karakter)").option("--skills <lista>", "K\xE9szs\xE9gek vessz\u0151vel elv\xE1lasztva \u2014 lecser\xE9li a list\xE1t (\u226430)").option("--add-skills <lista>", "K\xE9szs\xE9gek hozz\xE1ad\xE1sa a megl\xE9v\u0151kh\xF6z").option("--sectors <lista>", "\xC9rdekl\u0151d\xE9si k\xF6r\xF6k vessz\u0151vel (\xE9rt\xE9kek: haszno oneletrajz sectors) \u2014 lecser\xE9li a list\xE1t").action(async (o, c) => {
+    const json = isJson3(c);
+    try {
+      const current = o.addSkills !== void 0 ? (await get("/api/shop/jobs/profile", opts)).profile : null;
+      const body = buildPatch(o, current);
+      if (Object.keys(body).length === 0) throw new Error("Adj meg legal\xE1bb egy mez\u0151t (pl. --headline, --skills). S\xFAg\xF3: haszno oneletrajz set --help");
+      const r = await patch("/api/shop/jobs/profile", body, opts);
+      if (json) process.stdout.write(JSON.stringify(r) + "\n");
+      else {
+        process.stdout.write("Mentve. Az oldal a b\xF6ng\xE9sz\u0151ben mag\xE1t\xF3l friss\xFCl.\n\n");
+        printProfile(r.profile);
+      }
+    } catch (e) {
+      writeCliError(e, { json });
+      process.exitCode = 1;
+    }
+  });
+  cmd.command("sectors").description("A --sectors \xE9rv\xE9nyes \xE9rt\xE9kei").action(async (_o, c) => {
+    const json = isJson3(c);
+    try {
+      const r = await get("/api/shop/jobs/profile/sectors", opts);
+      if (json) process.stdout.write(JSON.stringify(r) + "\n");
+      else {
+        const w = Math.max(...r.sectors.map((s) => s.value.length));
+        for (const s of r.sectors) process.stdout.write(`  ${s.value.padEnd(w)}  ${s.label}
+`);
+      }
+    } catch (e) {
+      writeCliError(e, { json });
+      process.exitCode = 1;
+    }
+  });
+}
+
 // src/commands/vaszon.ts
 import { spawn as spawn2 } from "child_process";
 import { randomBytes as randomBytes2 } from "crypto";
@@ -11664,6 +11764,7 @@ registerJobsCommands(program, shopClient);
 registerModulesCommands(program, client);
 registerBookingCommands(program, client);
 registerRestaurantCommands(program, sharedOpts);
+registerOneletrajzCommands(program, sharedOpts);
 registerVaszonCommands(program, sharedOpts, package_default.version);
 registerWebshopCommands(program, sharedOpts);
 registerApiCommands(program, sharedOpts);

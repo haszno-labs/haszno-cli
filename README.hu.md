@@ -48,6 +48,20 @@ haszno modules off webshop --yes    # kikapcsolás (fizetett időszak a végéig
 Fizetős modulnál (pl. időpontfoglaló) próbaidő alatt azonnal bekapcsol, különben fizetési linket ad — a modul a fizetés
 után jelenik meg. Rövid nevek: `booking`, `szalon`, `rendelo`, `etterem`, `dropshipping`, `edzoterem`.
 
+## Önéletrajzom kitöltése agenttel
+
+A haszno.com/shop/oneletrajzom oldal mezőit az agent is kitöltheti; a nyitott oldal magától frissül.
+
+```bash
+haszno oneletrajz show                                   # a tárolt profil
+haszno oneletrajz set --headline "Frontend fejlesztő, 5 év" --skills "TypeScript,React,SQL" --sectors it
+haszno oneletrajz set --add-skills "Docker"              # hozzáadás a meglévő készségekhez
+haszno oneletrajz sectors                                # a --sectors érvényes értékei
+```
+
+Csak a megadott mezők változnak. A profilt (és az adatkezelési hozzájárulást) a felhasználó hozza létre az oldalon;
+a hozzájárulást és az automatikus jelentkezést csak ő kapcsolhatja.
+
 ## Súgó felhasználóknak és agenteknek
 
 - `haszno help` — gyors kezdés; `haszno --help` — az összes parancs.
