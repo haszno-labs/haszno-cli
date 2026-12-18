@@ -3268,8 +3268,7 @@ function registerSignupCommand(program2, { configPath = CONFIG_PATH, httpOpts = 
         saveLoginResult(result, apiUrl, configPath);
         loggedIn = true;
       } catch (err) {
-        if (json) printJson3({ ok: true, email, sellerType, loggedIn: false });
-        else process.stdout.write(`${label}
+        if (!json) process.stdout.write(`${label}
 `);
         failCli(err, 1, { hint: "A fi\xF3k l\xE9trej\xF6tt, de a bejelentkez\xE9s nem siker\xFClt. Futtasd: haszno login" });
       }
@@ -5624,7 +5623,7 @@ function parseId(idStr) {
 function checkEnum(key, flag, value) {
   if (value === void 0) return void 0;
   const def = FIELDS[key];
-  if (!(value in def.values)) {
+  if (!Object.hasOwn(def.values, value)) {
     failCli(`\xC9rv\xE9nytelen ${flag} \xE9rt\xE9k: "${value}". Megengedett \xE9rt\xE9kek: ${Object.keys(def.values).join(", ")}
 `, 2);
   }
@@ -5660,6 +5659,14 @@ function collect(v, a) {
 }
 function addJobOptions(cmd) {
   return cmd.option("--field <szakterulet>", "Szakter\xFClet (l\xE1sd: haszno jobs fields)").option("--employment <foglalkoztatas>", "Foglalkoztat\xE1s t\xEDpusa").option("--workplace <munkavegzes>", "Munkav\xE9gz\xE9s helye: helyszini | hibrid | tavmunka").option("--experience <tapasztalat>", "Elv\xE1rt tapasztalat").option("--salary <Ft>", "B\xE9r (brutt\xF3 Ft sz\xE1m)").option("--salary-period <id\u0151szak>", "B\xE9r id\u0151szaka: ora | nap | ho | projekt (alap\xE9rt. ho)").option("--salary-type <t\xEDpus>", "B\xE9r t\xEDpusa: brutto | netto (alap\xE9rt. brutto)").option("--headcount <n>", "Felvett l\xE9tsz\xE1m (1\u201399)").option("--county <megye>", "Megye (felad\xE1skor k\xF6telez\u0151)").option("--city <v\xE1ros>", "V\xE1ros (felad\xE1skor k\xF6telez\u0151)").option("--contact-name <n\xE9v>", "Kapcsolattart\xF3 neve (felad\xE1skor k\xF6telez\u0151)").option("--contact-phone <telefon>", "Kapcsolattart\xF3 telefonsz\xE1ma").option("--show-phone", "Telefonsz\xE1m megjelen\xEDt\xE9se");
+}
+async function requireJobAd(shopClient2, id2) {
+  const all = await shopClient2.myAds.list();
+  const ad = (Array.isArray(all) ? all : []).find((a) => a.id === id2);
+  if (!ad) failCli(`Nem tal\xE1lhat\xF3 saj\xE1t hirdet\xE9s: #${id2}
+`, 1);
+  if (ad.subcategory !== SUBCATEGORY) failCli(`A #${id2} hirdet\xE9s nem \xE1ll\xE1shirdet\xE9s.
+`, 1);
 }
 function registerJobsCommands(program2, shopClient2) {
   const jobs = program2.command("jobs").description("\xC1ll\xE1shirdet\xE9sek c\xE9gk\xE9nt \u2014 felad\xE1s, kezel\xE9s");
@@ -5700,7 +5707,7 @@ function registerJobsCommands(program2, shopClient2) {
         partnerCommissionPct: 0
       };
       if (opts.dryRun) {
-        process.stdout.write("K\xE9r\xE9s (dry-run, NEM LETT ELK\xDCLDVE):\n");
+        if (!getJsonFlag3(cmd)) process.stdout.write("K\xE9r\xE9s (dry-run, NEM LETT ELK\xDCLDVE):\n");
         printJson3({ ...body, imageFiles: opts.image ?? [] });
         return;
       }
@@ -5790,12 +5797,16 @@ function registerJobsCommands(program2, shopClient2) {
       if (opts.title !== void 0) body.title = opts.title;
       if (opts.description !== void 0) body.description = opts.description;
       if (salary !== void 0) body.priceGross = salary;
-      if (opts.county !== void 0) body.county = opts.county;
-      if (opts.city !== void 0) body.city = opts.city;
-      if (opts.contactName !== void 0) body.contactName = opts.contactName;
+      if (opts.county !== void 0) body.county = opts.county.trim() || failCli("Hi\xE1nyzik a megye (--county).\n", 2);
+      if (opts.city !== void 0) body.city = opts.city.trim() || failCli("Hi\xE1nyzik a v\xE1ros (--city).\n", 2);
+      if (opts.contactName !== void 0) body.contactName = opts.contactName.trim() || failCli("Hi\xE1nyzik a kapcsolattart\xF3 neve (--contact-name).\n", 2);
       if (opts.contactEmail !== void 0) body.contactEmail = opts.contactEmail;
       if (opts.contactPhone !== void 0) body.contactPhone = opts.contactPhone;
       if (opts.showPhone !== void 0) body.showPhone = opts.showPhone;
+      if (salary !== void 0) {
+        if (existing.attrs?.["ber_idoszak"] === void 0) changes["ber_idoszak"] ??= "ho";
+        if (existing.attrs?.["ber_tipus"] === void 0) changes["ber_tipus"] ??= "brutto";
+      }
       if (Object.keys(changes).length > 0) body.attrs = { ...existing.attrs, ...changes };
       if (Object.keys(body).length === 0) {
         failCli("Nincs m\xF3dos\xEDtand\xF3 mez\u0151: adj meg legal\xE1bb egy kapcsol\xF3t.\n", 2);
@@ -5811,6 +5822,7 @@ function registerJobsCommands(program2, shopClient2) {
   jobs.command("close <id>").description("\xC1ll\xE1shirdet\xE9s lez\xE1r\xE1sa (sz\xFCneteltet\xE9s)").action(async (idStr, _opts, cmd) => {
     const id2 = parseId(idStr);
     try {
+      await requireJobAd(shopClient2, id2);
       const ad = await shopClient2.myAds.pause(id2);
       if (getJsonFlag3(cmd)) printJson3(ad);
       else process.stdout.write(`\xC1ll\xE1shirdet\xE9s #${id2} lez\xE1rva.
@@ -5822,6 +5834,7 @@ function registerJobsCommands(program2, shopClient2) {
   jobs.command("reopen <id>").description("\xC1ll\xE1shirdet\xE9s \xFAjranyit\xE1sa").action(async (idStr, _opts, cmd) => {
     const id2 = parseId(idStr);
     try {
+      await requireJobAd(shopClient2, id2);
       const ad = await shopClient2.myAds.activate(id2);
       if (getJsonFlag3(cmd)) printJson3(ad);
       else process.stdout.write(`\xC1ll\xE1shirdet\xE9s #${id2} \xFAjranyitva.

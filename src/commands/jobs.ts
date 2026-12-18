@@ -109,7 +109,7 @@ function parseId(idStr: string): number {
 function checkEnum(key: string, flag: string, value: string | undefined): string | undefined {
   if (value === undefined) return undefined
   const def = FIELDS[key]
-  if (!(value in def.values)) {
+  if (!Object.hasOwn(def.values, value)) {
     failCli(`Érvénytelen ${flag} érték: "${value}". Megengedett értékek: ${Object.keys(def.values).join(', ')}\n`, 2)
   }
   return value
@@ -160,6 +160,14 @@ function addJobOptions(cmd: Command): Command {
     .option('--contact-name <név>', 'Kapcsolattartó neve (feladáskor kötelező)')
     .option('--contact-phone <telefon>', 'Kapcsolattartó telefonszáma')
     .option('--show-phone', 'Telefonszám megjelenítése')
+}
+
+/** Refuse ids that are not the user's own job ads, so `jobs close` never pauses a product listing. */
+async function requireJobAd(shopClient: ShopHasznoClient, id: number): Promise<void> {
+  const all = await shopClient.myAds.list()
+  const ad = (Array.isArray(all) ? all : []).find((a) => a.id === id)
+  if (!ad) failCli(`Nem található saját hirdetés: #${id}\n`, 1)
+  if (ad.subcategory !== SUBCATEGORY) failCli(`A #${id} hirdetés nem álláshirdetés.\n`, 1)
 }
 
 export function registerJobsCommands(program: Command, shopClient: ShopHasznoClient): void {
@@ -214,7 +222,7 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
       }
 
       if (opts.dryRun) {
-        process.stdout.write('Kérés (dry-run, NEM LETT ELKÜLDVE):\n')
+        if (!getJsonFlag(cmd)) process.stdout.write('Kérés (dry-run, NEM LETT ELKÜLDVE):\n')
         printJson({ ...body, imageFiles: opts.image ?? [] })
         return
       }
@@ -317,12 +325,16 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
       if (opts.title !== undefined) body.title = opts.title
       if (opts.description !== undefined) body.description = opts.description
       if (salary !== undefined) body.priceGross = salary
-      if (opts.county !== undefined) body.county = opts.county
-      if (opts.city !== undefined) body.city = opts.city
-      if (opts.contactName !== undefined) body.contactName = opts.contactName
+      if (opts.county !== undefined) body.county = opts.county.trim() || failCli('Hiányzik a megye (--county).\n', 2)
+      if (opts.city !== undefined) body.city = opts.city.trim() || failCli('Hiányzik a város (--city).\n', 2)
+      if (opts.contactName !== undefined) body.contactName = opts.contactName.trim() || failCli('Hiányzik a kapcsolattartó neve (--contact-name).\n', 2)
       if (opts.contactEmail !== undefined) body.contactEmail = opts.contactEmail
       if (opts.contactPhone !== undefined) body.contactPhone = opts.contactPhone
       if (opts.showPhone !== undefined) body.showPhone = opts.showPhone
+      if (salary !== undefined) {
+        if (existing.attrs?.['ber_idoszak'] === undefined) changes['ber_idoszak'] ??= 'ho'
+        if (existing.attrs?.['ber_tipus'] === undefined) changes['ber_tipus'] ??= 'brutto'
+      }
       if (Object.keys(changes).length > 0) body.attrs = { ...existing.attrs, ...changes }
 
       if (Object.keys(body).length === 0) {
@@ -344,6 +356,7 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
       const id = parseId(idStr)
       try {
+        await requireJobAd(shopClient, id)
         const ad = await shopClient.myAds.pause(id)
         if (getJsonFlag(cmd)) printJson(ad)
         else process.stdout.write(`Álláshirdetés #${id} lezárva.\n`)
@@ -358,6 +371,7 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
       const id = parseId(idStr)
       try {
+        await requireJobAd(shopClient, id)
         const ad = await shopClient.myAds.activate(id)
         if (getJsonFlag(cmd)) printJson(ad)
         else process.stdout.write(`Álláshirdetés #${id} újranyitva.\n`)

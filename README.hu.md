@@ -101,7 +101,7 @@ haszno signup --company ... --dry-run   # kiírja a JSON-t (jelszó: "***"), nem
 ```
 
 `--company` nélkül magánszemély-fiók jön létre. A `--accept-terms` kötelező: nélküle a parancs
-1-es kóddal kilép, és kiírja az [ÁSZF](https://haszno.com/aszf) és az
+2-es kóddal kilép, és kiírja az [ÁSZF](https://haszno.com/aszf) és az
 [adatkezelési tájékoztató](https://haszno.com/adatkezeles) linkjét — az ügynök nem fogadhatja el csendben.
 Regisztráció után a CLI ugyanazzal az adatokkal bejelentkezik és elmenti az API-tokent (mint a
 `haszno login`), így a `haszno jobs post --help` azonnal használható. `--no-login`: nincs automatikus

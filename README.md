@@ -100,7 +100,7 @@ haszno signup --company ... --dry-run   # prints the JSON body (password as "***
 ```
 
 Without `--company` a private-person account is created. `--accept-terms` is mandatory:
-without it the command exits with 1 and links the [ÁSZF](https://haszno.com/aszf) and
+without it the command exits with 2 and links the [ÁSZF](https://haszno.com/aszf) and
 [adatkezelési tájékoztató](https://haszno.com/adatkezeles) — agents must not accept them silently.
 After registering, the CLI signs in with the same credentials and saves the API token (like
 `haszno login`), so `haszno jobs post --help` works right away. Use `--no-login` to skip that,

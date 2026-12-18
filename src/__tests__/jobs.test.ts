@@ -174,10 +174,18 @@ describe('haszno jobs list / edit / close / reopen / fields', () => {
 
   it('close / reopen set the status', async () => {
     arm()
-    const { prog, calls } = setup({ 'POST /api/v1/shop/ads/9/status': ad() })
+    const { prog, calls } = setup({ 'GET /api/v1/shop/my/ads': [ad()], 'POST /api/v1/shop/ads/9/status': ad() })
     await prog.parseAsync(['jobs', 'close', '9'], { from: 'user' })
     await prog.parseAsync(['jobs', 'reopen', '9'], { from: 'user' })
-    expect(calls.map((c) => (c.body as any).status)).toEqual(['szunetel', 'aktiv'])
+    expect(calls.filter((c) => c.method === 'POST').map((c) => (c.body as any).status)).toEqual(['szunetel', 'aktiv'])
+  })
+
+  it('close refuses a non-job ad', async () => {
+    const { exit } = arm()
+    const { prog, calls } = setup({ 'GET /api/v1/shop/my/ads': [ad({ id: 10, subcategory: 'kerekpar', category: 'sport' })] })
+    await expect(prog.parseAsync(['jobs', 'close', '10'], { from: 'user' })).rejects.toThrow('process.exit called')
+    expect(exit).toHaveBeenCalledWith(1)
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
   it('fields prints values offline', async () => {

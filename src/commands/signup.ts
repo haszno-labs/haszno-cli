@@ -174,8 +174,7 @@ export function registerSignupCommand(
           saveLoginResult(result, apiUrl, configPath)
           loggedIn = true
         } catch (err) {
-          if (json) printJson({ ok: true, email, sellerType, loggedIn: false })
-          else process.stdout.write(`${label}\n`)
+          if (!json) process.stdout.write(`${label}\n`)
           failCli(err, 1, { hint: 'A fiók létrejött, de a bejelentkezés nem sikerült. Futtasd: haszno login' })
         }
       }
