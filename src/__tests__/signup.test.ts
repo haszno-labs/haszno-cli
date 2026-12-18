@@ -148,4 +148,35 @@ describe('haszno signup', () => {
     const body = JSON.parse(String((fetchFn.mock.calls[0] as [string, RequestInit])[1].body)) as Record<string, unknown>
     expect(body['password']).toBe('env-jelszo-99')
   })
+  it('rejects company fields without --company and sends no request', async () => {
+    const fetchFn = vi.fn()
+    capture()
+    const args = companyArgs.filter((a) => a !== '--company')
+    await expect(build(fetchFn as unknown as typeof fetch).parseAsync([...args, '--accept-terms'], { from: 'user' }))
+      .rejects.toThrow('process.exit 2')
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
+
+  it('register ok but login fails: --json prints only the error document and exits 1', async () => {
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(json(200, { ok: true }))
+      .mockResolvedValueOnce(json(429, { error: 'Túl sok próbálkozás' }))
+    const io = capture()
+    await expect(build(fetchFn as unknown as typeof fetch).parseAsync(['--json', ...companyArgs, '--accept-terms'], { from: 'user' }))
+      .rejects.toThrow('process.exit 1')
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+    expect(io.out()).not.toContain('"ok":true')
+    expect(io.out() + io.err()).toContain('haszno login')
+  })
+
+  it('register ok but login fails: text mode says the account exists', async () => {
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(json(200, { ok: true }))
+      .mockResolvedValueOnce(json(500, { error: 'hiba' }))
+    const io = capture()
+    await expect(build(fetchFn as unknown as typeof fetch).parseAsync([...companyArgs, '--accept-terms'], { from: 'user' }))
+      .rejects.toThrow('process.exit 1')
+    expect(io.out()).toContain('Cégfiók létrehozva: Példa Kft.')
+    expect(io.out() + io.err()).toContain('haszno login')
+  })
 })

@@ -119,6 +119,9 @@ export function registerSignupCommand(
       if (name.length > 80) invalid('A név legfeljebb 80 karakter lehet.')
       if (!shopName) invalid('Hiányzik a bolt neve (--shop-name).')
       if (shopName.length > 120) invalid('A bolt neve legfeljebb 120 karakter lehet.')
+      if (!company && (companyName || companyAddress || taxNumber || opts.taxAddress?.trim())) {
+        invalid('A céges adatokhoz (--company-name, --company-address, --tax-number, --tax-address) add meg a --company kapcsolót is.')
+      }
       if (company) {
         if (companyName.length < 2 || companyName.length > 120) invalid('Céges fiókhoz add meg a cégnevet (--company-name, 2–120 karakter).')
         if (companyAddress.length < 5) invalid('Céges fiókhoz add meg a cég címét (--company-address, legalább 5 karakter).')
@@ -175,6 +178,8 @@ export function registerSignupCommand(
           loggedIn = true
         } catch (err) {
           if (!json) process.stdout.write(`${label}\n`)
+          // stderr, so --json stdout stays a single document; the error's own hint may replace ours (e.g. 429).
+          process.stderr.write('A fiók létrejött, de a bejelentkezés nem sikerült. Futtasd: haszno login\n')
           failCli(err, 1, { hint: 'A fiók létrejött, de a bejelentkezés nem sikerült. Futtasd: haszno login' })
         }
       }

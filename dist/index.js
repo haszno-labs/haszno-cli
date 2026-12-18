@@ -3220,6 +3220,9 @@ function registerSignupCommand(program2, { configPath = CONFIG_PATH, httpOpts = 
     if (name.length > 80) invalid("A n\xE9v legfeljebb 80 karakter lehet.");
     if (!shopName) invalid("Hi\xE1nyzik a bolt neve (--shop-name).");
     if (shopName.length > 120) invalid("A bolt neve legfeljebb 120 karakter lehet.");
+    if (!company && (companyName || companyAddress || taxNumber || opts.taxAddress?.trim())) {
+      invalid("A c\xE9ges adatokhoz (--company-name, --company-address, --tax-number, --tax-address) add meg a --company kapcsol\xF3t is.");
+    }
     if (company) {
       if (companyName.length < 2 || companyName.length > 120) invalid("C\xE9ges fi\xF3khoz add meg a c\xE9gnevet (--company-name, 2\u2013120 karakter).");
       if (companyAddress.length < 5) invalid("C\xE9ges fi\xF3khoz add meg a c\xE9g c\xEDm\xE9t (--company-address, legal\xE1bb 5 karakter).");
@@ -3270,6 +3273,7 @@ function registerSignupCommand(program2, { configPath = CONFIG_PATH, httpOpts = 
       } catch (err) {
         if (!json) process.stdout.write(`${label}
 `);
+        process.stderr.write("A fi\xF3k l\xE9trej\xF6tt, de a bejelentkez\xE9s nem siker\xFClt. Futtasd: haszno login\n");
         failCli(err, 1, { hint: "A fi\xF3k l\xE9trej\xF6tt, de a bejelentkez\xE9s nem siker\xFClt. Futtasd: haszno login" });
       }
     }
