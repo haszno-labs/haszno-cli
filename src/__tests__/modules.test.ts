@@ -88,3 +88,20 @@ it('`status` reads the items of /api/shop/modules/my', async () => {
   await run('status')
   expect(log.mock.calls.flat().join('\n')).toMatch(/webshop\s*\|\s*igen/)
 })
+
+it('`show <id>` fails when the server does not list the module', async () => {
+  const { run, err, out } = setup()
+  await run('show', 'fitness')
+  expect(process.exitCode).toBe(1)
+  expect(String(err.mock.calls.flat().join(''))).toContain('fitness')
+  expect(out).not.toHaveBeenCalled()
+})
+
+it('`status` says so when no module is active', async () => {
+  const { modules, run, log } = setup()
+  modules.listMy.mockResolvedValue({ items: [], monthlyTotalHuf: 0 })
+  await run('status')
+  const printed = log.mock.calls.flat().join('\n')
+  expect(printed).toContain('Nincs aktív modul.')
+  expect(printed).not.toContain('Előfizetés')
+})
