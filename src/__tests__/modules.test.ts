@@ -38,6 +38,7 @@ it('resolves module ids and short names', () => {
   expect(resolveModuleId('Etterem')).toBe('restaurant')
   expect(resolveModuleId('booking')).toBe('booking_other')
   expect(resolveModuleId('nincs')).toBeNull()
+  for (const k of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) expect(resolveModuleId(k)).toBeNull()
 })
 
 it('`on` switches a module on through the agent API, without a confirmation flag', async () => {
@@ -86,4 +87,21 @@ it('`status` reads the items of /api/shop/modules/my', async () => {
   const { run, log } = setup()
   await run('status')
   expect(log.mock.calls.flat().join('\n')).toMatch(/webshop\s*\|\s*igen/)
+})
+
+it('`show <id>` fails when the server does not list the module', async () => {
+  const { run, err, out } = setup()
+  await run('show', 'fitness')
+  expect(process.exitCode).toBe(1)
+  expect(String(err.mock.calls.flat().join(''))).toContain('fitness')
+  expect(out).not.toHaveBeenCalled()
+})
+
+it('`status` says so when no module is active', async () => {
+  const { modules, run, log } = setup()
+  modules.listMy.mockResolvedValue({ items: [], monthlyTotalHuf: 0 })
+  await run('status')
+  const printed = log.mock.calls.flat().join('\n')
+  expect(printed).toContain('Nincs aktív modul.')
+  expect(printed).not.toContain('Előfizetés')
 })

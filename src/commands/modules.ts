@@ -52,7 +52,7 @@ const ALIASES: Record<string, ModuleId> = {
 export function resolveModuleId(input: string): ModuleId | null {
   const key = input.trim().toLowerCase()
   if ((MODULE_IDS as readonly string[]).includes(key)) return key as ModuleId
-  return ALIASES[key] ?? null
+  return Object.prototype.hasOwnProperty.call(ALIASES, key) ? (ALIASES[key] ?? null) : null
 }
 
 function isJsonMode(cmd: Command): boolean {
@@ -83,6 +83,10 @@ function printPricesTable(modules: ModulePrice[]): void {
 }
 
 function printSubscriptionsTable(subs: ModuleSubscription[]): void {
+  if (subs.length === 0) {
+    console.log('Nincs aktív modul.')
+    return
+  }
   const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('hu-HU', { timeZone: 'Europe/Budapest' }) : '-')
   table(['Modul', 'Menüben', 'Előfizetés', 'Fizetve eddig'], subs.map((s) => [s.moduleId, s.inWorkspace ? 'igen' : 'nem', s.status, fmt(s.paidThroughAt)]))
 }
@@ -188,13 +192,18 @@ Rövid nevek: booking, szalon, rendelo, etterem, dropshipping, edzoterem.`)
       if (id === null) return
       try {
         const view = await client.modules.manifest()
-        const picked = id ? view.modules.filter((m) => m.id === id) : view.modules
-        if (isJsonMode(cmd)) {
-          process.stdout.write(JSON.stringify(id ? picked[0] ?? null : view, null, 2) + '\n')
+        const entry = id ? (view.modules ?? []).find((m) => m.id === id) : undefined
+        if (id && !entry) {
+          writeCliError(`A modul nem szerepel a szerver válaszában: ${id}`)
+          process.exitCode = 1
           return
         }
-        if (id) {
-          if (picked[0]) printModuleDetail(picked[0])
+        if (isJsonMode(cmd)) {
+          process.stdout.write(JSON.stringify(entry ?? view, null, 2) + '\n')
+          return
+        }
+        if (entry) {
+          printModuleDetail(entry)
           return
         }
         console.log(`Mód: ${view.workspace.mode === 'demo' ? 'Demó' : 'Éles'}\n`)
