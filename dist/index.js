@@ -5881,7 +5881,10 @@ var MODULE_IDS = [
   "booking_salon",
   "booking_clinic",
   "booking_other",
-  "restaurant"
+  "restaurant",
+  "taxi",
+  "courier",
+  "b2b"
 ];
 var ALIASES = {
   booking: "booking_other",
@@ -5892,7 +5895,10 @@ var ALIASES = {
   etterem: "restaurant",
   dropshipping: "dropshipping_supplier",
   beszallito: "dropshipping_supplier",
-  edzoterem: "fitness"
+  edzoterem: "fitness",
+  futar: "courier",
+  nagyker: "b2b",
+  nagykereskedelem: "b2b"
 };
 function resolveModuleId(input) {
   const key = input.trim().toLowerCase();

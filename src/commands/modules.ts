@@ -32,6 +32,9 @@ export const MODULE_IDS = [
   'booking_clinic',
   'booking_other',
   'restaurant',
+  'taxi',
+  'courier',
+  'b2b',
 ] as const
 
 type ModuleId = (typeof MODULE_IDS)[number]
@@ -47,6 +50,9 @@ const ALIASES: Record<string, ModuleId> = {
   dropshipping: 'dropshipping_supplier',
   beszallito: 'dropshipping_supplier',
   edzoterem: 'fitness',
+  futar: 'courier',
+  nagyker: 'b2b',
+  nagykereskedelem: 'b2b',
 }
 
 export function resolveModuleId(input: string): ModuleId | null {
