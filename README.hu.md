@@ -7,6 +7,8 @@
 > Egyszeri bejelentkezés konfigurálja a CLI-t **és** az MCP szervert egyaránt.  
 > Webhely: [haszno.com](https://haszno.com)
 
+[**Haszno Intelligence**](https://haszno.com/hu/adat-api) · A Haszno Adat-API katalógusában piaci árakat, ártörténetet, keresési trendeket és domainadatokat találsz.
+
 ---
 
 ## Telepítés

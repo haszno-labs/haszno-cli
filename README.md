@@ -7,6 +7,8 @@
 > A single `haszno login` configures both the CLI **and** the MCP server.  
 > Website: [haszno.com](https://haszno.com)
 
+[**Haszno Intelligence**](https://haszno.com/en/adat-api) · Explore market prices, price history, search trends and domain data in the Haszno Data API catalogue.
+
 ---
 
 ## Installation
