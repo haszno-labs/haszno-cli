@@ -33,15 +33,21 @@ export function redactGitHubTokens(value: string): string {
   return value.replace(/(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g, '[kitakarva]')
 }
 
+/** The CLI's secret redaction (configured tokens + Haszno key shapes), reused for MCP tool output. */
+export function redactSecrets(value: string): string {
+  return redact(value)
+}
+
 function redact(value: string): string {
   for (const secret of redactions) value = value.replace(secret, '[kitakarva]')
-  return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa)_[A-Za-z0-9_-]+\b/g, '[kitakarva]'))
+  return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, '[kitakarva]'))
 }
 
 interface ErrorOptions {
   json?: boolean
   code?: string
   human?: string
+  hint?: string
   context?: 'repo'
 }
 
@@ -49,6 +55,8 @@ function apiHint(status: number, code?: string, context?: ErrorOptions['context'
   if (context === 'repo' && (code === 'github_not_connected' || code === 'github_token_invalid')) {
     return 'Csatlakoztasd a GitHub-fiókodat itt: https://haszno.com/app/kod-repok'
   }
+  if (code === 'price_plan_stale' || code === 'price_plan_expired') return 'Készíts új árazási előnézetet: haszno products price-plan'
+  if (code === 'price_plan_not_found') return 'Ellenőrizd a műveletazonosítót és a kiválasztott boltot.'
   if (status === 401 || code === 'unauthenticated') return 'Futtasd: haszno login'
   if (status === 403 || code === 'forbidden') return 'Ellenőrizd a token hatókörét (read/write) és a bolt-token korlátozásait.'
   if (status === 404 || code === 'not_found') return 'Ellenőrizd az azonosítót.'
@@ -59,14 +67,32 @@ function apiHint(status: number, code?: string, context?: ErrorOptions['context'
   if (status === 429 || code === 'rate_limited') return 'Túl sok kérés — várj egy percet és próbáld újra.'
 }
 
-export function writeCliError(err: unknown, { json = jsonMode(), code, human, context }: ErrorOptions = {}): void {
+/** MCP mode: a failing command must not write to the terminal or exit — it throws a structured error instead. */
+export class CliCapturedError extends Error {
+  constructor(message: string, readonly code: string, readonly hint?: string) { super(message) }
+}
+
+let captureDepth = 0
+
+/** Runs `fn` with failCli/writeCliError throwing CliCapturedError (no stderr output, no process exit). */
+export async function captureCliErrors<T>(fn: () => Promise<T>): Promise<T> {
+  captureDepth++
+  try { return await fn() } finally { captureDepth-- }
+}
+
+export function writeCliError(err: unknown, { json = jsonMode(), code, human, hint: fallbackHint, context }: ErrorOptions = {}): void {
   if (err instanceof CliExit) throw err
+  if (captureDepth > 0) {
+    const apiErr = err instanceof HasznoApiError ? err : undefined
+    const msg = redact(err instanceof Error ? err.message : String(err)).trim().replace(/^Hiba:\s*/, '')
+    throw new CliCapturedError(msg, (typeof apiErr?.code === 'string' && apiErr.code) || code || 'command_failed', fallbackHint && redact(fallbackHint))
+  }
   if (deferExit) observedFailure = invocationResult(1, err, code)
   const message = redact(err instanceof Error ? err.message : String(err)).trim()
   const api = err instanceof HasznoApiError ? err : undefined
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
-  const hint = api && apiHint(api.status, api.code, context)
+  const hint = (api && apiHint(api.status, apiCode, context)) ?? (fallbackHint && redact(fallbackHint))
   if (json) {
     process.stderr.write(JSON.stringify({
       error: message, code: apiCode || code || 'command_failed', status: api?.status, requestId, hint,

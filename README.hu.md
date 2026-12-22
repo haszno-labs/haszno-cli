@@ -7,6 +7,8 @@
 > Egyszeri bejelentkezés konfigurálja a CLI-t **és** az MCP szervert egyaránt.  
 > Webhely: [haszno.com](https://haszno.com)
 
+[**Haszno Intelligence**](https://haszno.com/hu/adat-api) · A Haszno Adat-API katalógusában piaci árakat, ártörténetet, keresési trendeket és domainadatokat találsz.
+
 ---
 
 ## Telepítés
@@ -33,6 +35,34 @@ A letöltött csomagot telepítés előtt összeveti a Haszno CLI GitHub-kiadás
 Az MCP szervert, a Claude Code-ot és a szerkesztő háttérfigyelőjét nem frissíti és nem indítja újra.
 Állapot: `haszno update status`. Kikapcsolás: `haszno update disable`.
 Az időzítő a systemd felhasználói példányával együtt fut; a kimaradt ütemezett ellenőrzés a következő induláskor pótolható.
+
+## Modulok be- és kikapcsolása agenttel
+
+A Haszno app menüje a bekapcsolt modulokat követi. Egy üres munkaterületen („Agenttel indulok”) az agent rakja össze:
+
+```bash
+haszno modules show                 # minden modul: menüben van-e, mit ad, mivel szerkeszthető
+haszno modules on webshop           # bekapcsolás — a Webshop menü azonnal megjelenik az appban
+haszno modules show webshop         # a modul szerkesztő parancsai, MCP-eszközei és első lépései
+haszno modules off webshop --yes    # kikapcsolás (fizetett időszak a végéig fut)
+```
+
+Fizetős modulnál (pl. időpontfoglaló) próbaidő alatt azonnal bekapcsol, különben fizetési linket ad — a modul a fizetés
+után jelenik meg. Rövid nevek: `booking`, `szalon`, `rendelo`, `etterem`, `dropshipping`, `edzoterem`.
+
+## Önéletrajzom kitöltése agenttel
+
+A haszno.com/shop/oneletrajzom oldal mezőit az agent is kitöltheti; a nyitott oldal magától frissül.
+
+```bash
+haszno oneletrajz show                                   # a tárolt profil
+haszno oneletrajz set --headline "Frontend fejlesztő, 5 év" --skills "TypeScript,React,SQL" --sectors it
+haszno oneletrajz set --add-skills "Docker"              # hozzáadás a meglévő készségekhez
+haszno oneletrajz sectors                                # a --sectors érvényes értékei
+```
+
+Csak a megadott mezők változnak. A profilt (és az adatkezelési hozzájárulást) a felhasználó hozza létre az oldalon;
+a hozzájárulást és az automatikus jelentkezést csak ő kapcsolhatja.
 
 ## Súgó felhasználóknak és agenteknek
 
@@ -88,6 +118,25 @@ Ez elmenti az API kulcsot és az URL-t a `~/.config/haszno/config.json` fájlba.
 > **Fontos:** Az MCP szerver (`haszno-mcp`) ugyanezt a fájlt olvassa.  
 > Elegendő egyszer futtatni a `haszno login` parancsot — a CLI és az MCP szerver
 > is azonnal konfigurálva lesz.
+
+### Regisztráció (magánszemély vagy cég)
+
+```bash
+# Céges fiók — az ÁSZF-et és az adatkezelést neked kell elolvasnod és elfogadnod (--accept-terms)
+HASZNO_SIGNUP_PASSWORD='...' haszno signup --company \
+  --company-name "Példa Kft." --company-address "1051 Budapest, Fő utca 1." \
+  --tax-number 12345678-1-42 --email info@example.hu --name "Kis Pista" \
+  --shop-name "Példa állásai" --accept-terms
+haszno signup --company ... --dry-run   # kiírja a JSON-t (jelszó: "***"), nem küld semmit
+```
+
+`--company` nélkül magánszemély-fiók jön létre. A `--accept-terms` kötelező: nélküle a parancs
+2-es kóddal kilép, és kiírja az [ÁSZF](https://haszno.com/aszf) és az
+[adatkezelési tájékoztató](https://haszno.com/adatkezeles) linkjét — az ügynök nem fogadhatja el csendben.
+Regisztráció után a CLI ugyanazzal az adatokkal bejelentkezik és elmenti az API-tokent (mint a
+`haszno login`), így a `haszno jobs post --help` azonnal használható. `--no-login`: nincs automatikus
+bejelentkezés; `--json`: gépi kimenet (`{ok, email, sellerType, loggedIn}`). A jelszó jöhet a `--password`
+kapcsolóból, a `HASZNO_SIGNUP_PASSWORD` változóból vagy TTY-n rejtett bekérésből. A szerver óránként 5 regisztrációt enged IP-nként.
 
 ---
 
@@ -167,6 +216,24 @@ haszno shop reservations
 
 ---
 
+## Állások — álláshirdetés cégként
+
+Az álláshirdetés egy hagyományos piactéri hirdetés (`szolgaltatas` / `allas`). A fióknak céges (`kereskedo`) eladói profil kell: `haszno shop profile seller-type kereskedo …` vagy `haszno signup --company`.
+
+```bash
+haszno jobs fields                      # megengedett értékek (offline)
+haszno jobs post --title "Pultos" --description "<min. 30 karakter>" \
+  --field vendeglatas --employment teljes --workplace helyszini \
+  --county Budapest --city Budapest --contact-name "HR" \
+  --salary 500000 --contact-email hr@example.com --dry-run
+haszno jobs post … --yes                # ügynököknél kötelező a --yes (TTY nélkül elutasítja)
+haszno jobs list                        # saját állások jelentkezőkkel (olvasatlan)
+haszno jobs edit <id> --workplace hibrid
+haszno jobs close <id>                  # / haszno jobs reopen <id>
+```
+
+---
+
 ## Használat
 
 ```bash
@@ -198,7 +265,13 @@ haszno products list --json | jq '.[] | .name'
 | `--api-url <url>` | API URL felülírása (env: `HASZNO_API_URL`) |
 | `--api-key <key>` | API kulcs felülírása (env: `HASZNO_API_KEY` vagy `HASZNO_API_TOKEN`) |
 
-A `haszno account doctor --json` külön mutatja az API elérhetőségét (`api.status`), a hitelesítés eredményét és a token hatókörét (`auth`), valamint a hosztolt MCP kézfogását (`mcp.status`). MCP-próba csak ellenőrzött bolt-tokennel fut, és nem hív eszközt. A korábbi `apiOk` mező továbbra is az azonosítás sikerét jelzi.
+A `haszno account doctor --json` külön mutatja az API elérhetőségét (`api.status`), a hitelesítés eredményét és a token hatókörét (`auth`), valamint a hosztolt MCP kézfogását (`mcp.status`). A `diagnosis.nextSteps` futtatható következő lépést javasol, ahol ez lehetséges. A `permissions` a token hatóköre alapján külön mutatja a parancsok és parancscsoportok jogosultságát; nem futtatja a parancsokat, és nem vizsgálja egy adott erőforrás tulajdonjogát. A korábbi `apiOk` mező továbbra is az azonosítás sikerét jelzi.
+
+- `haszno account doctor --redact --json`: a megosztható kimenet nem tartalmazza a nevet, e-mail-címet, boltnevet vagy boltazonosítót.
+- `haszno account doctor --deep`: sikeres MCP-kézfogás után ellenőrzi az eszközlista első oldalát. Nem futtat eszközt, és nem végez üzleti írási műveletet.
+- `haszno account doctor --strict --require api,auth,mcp --json`: automatizáláshoz. A teljes jelentést kiírja, de 1-es kóddal lép ki, ha egy kötelező próba nem `ok` (a kihagyott próba is számít). A `--require` nélkül az API, a hitelesítés és az MCP kötelező, `--deep` mellett az eszközlista is. A `--require mcpTools` magától bekapcsolja az eszközlista próbáját.
+
+A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitás miatt maradnak; a konkrét token hatóköre szerinti döntéshez a `permissions` mezőt használd.
 
 `--json` esetén a parancshibák az stderr-re kerülnek `error` és `code` mezővel, HTTP-hibánál az elérhető `status`, `requestId` és `hint` mezőkkel. A kilépési kódok változatlanok.
 
@@ -212,6 +285,9 @@ A `haszno account doctor --json` külön mutatja az API elérhetőségét (`api.
 | `haszno account impact` | hagyományos | Haszon-mérő |
 | `haszno products list` | mindkét | Termékek listázása |
 | `haszno products apply-prices --yes` | hagyományos | Ajánlott árak alkalmazása |
+| `haszno products price-plan --ids 12,34 --json` | írási bolt-token | Pontos árelőnézet, az árak módosítása nélkül |
+| `haszno products price-apply <operationId> --yes --json` | írási bolt-token | A jóváhagyott előnézet egyszeri alkalmazása |
+| `haszno products price-status <operationId> --json` | bolt-token | Műveletállapot és bizonylat időtúllépés után is |
 | `haszno proposals list` | mindkét | Árazási javaslatok |
 | `haszno proposals propose ...` | bolt-token | Új árjavaslat beküldése |
 | `haszno proposals approve --yes` | hagyományos | Összes függő javaslat jóváhagyása |
@@ -269,6 +345,61 @@ A fájl `chmod 600` jogosultsággal íródik — csak a te felhasználód olvash
 
 ---
 
+## Google Ads
+
+Google Ads keresőhálózati kampányok beállítása, kezelése és indítása a terminálból — a Claude Code a te gépeden vezérelheti.
+A Google hitelesítő adatok helyben maradnak: soha nem kerülnek a Haszno API-hoz és nem íródnak ki.
+
+```bash
+gcloud auth application-default login --scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform
+haszno ads setup --customer 123-456-7890 --project my-gcp-project   # ~/.config/haszno/google-ads.json (0600)
+haszno ads status                                                     # konfig, token elérhető-e (igen/nem), telepített skillek
+haszno ads skills install                                             # Claude skillek a ~/.claude/skills mappába (--only a,b --force --dir)
+haszno ads report --days 30                                           # költség, kattintás, konverzió, ROAS, CPA; „pazarló” kampányok jelölése
+haszno ads campaigns create --daily-budget 5000 --final-url https://shop.hu \
+  --headline "Gyors szállítás" --headline "Kedvező árak" --headline "Rendelj még ma" \
+  --description "Kedvező árak, gyors szállítás." --description "Nézd meg kínálatunkat!" \
+  --keywords "kerékpár sisak,mtb sisak" --dry-run                     # alapból SZÜNETELVE; --validate-only, --enable
+haszno ads campaigns create --from-products --top 10 --final-url https://shop.hu --daily-budget 5000 --dry-run
+haszno ads campaigns enable 123456789 --yes
+haszno ads keywords negative add 123456789 --keywords "ingyen,használt" --yes
+haszno ads context --monthly-budget 150000                            # .agents/product-marketing.md a termékeidből: fedezet, fedezeti ROAS (1/fedezet ×1,27 bruttó), cél-ROAS (×1,3); --vat-basis net, --force, --dry-run
+haszno ads sync-spend --days 30 --yes                                 # termékenkénti Google Shopping költség → Haszno (csak HUF fiók; --dry-run)
+haszno ads conversions setup --yes                                    # létrehozza a „Haszno profit” UPLOAD_CLICKS konverziós műveletet (vagy kiírja a meglévő azonosítóját)
+haszno ads conversions upload --action 123456789 --since 2026-12-01 --yes   # offline konverziók a rendelés profitjával (gclid/gbraid/wbraid, 2000-es kötegek; --validate-only, --dry-run)
+haszno ads conversions adjust --action 123456789 --since 2026-12-01 --yes   # már feltöltött konverziók visszavonása / értékmódosítása (storno, visszaküldés, változott profit); --validate-only, --dry-run
+haszno ads setup --customer 123-456-7890 --monthly-budget 300000     # napi felső korlát = havi / 30,4 (lásd Költségkeret-védelem)
+```
+
+- Token: `GOOGLE_ADS_TOKEN`, különben `gcloud auth application-default print-access-token`. Opcionális: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, `GOOGLE_CLOUD_PROJECT`.
+- Minden írás (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`, `conversions setup|upload|adjust`, `sync-spend`) `--yes`-t kér (vagy interaktív megerősítést; `--json` módban mindig `--yes`). A `--dry-run` a pontos kérést írja ki maszkolt tokennel, és semmit nem küld.
+- **Költségkeret-védelem** — a `budgets update`, `campaigns enable` és `campaigns create` beolvassa a jelenlegi napi keretet, és a megerősítő kérdésben, a `--dry-run`-ban és a `--json`-ban `régi → új (×szorzó)` formában mutatja. 2-es kilépési kóddal (`budget_guard`) elutasít, hacsak nincs `--force-budget`, ha: az új napi keret több mint 3×-osa a réginek; meghaladja a napi felső korlátot (`HASZNO_ADS_MAX_DAILY_BUDGET`, különben az `ads setup --monthly-budget <n>` által mentett `monthlyBudget / 30,4`, különben nincs korlát); vagy a költségkeret több kampány között megosztott (kiírja a kampányokat).
+- A `keywords negative add` idempotens: a kampányban már szereplő kulcsszavakat kihagyja, a Google duplikátum-hibáit „már szerepelt”-nek veszi, csak valódi hiba ad 1-es kilépési kódot.
+- Konverzió-nyilvántartás: a `conversions upload` rögzíti a Haszno-ban, amit a Google elfogadott (vagy már ismert), így az újrafuttatás kihagyja; a `conversions adjust` visszavonja / módosítja azokat, ahol a rendelés törölt/visszaküldött lett, vagy változott a profit. Ha egy későbbi köteg hibázik, a kész kötegek összegzése akkor is kiíródik (`aborted: true`, 1-es kilépési kód).
+- A `haszno ads --help` minden parancsot példával listáz. Forrás: [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
+
+### Google Ads MCP (helyi)
+
+A `haszno ads mcp` egy helyi **stdio MCP szervert** (`haszno-ads`) indít, amellyel a Claude olvashatja a Google Ads fiókodat, és — csak kifejezett `execute: true` esetén — módosíthatja is. Ugyanazt a helyi hitelesítést/konfigot használja, mint a `haszno ads` (a tokent soha nem adja vissza), a költség-szinkronhoz és konverziókhoz a Haszno API klienst. A stdout a protokollé; a naplók a stderr-re mennek.
+
+```bash
+claude mcp add haszno-ads -- haszno ads mcp
+```
+
+- **Olvasó eszközök** (`readOnlyHint`): `ads_status`, `ads_account`, `ads_report`, `ads_campaigns_list`, `ads_campaigns_performance`, `ads_keywords_performance`, `ads_query` (csak SELECT, max 1000 sor), `ads_context_preview` (dry-run, nem ír fájlt).
+- **Író eszközök** (`destructiveHint`): `ads_campaign_pause`, `ads_campaign_enable`, `ads_budget_update`, `ads_negative_keywords_add`, `ads_sync_spend`, `ads_conversions_upload`, `ads_conversions_adjust`. Mindegyik `execute` paramétert kap (alapért. `false`): nélküle csak `{ dryRun: true, plan, request }` jön vissza, semmi nem megy ki.
+- A költségkeret-védelem (3× szabály, napi korlát, megosztott keret) érvényes, és MCP-n **nincs force kapcsoló**: a visszautasítás `{ error: "budget_guard", … }`; felülírni emberként a CLI-ben lehet, `--force-budget` kapcsolóval.
+- MCP-n nem elérhető: kampány létrehozás, skills install, setup, context írás. A hibák `isError` eredmények `{ error: kód, message }` formában (`no_token`, `google_ads_error`, `budget_guard`, `currency_mismatch`, …).
+
+## Előnézet — nyilvános link a helyi alkalmazásodhoz
+
+```bash
+haszno preview                          # megkeresi a futó alkalmazást (package.json szkriptek, majd a szokásos portok)
+haszno preview --port 5173 --max-hours 2
+```
+
+Futtasd a projekt mappájában, miközben fut az alkalmazás; be kell jelentkezned (`haszno login`). Cloudflare quick tunnelt nyit, és kiír egy `https://….trycloudflare.com` linket, amelyet **bárki megnyithat, aki ismeri**. A link addig él, amíg az alkalmazásod fut, legfeljebb 24 óráig; Ctrl+C-vel leállítható. Ha a `cloudflared` nincs a `PATH`-on, a hivatalos program a `~/.haszno/bin/` mappába töltődik le. A `--host` a helyi címet adja meg (alapból `localhost`).
+
 ## Étteremoldal
 
 A `haszno restaurant site --json` a Haszno MCP-n keresztül olvassa ki a bejelentkezett bolt saját éttermét, a közzététel állapotát, a rendelési és admincímet, valamint az étlapot. Bolt-token kell hozzá, adatot nem módosít. A rendelési cím közzétételig `null`. Munchi-integráció nélkül a listázás címe is `null`; a megadott cím önmagában nem jelenti, hogy a listázás már él.
@@ -301,6 +432,21 @@ vagy az előző írásod `version` értéke). A `batch` csak azokat az oldalakat
 írnak, így a saját oldalukon dolgozó ügynökök nem ütköznek; ha elutasít, a saját oldalad változott — olvasd be
 újra, és küldd újra. A `brand` és a többi teljes dokumentumot író parancs bármilyen újabb mentésre elutasít: ezeket
 az oldalankénti munka előtt vagy után futtasd.
+
+### Stúdió — generatív terminálfelület
+
+```bash
+haszno webshop studio --slug pekseg
+```
+
+Teljes képernyős szerkesztő embereknek: balra a vázlat oldalai és a kijelölt oldal widgetjei, jobbra chat a
+**saját Claude Code-oddal** (ugyanaz az API-kulcs nélküli híd, mint a `haszno vaszon`-nál; egyszer kell hozzá:
+`npm install -g @agentclientprotocol/claude-agent-acp`). Írd le, mit változtasson — Claude beolvassa az oldalt,
+`page_batch`-csel megírja, majd ellenőrzi; minden eszközhívás élőben látszik, és az `i`/`n` jóváhagyásodra vár.
+Minden válasz után frissül az oldalfa. Billentyűk: `Tab` oldalak/mező, `↑↓` oldal, `p` előnézeti link, `u`
+visszavonás, `PgUp/PgDn` görgetés, `Esc` Claude leállítása, `Ctrl+C` kilépés. Semmi nem kerül élesbe: a
+közzétételhez tulajdonosi jóváhagyó kód kell a Webshop → Ügynökök oldalon (két `Ctrl+P` megmutatja). Csak
+interaktív terminálban fut; szkriptből a fenti parancsokat használd.
 
 ## Vászon — a saját Claude Code-od a chatpanelen
 

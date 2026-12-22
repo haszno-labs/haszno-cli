@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { Command } from 'commander'
-import type { HasznoClient } from '../client/index.js'
+import { createClient, type HasznoClient } from '../client/index.js'
 import {
   registerAccountCommands,
   readConfigFile,
@@ -104,6 +104,11 @@ describe('account doctor', () => {
         api: { status: 'ok', httpStatus: 200 },
         auth: { status: 'missing', scope: null },
         mcp: { status: 'skipped' },
+        diagnosis: { status: 'action_required', nextSteps: [{ code: 'login', command: 'haszno login' }] },
+        permissions: expect.arrayContaining([
+          { command: 'shop search', status: 'allowed', reason: 'public' },
+          { command: 'shop my', status: 'unknown', reason: 'identity_unverified' },
+        ]),
       })
       expect(http).toHaveBeenCalledTimes(1)
       expect(http).toHaveBeenCalledWith('https://diagnostics.example/api/health', expect.objectContaining({ redirect: 'manual' }))
@@ -129,6 +134,13 @@ describe('account doctor', () => {
         apiOk: true, api: { status: 'ok' },
         auth: { status: 'ok', scope: 'read' },
         mcp: { status: 'forbidden', httpStatus: 403 },
+        diagnosis: { status: 'action_required', nextSteps: [{ code: 'check_mcp' }] },
+        permissions: expect.arrayContaining([
+          { command: 'shop my', status: 'allowed', reason: 'verified_scope' },
+          { command: 'shop edit', status: 'blocked', reason: 'requires_write_scope' },
+          { command: 'proposals propose', status: 'blocked', reason: 'requires_write_scope' },
+          { command: 'proposals approve', status: 'blocked', reason: 'shop_token_restricted' },
+        ]),
       })
       expect(output.text()).not.toContain('haszno_fixture_token')
       expect(http.mock.calls.map(([url, init]) => [url, init?.redirect])).toEqual([
@@ -139,6 +151,162 @@ describe('account doctor', () => {
     } finally {
       output.restore()
     }
+  })
+
+  async function doctorWith(responses: Response[], flags: string[], expectedExit?: number, apiKey = 'haszno_fixture_token') {
+    const http = vi.fn<typeof fetch>()
+    for (const response of responses) http.mockResolvedValueOnce(response)
+    const program = new Command().option('--json').exitOverride()
+    registerAccountCommands(program, makeClient(), { httpOpts: {
+      baseUrl: 'https://diagnostics.example', apiKey, fetch: http,
+    } })
+    const output = captureOutput()
+    const previousExitCode = process.exitCode
+    try {
+      const exit = mockExit()
+      try {
+        const run = program.parseAsync(['account', 'doctor', ...flags], { from: 'user' })
+        if (expectedExit !== 2) {
+          await run
+          expect(exit).not.toHaveBeenCalled()
+          expect(process.exitCode).toBe(expectedExit ?? previousExitCode)
+        } else {
+          await expect(run).rejects.toThrow('process.exit called')
+          expect(exit).toHaveBeenCalledWith(expectedExit)
+        }
+      } finally {
+        exit.mockRestore()
+      }
+      return { text: output.text(), calls: http.mock.calls }
+    } finally {
+      process.exitCode = previousExitCode
+      output.restore()
+    }
+  }
+
+  const identity = { email: 'private@example.test', name: 'Private Name', shopName: 'Private Shop', shopId: 9384, tokenScope: 'write' }
+  const handshake = (version = '2025-03-26', session?: string) => Response.json(
+    { jsonrpc: '2.0', id: 1, result: { protocolVersion: version } },
+    { headers: session ? { 'Mcp-Session-Id': session } : {} },
+  )
+
+  it('keeps diagnostic JSON on stdout and fails strict mode when auth and MCP are unavailable', async () => {
+    const { text } = await doctorWith(
+      [Response.json({ ok: true }), new Response(null, { status: 401 })], ['--json', '--strict'], 1,
+    )
+    expect(JSON.parse(text).strict).toEqual({ required: ['api', 'auth', 'mcp'], failed: ['auth', 'mcp'] })
+  })
+
+  it('only enforces the explicit required checks', async () => {
+    const { text } = await doctorWith(
+      [Response.json({ ok: true }), new Response(null, { status: 401 })], ['--json', '--strict', '--require', 'api'],
+    )
+    expect(JSON.parse(text).strict).toEqual({ required: ['api'], failed: [] })
+  })
+
+  it('explains why strict MCP verification fails for an authenticated legacy key', async () => {
+    const { text } = await doctorWith(
+      [Response.json({ ok: true }), Response.json(identity)], ['--json', '--require', 'mcp'], 1, 'legacy-fixture-key',
+    )
+    expect(JSON.parse(text)).toMatchObject({
+      mcp: { status: 'skipped' }, strict: { failed: ['mcp'] },
+      diagnosis: { status: 'action_required', nextSteps: [{ code: 'use_shop_token' }] },
+    })
+  })
+
+  it('fails strict deep mode if the tool list cannot be checked', async () => {
+    const { text } = await doctorWith(
+      [Response.json({ ok: true }), Response.json(identity), handshake('2099-01-01')], ['--json', '--strict', '--deep'], 1,
+    )
+    expect(JSON.parse(text).strict.failed).toEqual(['mcpTools'])
+  })
+
+  it('enables strict mode and the deep probe with --require mcpTools alone', async () => {
+    const { text } = await doctorWith(
+      [Response.json({ ok: true }), Response.json(identity), handshake('2099-01-01')], ['--json', '--require', 'mcpTools'], 1,
+    )
+    expect(JSON.parse(text).strict).toEqual({ required: ['mcpTools'], failed: ['mcpTools'] })
+  })
+
+  it('rejects unknown required checks without making network calls', async () => {
+    const { calls } = await doctorWith([], ['--strict', '--require', 'api,typo'], 2)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('redacts identity and checks the first tools page without calling a tool', async () => {
+    const listing = { jsonrpc: '2.0', id: 2, result: { tools: [{ name: 'private-tool-name' }], nextCursor: 'private_cursor' } }
+    const { text, calls } = await doctorWith([
+      Response.json({ ok: true }), Response.json(identity), handshake('2025-03-26', 'private_session'), new Response(null, { status: 202 }),
+      new Response(`event: message\ndata: ${JSON.stringify(listing)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }),
+      new Response(null, { status: 204 }),
+    ], ['--json', '--redact', '--deep'])
+    const result = JSON.parse(text)
+    expect(result).toMatchObject({
+      apiOk: true, redacted: true, auth: { status: 'ok', scope: 'write' },
+      mcp: { status: 'ok' }, mcpTools: { status: 'ok', listedTools: 1, hasMore: true },
+      diagnosis: { status: 'ok', nextSteps: [] },
+      permissions: expect.arrayContaining([
+        { command: 'shop edit', status: 'allowed', reason: 'verified_scope' },
+        { command: 'proposals approve', status: 'blocked', reason: 'shop_token_restricted' },
+      ]),
+    })
+    expect(result.me).toEqual({ tokenScope: 'write' })
+    for (const value of ['private_session', 'private_cursor', 'private-tool-name', 'haszno_fixture_token', ...Object.values(identity).slice(0, 4)]) {
+      expect(text).not.toContain(String(value))
+    }
+    const mcpCalls = calls.filter(([url]) => String(url).endsWith('/api/mcp'))
+    expect(mcpCalls.map(([, init]) => init?.method === 'POST' ? JSON.parse(String(init.body)).method : init?.method))
+      .toEqual(['initialize', 'notifications/initialized', 'tools/list', 'DELETE'])
+    for (const [, init] of mcpCalls.slice(1)) {
+      expect(new Headers(init?.headers).get('mcp-session-id')).toBe('private_session')
+      expect(new Headers(init?.headers).get('mcp-protocol-version')).toBe('2025-03-26')
+    }
+  })
+
+  it('prints concise diagnostics with redaction and does not list tools by default', async () => {
+    const { text, calls } = await doctorWith([Response.json({ ok: true }), Response.json(identity), handshake()], ['--redact'])
+    expect(text).toContain('MCP kézfogás:    ok')
+    expect(text).toContain('shop edit')
+    expect(text).not.toMatch(/Private|scope-gated|MCP eszközlista/)
+    expect(calls).toHaveLength(3)
+  })
+
+  it('distinguishes failed tools discovery from a working handshake and does not trust tool errors', async () => {
+    const { text } = await doctorWith([
+      Response.json({ ok: true }), Response.json(identity), handshake(), new Response(null, { status: 202 }),
+      Response.json({ jsonrpc: '2.0', id: 2, error: { message: 'private server text' } }),
+    ], ['--json', '--deep'])
+    expect(JSON.parse(text)).toMatchObject({
+      mcp: { status: 'ok' }, mcpTools: { status: 'invalid_response' },
+      diagnosis: { status: 'action_required', nextSteps: [{ code: 'check_mcp' }] },
+    })
+    expect(text).not.toContain('private server text')
+  })
+
+  it('does not run deep MCP requests with expired authentication or an unsupported protocol', async () => {
+    const expired = await doctorWith([Response.json({ ok: true }), new Response(null, { status: 401 })], ['--json', '--deep'])
+    expect(JSON.parse(expired.text)).toMatchObject({
+      api: { status: 'ok' }, auth: { status: 'unauthenticated' }, mcpTools: { status: 'skipped' },
+      diagnosis: { nextSteps: [{ code: 'login', command: 'haszno login' }] },
+    })
+    expect(expired.calls).toHaveLength(2)
+    const unsupported = await doctorWith([Response.json({ ok: true }), Response.json(identity), handshake('2099-01-01')], ['--json', '--deep'])
+    expect(JSON.parse(unsupported.text)).toMatchObject({
+      mcpTools: { status: 'unsupported_protocol' }, diagnosis: { nextSteps: [{ code: 'update_cli' }] },
+    })
+    expect(unsupported.calls).toHaveLength(3)
+  })
+
+  it('offers separate health and authentication tips and treats unrecognized scopes as unknown', async () => {
+    const failed = await doctorWith([new Response(null, { status: 503 }), new Response(null, { status: 403 })], ['--json'])
+    expect(JSON.parse(failed.text).diagnosis.nextSteps).toMatchObject([
+      { code: 'check_api', command: 'haszno account ping' }, { code: 'check_auth', command: 'haszno account me' },
+    ])
+    const scoped = await doctorWith([Response.json({ ok: true }), Response.json({ ...identity, tokenScope: 'future' }), handshake()], ['--json'])
+    expect(JSON.parse(scoped.text)).toMatchObject({
+      auth: { status: 'ok', scope: null },
+      permissions: expect.arrayContaining([{ command: 'shop edit', status: 'unknown', reason: 'scope_unverified' }]),
+    })
   })
 })
 
@@ -230,6 +398,30 @@ describe('configure command', () => {
 // ── account ping ─────────────────────────────────────────────────────────────
 
 describe('account ping', () => {
+  it.each([
+    ['unrelated JSON', () => Response.json({ status: 'ok' })],
+    ['non-boolean status', () => Response.json({ ok: 'false' })],
+    ['null JSON', () => Response.json(null)],
+    ['non-JSON response', () => new Response('<html>PROXY-FIXTURE</html>')],
+  ] as const)('rejects a successful HTTP response with %s and points to the API URL', async (_label, response) => {
+    const fetch = vi.fn().mockImplementation(async () => response())
+    const client = createClient({ baseUrl: 'https://proxy.example', fetch, readConfig: () => ({}) })
+    const cap = captureOutput()
+    const exitSpy = mockExit()
+    try {
+      await expect(buildProgram(client).parseAsync(['account', 'ping'], { from: 'user' }))
+        .rejects.toThrow('process.exit called')
+      expect(exitSpy).toHaveBeenCalledWith(1)
+      expect(fetch).toHaveBeenCalledWith('https://proxy.example/api/health', expect.anything())
+      expect(cap.text()).toBe('')
+      expect(cap.errText()).toContain('--api-url')
+      expect(cap.errText()).not.toContain('PROXY-FIXTURE')
+    } finally {
+      cap.restore()
+      exitSpy.mockRestore()
+    }
+  })
+
   it('calls health.check() and prints ok message', async () => {
     const client = makeClient()
     const cap = captureOutput()

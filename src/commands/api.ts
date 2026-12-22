@@ -30,6 +30,7 @@ import { Command } from 'commander'
 import { request as rawRequest } from '../client/http.js'
 import { resolveConnection } from '../client/config.js'
 import { failCli } from '../client/cli-error.js'
+import { registerCapabilityCommands } from './capabilities.js'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -511,6 +512,7 @@ export function registerApiCommands(
   program: Command,
   clientOpts: { baseUrl?: string; apiKey?: string },
 ): void {
+  registerCapabilityCommands(program, clientOpts)
   const api = program
     .command('api')
     .description('Haszno API — runtime OpenAPI-alapú generikus hívások')

@@ -514,3 +514,33 @@ describe('createClient() — manager methods rejected in legacy mode', () => {
     expect(fn).not.toHaveBeenCalled()
   })
 })
+
+describe('createClient() — ads endpoints (contract paths)', () => {
+  const saved = { ...process.env }
+  beforeEach(() => {
+    for (const k of ['HASZNO_API_TOKEN', 'HASZNO_API_KEY', 'ARFUTAR_API_KEY', 'HASZNO_BASIC', 'ARFUTAR_BASIC', 'HASZNO_API_URL', 'ARFUTAR_API_URL']) delete process.env[k]
+  })
+  afterEach(() => { process.env = { ...saved } })
+
+  it('ads.listConversions() → GET /api/ads/conversions?since=…&until=…', async () => {
+    const { fn, calls } = makeFetch(200, { conversions: [], skipped: { noProfit: 0, cancelled: 0 } })
+    const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
+    await client.ads.listConversions({ since: '2026-12-01', until: '2026-12-10' })
+    expect(calls[0].init.method).toBe('GET')
+    expect(calls[0].url).toContain('/api/ads/conversions?since=2026-12-01&until=2026-12-10')
+    await client.ads.listConversions({ since: '2026-12-01' })
+    expect(calls[1].url.endsWith('/api/ads/conversions?since=2026-12-01')).toBe(true)
+  })
+
+  it('ads.pushSpend() → POST /api/ads/spend with { rows }', async () => {
+    const { fn, calls } = makeFetch(200, { inserted: 1, updated: 0, unknownSkus: [] })
+    const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
+    const rows = [{ sku: 'A', platform: 'google' as const, periodFrom: '2026-12-01', periodTo: '2026-12-07', spendHuf: 5, clicks: 1, impressions: 2 }]
+    const res = await client.ads.pushSpend(rows)
+    expect(res.inserted).toBe(1)
+    expect(calls[0].init.method).toBe('POST')
+    expect(calls[0].url.endsWith('/api/ads/spend')).toBe(true)
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ rows })
+    expect((calls[0].init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${SHOP_TOKEN}`)
+  })
+})

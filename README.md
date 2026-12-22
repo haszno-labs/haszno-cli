@@ -7,6 +7,8 @@
 > A single `haszno login` configures both the CLI **and** the MCP server.  
 > Website: [haszno.com](https://haszno.com)
 
+[**Haszno Intelligence**](https://haszno.com/en/adat-api) · Explore market prices, price history, search trends and domain data in the Haszno Data API catalogue.
+
 ---
 
 ## Installation
@@ -87,6 +89,25 @@ This saves your API key and URL to `~/.config/haszno/config.json`.
 
 > **Note:** The MCP server (`haszno-mcp`) reads the same file.  
 > Running `haszno login` once configures both the CLI and the MCP server.
+
+### Sign up (personal or company account)
+
+```bash
+# Company account — you must read and accept the terms yourself (--accept-terms)
+HASZNO_SIGNUP_PASSWORD='...' haszno signup --company \
+  --company-name "Példa Kft." --company-address "1051 Budapest, Fő utca 1." \
+  --tax-number 12345678-1-42 --email info@example.hu --name "Kis Pista" \
+  --shop-name "Példa állásai" --accept-terms
+haszno signup --company ... --dry-run   # prints the JSON body (password as "***"), sends nothing
+```
+
+Without `--company` a private-person account is created. `--accept-terms` is mandatory:
+without it the command exits with 2 and links the [ÁSZF](https://haszno.com/aszf) and
+[adatkezelési tájékoztató](https://haszno.com/adatkezeles) — agents must not accept them silently.
+After registering, the CLI signs in with the same credentials and saves the API token (like
+`haszno login`), so `haszno jobs post --help` works right away. Use `--no-login` to skip that,
+`--json` for machine output (`{ok, email, sellerType, loggedIn}`). The password comes from
+`--password`, `HASZNO_SIGNUP_PASSWORD`, or a hidden prompt on a TTY. The server allows 5 signups/hour/IP.
 
 ---
 
@@ -173,6 +194,74 @@ haszno shop reservations
 
 ---
 
+## Jobs — post job ads as a company
+
+A job ad is a normal marketplace ad (`szolgaltatas` / `allas`). The account must have a company (`kereskedo`) seller profile: `haszno shop profile seller-type kereskedo …` or `haszno signup --company`.
+
+```bash
+haszno jobs fields                      # allowed values (offline)
+haszno jobs post --title "Pultos" --description "<min. 30 chars>" \
+  --field vendeglatas --employment teljes --workplace helyszini \
+  --county Budapest --city Budapest --contact-name "HR" \
+  --salary 500000 --contact-email hr@example.com --dry-run
+haszno jobs post … --yes                # agents must pass --yes (no TTY = refuse)
+haszno jobs list                        # my job ads with applications (unread)
+haszno jobs edit <id> --workplace hibrid
+haszno jobs close <id>                  # / haszno jobs reopen <id>
+```
+
+---
+
+## Beszállítói termékfeltöltés agentből
+
+Szükséges: a saját éles Haszno-munkaterületed és egy `write` jogosultságú Haszno API-kulcs
+(`HASZNO_API_TOKEN` vagy a mentett `haszno login`). A jóváhagyott beszállítói jelentkezést
+a Haszno adminnak egyszer a fiókhoz kell kötnie. Az e-mail egyezése önmagában nem engedély.
+
+```bash
+# Ezek a parancsok csak validálnak; nem tesznek közzé semmit.
+haszno supplier upload --target bazaar --input @bazar.json --json
+haszno supplier upload --target webshop --input @webshop.json --json
+
+# Csak akkor add meg a --yes-t, ha jóváhagytad a megfelelő feltöltést.
+haszno supplier upload --target bazaar --input @bazar.json --yes --json
+haszno supplier upload --target webshop --input @webshop.json --yes --json
+```
+
+Az `--input` inline JSON-t és `-` bemenetet (stdin) is elfogad. Hálózati hiba után előbb
+ellenőrizd, hogy létrejött-e a hirdetés vagy piszkozat; az agent ne küldje újra automatikusan.
+
+- **Bazár:** aktív hirdetést tesz közzé a meglévő eladói beállításokkal és korlátokkal.
+  A valós kategóriákat a `haszno shop categories --json` mutatja. Példa `bazar.json`:
+
+  ```json
+  {
+    "category": "otthon_butor", "title": "Fehér asztali lámpa", "description": "Új, fehér asztali lámpa.",
+    "priceGross": 8990, "negotiable": false, "condition": "uj", "county": "Budapest", "city": "Budapest",
+    "images": [], "contactName": "A kapcsolattartó neve", "contactEmail": "supplier@example.com",
+    "showPhone": false, "resellable": false, "partnerCommissionPct": 0
+  }
+  ```
+
+- **Webshop:** a megadott saját Haszno–Medusa webshopba **piszkozatot** ment, nem teszi
+  vásárolhatóvá. A termék készletét és közzétételét külön kell beállítani. A pénznem `HUF`
+  vagy `EUR`; a `price` egész forintban vagy euróban értendő (pl. `24.90`, nem centben). Példa `webshop.json`:
+
+  ```json
+  {
+    "webshopSlug": "sajat-bolt", "sku": "LAMPA-001", "title": "Fehér asztali lámpa",
+    "description": "Új, fehér asztali lámpa.", "price": 8990, "currency": "HUF", "images": []
+  }
+  ```
+
+Termékfotó: `haszno supplier image ./lampa.jpg --yes --json`. A visszakapott
+`/api/shop/images/...` URL-t add a termék `images` tömbjéhez. Csak a saját fiók képei használhatók.
+
+A Haszno admin az elfogadott jelentkezést az adminvédett
+`PATCH /api/partners/applications/:id` hívással kötheti igazolt fiókhoz,
+`{"status":"elfogadva","accountUserId":123}` törzzsel. Az admin ellenőrzi a
+beszállító és a fiók kapcsolatát; a szerver külön ellenőrzi az e-mail egyezését is.
+
 ## Usage
 
 ```bash
@@ -233,7 +322,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | Command | Mode | Description |
 |---|---|---|
 | `haszno login` | both | Authenticate and save config |
-| `haszno webshop ...` | shop token | Hosted webshop page editor: pages, widgets, brand, validate, publish (see above) |
+| `haszno webshop ...` | shop token | Hosted webshop page editor: pages, widgets, brand, validate, publish; `studio` = generative TUI (see above) |
 | `haszno account ping` | both | Check API connection |
 | `haszno account me` | both | Fetch identity from `/api/v1/auth/me` (name, email, shopId, tokenScope) |
 | `haszno account whoami` | both | Identity + settings; shop-token mode calls `/api/v1/auth/me` automatically |
@@ -242,6 +331,9 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno account impact` | legacy | Profit impact meter |
 | `haszno products list` | both | List products |
 | `haszno products apply-prices --yes` | legacy | Apply recommended prices |
+| `haszno products price-plan --ids 12,34 --json` | write shop token | Preview exact old and recommended prices; no price changes |
+| `haszno products price-apply <operationId> --yes --json` | write shop token | Apply the reviewed plan once |
+| `haszno products price-status <operationId> --json` | shop token | Recover the operation result, including after a timeout |
 | `haszno proposals list` | both | List pricing proposals |
 | `haszno proposals propose ...` | shop token | Submit a new price proposal |
 | `haszno proposals approve --yes` | legacy | Approve all pending proposals |
@@ -280,6 +372,74 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 
 ---
 
+## Google Ads
+
+Set up, manage and launch Google Ads Search campaigns from the terminal — Claude Code can drive it on your machine.
+Google credentials stay local: they are never sent to the Haszno API and never printed.
+
+```bash
+gcloud auth application-default login --scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform
+haszno ads setup --customer 123-456-7890 --project my-gcp-project   # writes ~/.config/haszno/google-ads.json (0600)
+haszno ads status                                                     # config, token available (yes/no), installed skills
+haszno ads skills install                                             # Claude skills into ~/.claude/skills (--only a,b --force --dir)
+haszno ads report --days 30                                           # cost, clicks, conversions, ROAS, CPA; flags wasteful campaigns
+haszno ads campaigns create --daily-budget 5000 --final-url https://shop.hu \
+  --headline "Fast shipping" --headline "Great prices" --headline "Order today" \
+  --description "Great prices, fast shipping." --description "See our range!" \
+  --keywords "bike helmet,mtb helmet" --dry-run                       # PAUSED by default; --validate-only, --enable
+haszno ads campaigns create --from-products --top 10 --final-url https://shop.hu --daily-budget 5000 --dry-run
+haszno ads campaigns enable 123456789 --yes
+haszno ads keywords negative add 123456789 --keywords "free,used" --yes
+haszno ads context --monthly-budget 150000                            # .agents/product-marketing.md from your products: margin, breakeven ROAS (1/margin ×1.27 gross), target ROAS (×1.3); --vat-basis net, --force, --dry-run
+haszno ads sync-spend --days 30 --yes                                 # per-product Google Shopping spend → Haszno (HUF accounts only; --dry-run)
+haszno ads conversions setup --yes                                    # creates the "Haszno profit" UPLOAD_CLICKS conversion action (or prints the existing id)
+haszno ads conversions upload --action 123456789 --since 2026-12-01 --yes   # offline conversions valued by order profit (gclid/gbraid/wbraid, batches of 2000; --validate-only, --dry-run)
+haszno ads conversions adjust --action 123456789 --since 2026-12-01 --yes   # retract / restate already-uploaded conversions (cancelled, returned, changed profit); --validate-only, --dry-run
+haszno ads setup --customer 123-456-7890 --monthly-budget 300000     # daily spend cap = monthly / 30.4 (see Spend guard)
+```
+
+- Token: `GOOGLE_ADS_TOKEN`, otherwise `gcloud auth application-default print-access-token`. Optional: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, `GOOGLE_CLOUD_PROJECT`.
+- Every write (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`, `conversions setup|upload|adjust`, `sync-spend`) needs `--yes` (or an interactive confirm; with `--json` always `--yes`). `--dry-run` prints the exact request with the token masked and sends nothing.
+- **Spend guard** — `budgets update`, `campaigns enable` and `campaigns create` read the current daily budget and show `old → new (×multiplier)` in the confirm question, `--dry-run` and `--json`. They refuse with exit 2 (`budget_guard`) unless `--force-budget` when: the new daily budget is more than 3× the old one; it exceeds the daily cap (`HASZNO_ADS_MAX_DAILY_BUDGET`, else `monthlyBudget / 30.4` from `ads setup --monthly-budget <n>`, else no cap); or the budget is shared between campaigns (the campaigns are listed).
+- `keywords negative add` is idempotent: keywords already on the campaign are skipped, Google duplicates count as "already there", and only real errors give exit 1.
+- Conversion ledger: `conversions upload` records what Google accepted (or already had) in Haszno, so re-runs skip them; `conversions adjust` then retracts/restates uploads whose order was cancelled/returned or whose profit changed. If a later batch fails, the summary of the finished batches is still printed (`aborted: true`, exit 1).
+- `haszno ads --help` lists every command with an example. Adapted from [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
+
+### Google Ads MCP (local)
+
+`haszno ads mcp` runs a local **stdio MCP server** (`haszno-ads`) so Claude can read your Google Ads account and — only with an explicit `execute: true` — change it. It uses the same local auth/config as `haszno ads` (token never returned) and the Haszno API client for spend sync / conversions. stdout is reserved for the protocol; logs go to stderr.
+
+```bash
+claude mcp add haszno-ads -- haszno ads mcp
+```
+
+- **Read tools** (`readOnlyHint`): `ads_status`, `ads_account`, `ads_report`, `ads_campaigns_list`, `ads_campaigns_performance`, `ads_keywords_performance`, `ads_query` (SELECT only, max 1000 rows), `ads_context_preview` (dry-run, writes no file).
+- **Write tools** (`destructiveHint`): `ads_campaign_pause`, `ads_campaign_enable`, `ads_budget_update`, `ads_negative_keywords_add`, `ads_sync_spend`, `ads_conversions_upload`, `ads_conversions_adjust`. Each takes `execute` (default `false`): without it you only get `{ dryRun: true, plan, request }` and nothing is sent.
+- The spend guard (3× rule, daily cap, shared budget) applies and there is **no force flag** over MCP: a refusal is `{ error: "budget_guard", … }`; a human overrides it in the CLI with `--force-budget`.
+- Not exposed over MCP: campaign create, skills install, setup, context write. Errors are `isError` results `{ error: code, message }` (`no_token`, `google_ads_error`, `budget_guard`, `currency_mismatch`, …).
+
+## Preview — a public link to your local app
+
+```bash
+haszno preview                          # finds the running app (package.json scripts, then common dev ports)
+haszno preview --port 5173 --max-hours 2
+```
+
+Run it in your project folder while the app is running; you need to be signed in (`haszno login`). It opens a Cloudflare quick tunnel and prints a `https://….trycloudflare.com` link that **anyone who has it can open**. The link lives while your app runs, for at most 24 hours; Ctrl+C stops it. If `cloudflared` is not on your `PATH`, the official binary is downloaded to `~/.haszno/bin/`. `--host` changes the local address (default `localhost`).
+
+## Video — marketing videos with your own Higgsfield account
+
+`haszno video create` drives the **locally installed, logged-in `higgsfield` CLI** (premium models, your own credits) and uploads the finished mp4 to Haszno. Your Higgsfield OAuth token never leaves your machine.
+
+```bash
+npm i -g @higgsfield/cli && higgsfield auth login      # once; needs a Higgsfield plan with credits
+haszno video create --image ./product.png --prompt "slow dolly-in, soft light" \
+  --model seedance --aspect 9:16 --duration 5 --title "Spring promo" --product 123
+haszno video list --json
+```
+
+Models: `seedance` (`seedance_2_5`), `kling` (`kling3_0_turbo`), `veo` (`veo3_1`). Only parameters the model declares are passed. The video (max 60 MB) is uploaded with a short-lived Blob client token from the Haszno MCP (`haszno_marketing_video_upload_url` → `haszno_marketing_video_register`); needs a shop token with write scope. Higgsfield videos do not count against the Haszno monthly quota.
+
 ## Restaurant site
 
 `haszno restaurant site --json` reads the authenticated shop's restaurant, its publication status, ordering and admin URLs, and menu through the Haszno MCP server. It needs a shop token and does not write data. The ordering URL is `null` until the site is published. Without a Munchi integration, the listing URL is also `null`; a listing URL does not confirm that Munchi has published it.
@@ -312,6 +472,20 @@ Add `--slug <slug>` when the account has several webshops, and `--json` for one-
 last write returned) on every write. `batch` checks only the pages its ops write, so agents that each build their
 own page do not collide; a refusal means your own page changed — inspect it again and resend. `brand` and other
 whole-document writes are refused on any newer save: run them before the page workers start, or after they finish.
+
+### Studio — generative terminal UI
+
+```bash
+haszno webshop studio --slug pekseg
+```
+
+A full-screen editor for people, not scripts: the draft's pages and the selected page's widgets on the left, a chat
+with **your own Claude Code** on the right (the same no-API-key bridge as `haszno vaszon`; needs
+`npm install -g @agentclientprotocol/claude-agent-acp` once). Describe the change in plain words — Claude reads the
+page, writes it with `page_batch` and checks the result; every tool call streams in and waits for your `i`/`n`.
+The page tree reloads after each answer. Keys: `Tab` pages/prompt, `↑↓` page, `p` preview link, `u` undo,
+`PgUp/PgDn` scroll, `Esc` stop Claude, `Ctrl+C` quit. Nothing is published: publishing needs the owner's approval
+code under Webshop → Ügynökök (`Ctrl+P` twice shows how). Interactive terminals only; scripts use the commands above.
 
 ## Vászon — your own Claude Code in the chat panel
 
@@ -385,6 +559,9 @@ haszno account me --json
 - `blockedForShopToken` — operations that return 403 for Bearer tokens (approve/reject/rollback, rules, feeds, settings, import-list, billing)
 
 `doctor` reports its checks as data (including HTTP status when available); it does not use an unsuccessful individual check as the command's exit code.
+
+For CI, use `haszno account doctor --strict --require api,auth,mcp --json`.
+Strict mode exits with code 1 if any required check does not return `ok` (including skipped checks), while still writing the full report to stdout. Without `--require`, strict mode requires API, auth and MCP, plus the tool list with `--deep`. Use `--require api` to enforce only API health, or include `mcpTools` to require and run the tool-list probe. Invalid check names exit with code 2.
 
 #### Haszno Manager — napi jelentés és agent-műveletek
 
@@ -542,6 +719,80 @@ haszno api DELETE '/auth/tokens/5' --yes
 | `blocked` | Always refused by the CLI — no HTTP call is made. |
 
 When `x-haszno-risk` is absent (older server version): GET → `read`, everything else → `confirm`.
+
+---
+
+## Admin (Haszno team)
+
+The `haszno admin` command group is for Haszno team members and their agents.
+It requires a **separate personal admin token** (`haszno_adm_…`) that is never
+the same as a normal shop token.
+
+### Setup
+
+```bash
+haszno admin login --token haszno_adm_your_token_here
+```
+
+The token is validated against the API (`GET /api/support/admin/whoami`), then
+saved to `~/.config/haszno/config.json` as `adminToken` (chmod 600).
+
+**Key resolution order** (highest first):
+
+1. `--admin-token <token>` flag on any subcommand
+2. `HASZNO_ADMIN_TOKEN` environment variable
+3. `adminToken` in `~/.config/haszno/config.json`
+
+If no admin token is configured, every command exits with code 2 and prints a
+bilingual error message (HU + EN). Normal users without an admin token see the
+command group in `--help` with a one-line note.
+
+**To create a token** (console-only — the CLI cannot create them):
+- Sign in at [admin.haszno.com](https://admin.haszno.com) → Tokenek → Új token
+- Or in the repo: `pnpm admin token create`
+
+### Commands
+
+```bash
+# Identity
+haszno admin login --token haszno_adm_…   # validate + save token
+haszno admin logout                        # remove saved token
+haszno admin whoami                        # email, name, scope, expiry
+haszno admin tokens                        # list all admin tokens
+haszno admin token revoke <id> --yes       # revoke a token (--yes required)
+haszno admin token create                  # (prints how-to: console-only)
+
+# Analytics
+haszno admin summary [--days N]
+haszno admin visits [--days N] [--who human|team|…] [--limit N] [--steps]
+haszno admin insights [--days N] [--section a.b]
+haszno admin errors [--days N]
+haszno admin activity [--limit N]
+haszno admin team
+haszno admin conversations [--status open|closed]
+haszno admin conversation <id>
+
+# Generic reads
+haszno admin get <path>                    # any GET under /api/support/admin/…
+
+# Jobs
+haszno admin jobs                          # list scheduled jobs
+haszno admin job run <slug> --yes          # run a job (--yes required)
+
+# Deploy
+haszno admin deploy status
+haszno admin deploy [--ref main] --yes     # trigger deploy (--yes required)
+
+# Generic writes
+haszno admin request <METHOD> <path> [--data '<json>'] [--yes]
+```
+
+Every command accepts `--json` for machine-readable output and `--admin-token <token>`
+to override the configured token inline.
+
+**Write operations** (`job run`, `deploy`,
+`token revoke`, and any non-GET `request`) require `--yes` or interactive confirmation
+in a TTY — this prevents agents from firing them by accident.
 
 ---
 

@@ -43,6 +43,7 @@ import type {
   FeedImportResult,
   MarketImportResult,
   ApplyPricesResult,
+  RecommendedPricePlan,
   ApproveResult,
   RollbackResult,
   ConnectResult,
@@ -71,6 +72,8 @@ import type {
   ModulePriceList,
   ShopModuleList,
   ModuleActivateResult,
+  AgentModulesView,
+  AgentModuleSwitchResult,
   BookingTheme,
   BookingService,
   BookingResource,
@@ -89,6 +92,13 @@ import type {
   RepoChangeDetail,
   ProposeRepoChangeInput,
   AddRepoCommitInput,
+  AdSpendRow,
+  AdSpendResult,
+  AdConversionsResult,
+  AdUploadedItem,
+  AdAdjustedItem,
+  AdAdjustmentsResult,
+  AdLedgerResult,
 } from './types.js'
 
 export type { HttpOptions }
@@ -181,6 +191,9 @@ export interface HasznoClient {
     setListing(id: number, body: { listed: boolean }): Promise<Product>
     generateAiDescription(id: number): Promise<{ text: string }>
     applyPrices(body?: { ids?: number[] }): Promise<ApplyPricesResult>
+    previewPrices(body?: { ids?: number[]; supplier?: number[] }): Promise<RecommendedPricePlan>
+    applyPricePlan(operationId: string): Promise<RecommendedPricePlan>
+    pricePlanStatus(operationId: string): Promise<RecommendedPricePlan>
   }
 
   stats: {
@@ -312,6 +325,21 @@ export interface HasznoClient {
     activate(moduleId: string): Promise<ModuleActivateResult>
     cancel(moduleId: string): Promise<{ moduleId: string; status: string }>
     resume(moduleId: string): Promise<{ moduleId: string; status: string }>
+    /** Every module with its menu state and how an agent edits it (GET /api/agent/modules). */
+    manifest(): Promise<AgentModulesView>
+    /** Switch a module on: its menu appears in the app (free/trial at once; paid: checkout link). */
+    enable(moduleId: string): Promise<AgentModuleSwitchResult>
+    /** Switch a module off: its menu leaves the app (a paid period runs to its end). */
+    disable(moduleId: string): Promise<AgentModuleSwitchResult>
+  }
+
+  /** Ads ↔ Haszno: ad spend upload and profit-valued offline conversions. */
+  ads: {
+    listConversions(params: { since: string; until?: string }): Promise<AdConversionsResult>
+    pushSpend(rows: AdSpendRow[]): Promise<AdSpendResult>
+    recordUploaded(items: AdUploadedItem[]): Promise<AdLedgerResult>
+    listAdjustments(params: { since: string; until?: string }): Promise<AdAdjustmentsResult>
+    recordAdjusted(items: AdAdjustedItem[]): Promise<AdLedgerResult>
   }
 
   /**
@@ -354,6 +382,18 @@ export interface HasznoClient {
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
+async function checkHealth(opts: HttpOptions): Promise<{ ok: boolean }> {
+  const invalidResponse = 'Érvénytelen válasz az állapotellenőrzésre. Ellenőrizd a Haszno API címét (--api-url).'
+  const response = await get<unknown>('/api/health', opts).catch((err: unknown) => {
+    if (err instanceof SyntaxError) throw new Error(invalidResponse)
+    throw err
+  })
+  if (!response || typeof response !== 'object' || !('ok' in response) || typeof response.ok !== 'boolean') {
+    throw new Error(invalidResponse)
+  }
+  return { ...response, ok: response.ok }
+}
+
 /** Returns a function that returns a rejected Promise (zero HTTP calls). */
 function notSupported(op: string): (..._args: unknown[]) => Promise<never> {
   return (..._args: unknown[]): Promise<never> => {
@@ -392,7 +432,7 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
 
   return {
     health: {
-      check: () => get('/api/health', o),
+      check: () => checkHealth(o),
     },
 
     settings: {
@@ -406,6 +446,9 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       setListing: notSupported('products.setListing'),
       generateAiDescription: notSupported('products.generateAiDescription'),
       applyPrices: notSupported('products.applyPrices'),
+      previewPrices: (body) => post('/api/agent/price-plans', body ?? {}, { ...o, retry: false }),
+      applyPricePlan: (id) => post(`/api/agent/price-plans/${encodeURIComponent(id)}/apply`, { confirm: true }, { ...o, retry: false }),
+      pricePlanStatus: (id) => get(`/api/agent/price-plans/${encodeURIComponent(id)}`, o),
     },
 
     stats: {
@@ -522,6 +565,25 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       activate: (moduleId: string) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId: string) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
       resume: (moduleId: string) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      manifest: () => get('/api/agent/modules', o),
+      enable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
+      disable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o),
+    },
+
+    ads: {
+      listConversions: (params: { since: string; until?: string }) => {
+        const qs = new URLSearchParams({ since: params.since })
+        if (params.until) qs.set('until', params.until)
+        return get(`/api/ads/conversions?${qs.toString()}`, o)
+      },
+      pushSpend: (rows: AdSpendRow[]) => post('/api/ads/spend', { rows }, { ...o, retry: false }),
+      recordUploaded: (items: AdUploadedItem[]) => post('/api/ads/conversions/uploaded', { items }, { ...o, retry: false }),
+      listAdjustments: (params: { since: string; until?: string }) => {
+        const qs = new URLSearchParams({ since: params.since })
+        if (params.until) qs.set('until', params.until)
+        return get(`/api/ads/conversions/adjustments?${qs.toString()}`, o)
+      },
+      recordAdjusted: (items: AdAdjustedItem[]) => post('/api/ads/conversions/adjusted', { items }, { ...o, retry: false }),
     },
 
     booking: {
@@ -584,7 +646,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
 
   return {
     health: {
-      check: () => get('/api/health', o),
+      check: () => checkHealth(o),
     },
 
     settings: {
@@ -601,6 +663,9 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       setListing: (id, body) => post(`/api/products/${id}/listing`, body, o),
       generateAiDescription: (id) => post(`/api/products/${id}/ai-description`, null, o),
       applyPrices: (body) => post('/api/products/apply-prices', body ?? {}, o),
+      previewPrices: notSupportedLegacy('products.previewPrices'),
+      applyPricePlan: notSupportedLegacy('products.applyPricePlan'),
+      pricePlanStatus: notSupportedLegacy('products.pricePlanStatus'),
     },
 
     stats: {
@@ -762,6 +827,25 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       activate: (moduleId: string) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId: string) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
       resume: (moduleId: string) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      manifest: () => get('/api/agent/modules', o),
+      enable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
+      disable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o),
+    },
+
+    ads: {
+      listConversions: (params: { since: string; until?: string }) => {
+        const qs = new URLSearchParams({ since: params.since })
+        if (params.until) qs.set('until', params.until)
+        return get(`/api/ads/conversions?${qs.toString()}`, o)
+      },
+      pushSpend: (rows: AdSpendRow[]) => post('/api/ads/spend', { rows }, { ...o, retry: false }),
+      recordUploaded: (items: AdUploadedItem[]) => post('/api/ads/conversions/uploaded', { items }, { ...o, retry: false }),
+      listAdjustments: (params: { since: string; until?: string }) => {
+        const qs = new URLSearchParams({ since: params.since })
+        if (params.until) qs.set('until', params.until)
+        return get(`/api/ads/conversions/adjustments?${qs.toString()}`, o)
+      },
+      recordAdjusted: (items: AdAdjustedItem[]) => post('/api/ads/conversions/adjusted', { items }, { ...o, retry: false }),
     },
 
     // booking.* requires a shop token — legacy keys have no access

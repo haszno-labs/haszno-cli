@@ -32,6 +32,7 @@ import { registerOrdersCommands } from './commands/orders.js'
 import { registerIdeasCommands } from './commands/ideas.js'
 import { registerFeedsCommands } from './commands/feeds.js'
 import { registerAccountCommands } from './commands/account.js'
+import { registerSignupCommand } from './commands/signup.js'
 import { registerCatalogueCommands } from './commands/catalogue.js'
 import { registerPeersCommands } from './commands/peers.js'
 import { registerBlogCommands } from './commands/blog.js'
@@ -39,14 +40,21 @@ import { registerReportCommands } from './commands/report.js'
 import { registerResearchCommands } from './commands/research.js'
 import { registerActionsCommands } from './commands/actions.js'
 import { registerShopCommands } from './commands/shop.js'
+import { registerJobsCommands } from './commands/jobs.js'
 import { registerModulesCommands } from './commands/modules.js'
 import { registerBookingCommands } from './commands/booking.js'
 import { registerRepoCommands } from './commands/repo.js'
 import { registerRestaurantCommands } from './commands/restaurant.js'
+import { registerOneletrajzCommands } from './commands/oneletrajz.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
 import { registerApiCommands } from './commands/api.js'
+import { registerAdminCommands } from './commands/admin.js'
+import { registerSupplierCommands } from './commands/supplier.js'
 import { registerUpdateCommands } from './commands/update.js'
+import { registerPreviewCommands } from './commands/preview.js'
+import { registerAdsCommands } from './commands/ads.js'
+import { registerVideoCommands } from './commands/video.js'
 import { registerHelpCommands } from './commands/help.js'
 import { createShopClient } from './client/shop.js'
 
@@ -73,7 +81,7 @@ const sharedOpts = { baseUrl: argvFlag('--api-url'), apiKey: argvFlag('--api-key
 const connection = resolveConnection(sharedOpts)
 const { apiKey, basicAuth } = connection
 configureCliErrors(() => program.opts().json === true, [
-  apiKey, basicAuth, basicAuth && Buffer.from(basicAuth).toString('base64'), process.env['HASZNO_PASSWORD'],
+  apiKey, basicAuth, basicAuth && Buffer.from(basicAuth).toString('base64'), process.env['HASZNO_PASSWORD'], process.env['HASZNO_SIGNUP_PASSWORD'],
 ])
 const client = createClient(sharedOpts)
 const shopClient = createShopClient(sharedOpts)
@@ -86,6 +94,7 @@ registerOrdersCommands(program, client)
 registerIdeasCommands(program, client)
 registerFeedsCommands(program, client)
 registerAccountCommands(program, client, { httpOpts: sharedOpts })
+registerSignupCommand(program, { httpOpts: sharedOpts })
 registerCatalogueCommands(program, client)
 registerPeersCommands(program, client)
 registerBlogCommands(program, client)
@@ -93,14 +102,21 @@ registerReportCommands(program, client)
 registerResearchCommands(program, client)
 registerActionsCommands(program, client)
 registerShopCommands(program, shopClient)
+registerJobsCommands(program, shopClient)
 registerModulesCommands(program, client)
 registerBookingCommands(program, client)
 registerRepoCommands(program, client)
 registerRestaurantCommands(program, sharedOpts)
+registerOneletrajzCommands(program, sharedOpts)
 registerVaszonCommands(program, sharedOpts, manifest.version)
 registerWebshopCommands(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
+registerAdminCommands(program, sharedOpts)
+registerSupplierCommands(program, sharedOpts)
 registerUpdateCommands(program)
+registerPreviewCommands(program)
+registerAdsCommands(program, client, manifest.version)
+registerVideoCommands(program, sharedOpts)
 registerHelpCommands(program)
 
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes('--json')))
