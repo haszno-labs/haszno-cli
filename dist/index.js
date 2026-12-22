@@ -1587,10 +1587,10 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
       printRunResult(result, `Szab\xE1ly ID=${id2} futott`);
     }
   });
-  rules.command("run-all").description("Az \xF6sszes manu\xE1lisan ind\xEDthat\xF3 szab\xE1ly futtat\xE1sa (write)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (opts, cmd) => {
+  rules.command("run-all").description("Az \xF6sszes bekapcsolt szab\xE1ly futtat\xE1sa (write)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (opts, cmd) => {
     if (!opts.yes) {
       process.stdout.write(
-        `[DRY-RUN] Lefuttatn\xE1nk az \xF6sszes manu\xE1lis szab\xE1lyt.
+        `[DRY-RUN] Lefuttatn\xE1nk az \xF6sszes bekapcsolt szab\xE1lyt.
 V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
 `
       );
@@ -8709,6 +8709,24 @@ function extractServerPrefix(spec) {
     return serverUrl.replace(/\/$/, "");
   }
 }
+function toSpecPath(spec, path4) {
+  const server = extractServerPrefix(spec);
+  if (!/^\/api(\/|$)/.test(server)) return path4;
+  for (; ; ) {
+    const prefix = [server, "/api/v1", "/api"].find((p) => path4.startsWith(p + "/"));
+    if (!prefix) return path4;
+    path4 = path4.slice(prefix.length);
+  }
+}
+function isPlainPath(path4) {
+  if (!path4.startsWith("/") || path4.includes("//")) return false;
+  const probe = path4.replace(/[{}]|[^\x00-\x7f]/g, "x");
+  try {
+    return new URL(probe, "https://haszno.com").pathname === probe;
+  } catch {
+    return false;
+  }
+}
 function deriveRisk(method, op) {
   if (op["x-haszno-risk"]) return op["x-haszno-risk"];
   return method.toLowerCase() === "get" ? "read" : "confirm";
@@ -8822,7 +8840,7 @@ async function cmdApiLs(query, opts) {
 async function cmdApiDescribe(method, path4, opts) {
   const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig });
   const entries = specEntries(spec);
-  const match = findEntry(entries, method, path4);
+  const match = findEntry(entries, method, toSpecPath(spec, path4));
   if (!match) {
     const message = `Ismeretlen v\xE9gpont: ${method.toUpperCase()} ${path4}`;
     failCli(message, 1, { json: opts.json, code: "not_found", human: message });
@@ -8856,6 +8874,13 @@ ${entry.operation.description}`);
 async function cmdApiCall(method, path4, opts) {
   const isTtyFn = opts._isTTY ?? isTTY;
   const askFn = opts._askConfirm ?? askConfirm6;
+  if (!isPlainPath(path4)) {
+    failCli(
+      "\xC9rv\xE9nytelen \xFAtvonal: teljes, egyszer\u0171 alak kell (pl. /network/products). A lek\xE9rdez\xE9si param\xE9tereket a --query kapcsol\xF3val add meg.",
+      1,
+      { json: opts.json, code: "invalid_input" }
+    );
+  }
   let entry = null;
   let pathParams = {};
   let risk = method.toLowerCase() === "get" ? "read" : "confirm";
@@ -8863,6 +8888,7 @@ async function cmdApiCall(method, path4, opts) {
   try {
     const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig });
     serverPrefix = extractServerPrefix(spec);
+    path4 = toSpecPath(spec, path4);
     const entries = specEntries(spec);
     const match = findEntry(entries, method, path4);
     if (match) {
