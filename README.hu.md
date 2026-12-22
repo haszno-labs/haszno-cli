@@ -268,6 +268,7 @@ haszno products list --json | jq '.[] | .name'
 | Kapcsoló | Leírás |
 |---|---|
 | `--json` | Gépi olvasható JSON kimenet |
+| `--fields <a,b.c>` | Csak ezek a mezők maradnak a JSON-kimenetben, pl. `haszno products list --fields id,name`. Lista minden elemére hat, a pont a beágyazott értékhez és listához vezet (`items.sku`), és magától bekapcsolja a `--json`-t. Nem létező névnél figyelmeztet, és kiírja az elérhetőket |
 | `--api-url <url>` | API URL felülírása (env: `HASZNO_API_URL`) |
 | `--api-key <key>` | API kulcs felülírása (env: `HASZNO_API_KEY` vagy `HASZNO_API_TOKEN`) |
 

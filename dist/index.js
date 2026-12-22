@@ -39,7 +39,7 @@ import { Command as Command3, CommanderError } from "commander";
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.16.2",
+  version: "0.17.0",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -579,6 +579,71 @@ function createLegacyClient(opts) {
       comment: notSupportedLegacy("repo.comment")
     }
   };
+}
+
+// src/client/fields.ts
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function parseFields(value) {
+  return [...new Set(value.split(",").map((field) => field.trim()).filter(Boolean))];
+}
+function pickFields(data, fields) {
+  const found = /* @__PURE__ */ new Set();
+  const available = /* @__PURE__ */ new Set();
+  let records = 0;
+  const project = (value2, paths) => {
+    const whole = paths.filter(([path2]) => !path2.length);
+    for (const [, field] of whole) found.add(field);
+    if (whole.length) return value2;
+    if (Array.isArray(value2)) return value2.map((entry) => project(entry, paths));
+    if (!isRecord(value2)) return void 0;
+    const result = {};
+    for (const key of new Set(paths.map(([path2]) => path2[0]))) {
+      if (!Object.hasOwn(value2, key)) continue;
+      const below = project(value2[key], paths.filter(([path2]) => path2[0] === key).map(([path2, field]) => [path2.slice(1), field]));
+      if (below !== void 0) result[key] = below;
+    }
+    return result;
+  };
+  const pick = (item) => {
+    if (!isRecord(item)) return item;
+    records++;
+    for (const key of Object.keys(item)) available.add(key);
+    return project(item, fields.map((field) => [field.split("."), field]));
+  };
+  let value = data;
+  if (Array.isArray(data)) value = data.map(pick);
+  else if (isRecord(data)) {
+    const has = (record, field) => Object.hasOwn(record, field.split(".")[0]);
+    const own = fields.filter((field) => has(data, field));
+    const rest = fields.filter((field) => !has(data, field));
+    const lists = Object.entries(data).filter((entry) => Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isRecord) && !own.some((field) => field.split(".")[0] === entry[0]));
+    const inItems = lists.filter(([, items]) => items.some((item) => rest.some((field) => has(item, field))));
+    if (inItems.length || !own.length && lists.length) {
+      const simple = Object.entries(data).filter(([, entry]) => typeof entry !== "object" || entry === null);
+      const picked = (own.length ? inItems : lists).map(([key, items]) => [key, items.map(pick)]);
+      value = { ...own.length ? pick(data) : Object.fromEntries(simple), ...Object.fromEntries(picked) };
+    } else if (!own.length && isEmptyPage(data)) value = data;
+    else value = pick(data);
+  }
+  return { value, missing: records ? fields.filter((field) => !found.has(field)) : [], available: [...available] };
+}
+var isEmptyPage = (data) => Object.values(data).some((entry) => Array.isArray(entry) && !entry.length) && Object.values(data).every((entry) => typeof entry !== "string");
+function filterOutput(text, fields, warn) {
+  if (!/^\s*[[{]/.test(text)) return text;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  const { value, missing, available } = pickFields(data, fields);
+  if (missing.length) warn(`Figyelmeztet\xE9s: nincs ilyen mez\u0151 a v\xE1laszban: ${missing.join(", ")}. El\xE9rhet\u0151 mez\u0151k: ${available.join(", ")}
+`);
+  return JSON.stringify(value, null, text.trim().includes("\n") ? 2 : 0) + (text.endsWith("\n") ? "\n" : "");
+}
+function filterStdout(fields, stdout = process.stdout) {
+  const write = stdout.write.bind(stdout);
+  stdout.write = ((chunk, ...rest) => write(typeof chunk === "string" ? filterOutput(chunk, fields, (message) => process.stderr.write(message)) : chunk, ...rest));
 }
 
 // src/commands/catalog.ts
@@ -7015,7 +7080,7 @@ var MCP_TOOL_PREFIX = "mcp__haszno__";
 var MAX_PROMPT_CHARS = 8e3;
 var MAX_RESULT_PREVIEW_CHARS = 2e3;
 var MAX_LOG_EVENTS = 4e3;
-var isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+var isRecord2 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 function displayToolName(raw) {
   return raw.startsWith(MCP_TOOL_PREFIX) ? raw.slice(MCP_TOOL_PREFIX.length) : raw;
 }
@@ -7023,7 +7088,7 @@ function isHasznoTool(raw) {
   return raw.startsWith(MCP_TOOL_PREFIX);
 }
 function toolNameOf(call) {
-  const meta = isRecord(call["_meta"]) && isRecord(call["_meta"]["claudeCode"]) ? call["_meta"]["claudeCode"] : void 0;
+  const meta = isRecord2(call["_meta"]) && isRecord2(call["_meta"]["claudeCode"]) ? call["_meta"]["claudeCode"] : void 0;
   const fromMeta = meta && typeof meta["toolName"] === "string" ? meta["toolName"] : void 0;
   if (fromMeta) return fromMeta;
   if (typeof call["name"] === "string") return call["name"];
@@ -7033,7 +7098,7 @@ function resultPreviewOf(rawOutput) {
   let text = "";
   if (typeof rawOutput === "string") text = rawOutput;
   else if (Array.isArray(rawOutput)) {
-    text = rawOutput.map((b) => isRecord(b) && typeof b["text"] === "string" ? b["text"] : "").filter(Boolean).join("\n");
+    text = rawOutput.map((b) => isRecord2(b) && typeof b["text"] === "string" ? b["text"] : "").filter(Boolean).join("\n");
   } else if (rawOutput != null) {
     try {
       text = JSON.stringify(rawOutput);
@@ -7227,12 +7292,12 @@ var VaszonAgent = class {
   }
   // ── Agent → bridge ─────────────────────────────────────────────────────────
   handleRequest(method, params) {
-    if (method !== "session/request_permission" || !isRecord(params) || !isRecord(params["toolCall"])) {
+    if (method !== "session/request_permission" || !isRecord2(params) || !isRecord2(params["toolCall"])) {
       return Promise.reject({ code: -32601, message: "Method not found" });
     }
     const call = params["toolCall"];
     const options2 = (Array.isArray(params["options"]) ? params["options"] : []).filter(
-      (o) => isRecord(o) && typeof o["optionId"] === "string" && typeof o["kind"] === "string"
+      (o) => isRecord2(o) && typeof o["optionId"] === "string" && typeof o["kind"] === "string"
     );
     const rawName = toolNameOf(call);
     const toolId = typeof call["toolCallId"] === "string" ? call["toolCallId"] : "";
@@ -7240,7 +7305,7 @@ var VaszonAgent = class {
       const reject = options2.find((o) => o.kind === "reject_once");
       return Promise.resolve(reject ? { outcome: { outcome: "selected", optionId: reject.optionId } } : { outcome: { outcome: "cancelled" } });
     }
-    const input = isRecord(call["rawInput"]) ? call["rawInput"] : {};
+    const input = isRecord2(call["rawInput"]) ? call["rawInput"] : {};
     this.upsertTool(toolId, rawName, { input });
     return new Promise((resolve2) => {
       this.permissions.set(toolId, { options: options2, resolve: resolve2 });
@@ -7248,23 +7313,23 @@ var VaszonAgent = class {
     });
   }
   handleNotification(method, params) {
-    if (!isRecord(params)) return;
+    if (!isRecord2(params)) return;
     if (method === "auth/status_update") {
       const accounts = Array.isArray(params["accounts"]) ? params["accounts"] : [];
-      const active = accounts.find((a) => isRecord(a) && a["active"] === true) ?? accounts[0];
+      const active = accounts.find((a) => isRecord2(a) && a["active"] === true) ?? accounts[0];
       if (params["state"] === "authenticated") {
-        this.setState({ account: isRecord(active) && typeof active["label"] === "string" ? active["label"] : null });
+        this.setState({ account: isRecord2(active) && typeof active["label"] === "string" ? active["label"] : null });
       } else if (params["state"] === "unauthenticated") {
         this.setState({ state: "auth_required", command: CLAUDE_LOGIN_COMMAND, detail: null, account: null });
       }
       return;
     }
-    if (method !== "session/update" || !isRecord(params["update"])) return;
+    if (method !== "session/update" || !isRecord2(params["update"])) return;
     const update = params["update"];
     const kind = update["sessionUpdate"];
     if (kind === "agent_message_chunk") {
       const content = update["content"];
-      if (isRecord(content) && content["type"] === "text" && typeof content["text"] === "string" && content["text"]) {
+      if (isRecord2(content) && content["type"] === "text" && typeof content["text"] === "string" && content["text"]) {
         this.emit({ type: "text", messageId: typeof update["messageId"] === "string" ? update["messageId"] : "", text: content["text"] });
       }
       return;
@@ -7274,7 +7339,7 @@ var VaszonAgent = class {
       if (!toolId) return;
       const rawName = toolNameOf(update);
       const patch2 = {};
-      if (isRecord(update["rawInput"])) patch2.input = update["rawInput"];
+      if (isRecord2(update["rawInput"])) patch2.input = update["rawInput"];
       if (update["status"] === "completed") patch2.status = "ok";
       else if (update["status"] === "failed") patch2.status = "error";
       if (update["rawOutput"] !== void 0) patch2.resultPreview = resultPreviewOf(update["rawOutput"]);
@@ -7967,13 +8032,13 @@ function reduceBridgeEvent(state, event) {
   }
   return state;
 }
-var isRecord2 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+var isRecord3 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 function asVersion(v) {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 function widgetTypes(raw) {
   if (!Array.isArray(raw)) return null;
-  return raw.map((w) => typeof w === "string" ? w : isRecord2(w) ? String(w["label"] ?? w["type"] ?? w["name"] ?? "") : "").filter((t) => t.length > 0);
+  return raw.map((w) => typeof w === "string" ? w : isRecord3(w) ? String(w["label"] ?? w["type"] ?? w["name"] ?? "") : "").filter((t) => t.length > 0);
 }
 function parseJson2(text) {
   if (!text) return null;
@@ -7986,7 +8051,7 @@ function parseJson2(text) {
 function applyPages(state, listPagesJson, inspectJson) {
   let next = state;
   const list = parseJson2(listPagesJson);
-  const rawPages = Array.isArray(list) ? list : isRecord2(list) ? list["pages"] ?? list["items"] : null;
+  const rawPages = Array.isArray(list) ? list : isRecord3(list) ? list["pages"] ?? list["items"] : null;
   if (listPagesJson !== null) {
     if (!Array.isArray(rawPages)) {
       next = systemLine(next, "Az oldalak list\xE1ja ismeretlen form\xE1tum\xFA \u2014 a r\xE9gi lista marad.");
@@ -7994,7 +8059,7 @@ function applyPages(state, listPagesJson, inspectJson) {
       const previous = new Map(state.pages.map((p) => [p.slug, p.widgets]));
       const pages = [];
       for (const item of rawPages) {
-        if (!isRecord2(item)) continue;
+        if (!isRecord3(item)) continue;
         const slug = String(item["page"] ?? item["slug"] ?? item["name"] ?? "");
         if (!slug) continue;
         pages.push({ slug, title: String(item["title"] ?? slug), widgets: widgetTypes(item["widgets"] ?? item["sections"]) ?? previous.get(slug) ?? [] });
@@ -8005,13 +8070,13 @@ function applyPages(state, listPagesJson, inspectJson) {
         ...next,
         pages,
         selectedPage: keep >= 0 ? keep : Math.max(0, Math.min(state.selectedPage, pages.length - 1)),
-        draftVersion: isRecord2(list) ? asVersion(list["draftVersion"]) ?? next.draftVersion : next.draftVersion,
-        baseVersion: isRecord2(list) ? asVersion(list["baseVersion"]) ?? next.baseVersion : next.baseVersion
+        draftVersion: isRecord3(list) ? asVersion(list["draftVersion"]) ?? next.draftVersion : next.draftVersion,
+        baseVersion: isRecord3(list) ? asVersion(list["baseVersion"]) ?? next.baseVersion : next.baseVersion
       };
     }
   }
   const inspect = parseJson2(inspectJson);
-  if (isRecord2(inspect)) {
+  if (isRecord3(inspect)) {
     const widgets = widgetTypes(inspect["widgets"] ?? inspect["sections"]);
     const slug = typeof inspect["page"] === "string" ? inspect["page"] : next.pages[next.selectedPage]?.slug;
     if (widgets && slug) next = { ...next, pages: next.pages.map((p) => p.slug === slug ? { ...p, widgets } : p) };
@@ -8110,11 +8175,11 @@ ${text}`;
 }
 function extractNote(text) {
   const parsed = parseJson2(text);
-  return isRecord2(parsed) && typeof parsed["note"] === "string" ? parsed["note"] : null;
+  return isRecord3(parsed) && typeof parsed["note"] === "string" ? parsed["note"] : null;
 }
 function extractUrl(text) {
   const parsed = parseJson2(text);
-  if (isRecord2(parsed)) {
+  if (isRecord3(parsed)) {
     for (const k of ["previewUrl", "url"]) if (typeof parsed[k] === "string") return parsed[k];
   }
   return /https?:\/\/[^\s"'<>]+/.exec(text)?.[0] ?? null;
@@ -10009,7 +10074,7 @@ function registerHelpCommands(program2) {
 }
 
 // src/index.ts
-var program = new Command3().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
+var program = new Command3().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--fields <fields>", "keep only these fields of the JSON output, e.g. id,name,current.marginPct (implies --json)").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -10063,6 +10128,7 @@ registerAdsCommands(program, client, package_default.version);
 registerVideoCommands(program, sharedOpts);
 registerHelpCommands(program);
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes("--json")));
+program.on("option:fields", () => program.setOptionValue("json", true));
 function commandPath(action) {
   const parts = [];
   let cmd = action;
@@ -10091,6 +10157,11 @@ program.hook("preAction", (_owner, action) => {
   const path2 = commandPath(action);
   target = path2.join(".");
   setCurrentCommandPath(`cli ${path2.join(" ")}`.trimEnd());
+  const { fields } = program.opts();
+  if (fields === void 0) return;
+  const names = parseFields(fields);
+  if (!names.length) failCli("A --fields ut\xE1n legal\xE1bb egy mez\u0151nevet adj meg, p\xE9ld\xE1ul: --fields id,name", 2, { json: true });
+  if (target !== "ads.mcp") filterStdout(names);
 });
 async function run() {
   let result;
