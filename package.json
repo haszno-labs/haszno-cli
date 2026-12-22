@@ -1,6 +1,6 @@
 {
   "name": "@haszno/cli",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "Haszno CLI — query and act on your dropshipping data from the terminal",
   "license": "MIT",
   "type": "module",
@@ -24,6 +24,8 @@
   ],
   "scripts": {
     "build": "tsup",
+    "bump": "npm version patch --no-git-tag-version && npm run build",
+    "bump:minor": "npm version minor --no-git-tag-version && npm run build",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests"
