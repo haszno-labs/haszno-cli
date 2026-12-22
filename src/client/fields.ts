@@ -4,12 +4,11 @@
  * It works on what a command writes to stdout, so it covers every command, whichever way it prints its JSON.
  * Text that is not one complete JSON object or array passes through unchanged. Errors go to stderr and stay complete.
  *
- * - Array: every item keeps the named fields.
- * - Record: it keeps the named fields and nothing else, so personal data that was not asked for stays out.
- * - Page, an object without an `id` that holds a list ({ items: [...], total }): the items keep the named fields.
- *   The simple values stay, and so do lists that have none of the names (errors).
- *
- * Dots reach nested values and lists: `current.marginPct`, `items.sku`.
+ * The result holds the named fields and nothing else, so personal data that was not asked for stays out:
+ * - In an array, of every item.
+ * - In an object, its own fields. Names that it does not have are looked up in the items of its lists, so
+ *   `id` works on { items: [...], total } too. Add `total` to keep that as well.
+ * - Dots reach nested values and lists: `current.marginPct`, `items.sku`.
  */
 type Json = Record<string, unknown>
 
@@ -21,59 +20,57 @@ export function parseFields(value: string): string[] {
 
 export function pickFields(data: unknown, fields: string[]): { value: unknown; missing: string[]; available: string[] } {
   const found = new Set<string>()
+  const absent = new Set<string>()
+  const maybe = new Set<string>()
   const available = new Set<string>()
-  let records = 0
 
   /** `paths` are the rest of the field names below `value`, each with the full name it came from. */
   const project = (value: unknown, paths: [string[], string][]): unknown => {
-    // An empty value does not mean that the name is wrong.
-    const empty = value === null || (Array.isArray(value) && !value.length)
-    for (const [path, field] of paths) if (empty || !path.length) found.add(field)
-    if (empty) return value
+    for (const [path, field] of paths) if (!path.length) found.add(field)
     let result: unknown
+    if (value === null || (Array.isArray(value) && !value.length)) {
+      // An empty value does not show whether the name is right.
+      for (const [, field] of paths) maybe.add(field)
+      return value
+    }
     if (Array.isArray(value)) result = value.map((entry) => project(entry, paths)).filter((entry) => entry !== undefined)
     else if (isRecord(value)) {
       const picked: Json = {}
       for (const key of new Set(paths.flatMap(([path]) => path.slice(0, 1)))) {
-        if (!Object.hasOwn(value, key)) continue
-        const below = project(value[key], paths.filter(([path]) => path[0] === key).map(([path, field]) => [path.slice(1), field]))
-        if (below !== undefined) picked[key] = below
+        const below = paths.filter(([path]) => path[0] === key)
+        const part = Object.hasOwn(value, key) ? project(value[key], below.map(([path, field]) => [path.slice(1), field])) : undefined
+        if (part === undefined) for (const [, field] of below) absent.add(field)
+        else picked[key] = part
       }
       result = picked
     }
     return paths.some(([path]) => !path.length) ? value : result
   }
-  const paths = fields.map((field): [string[], string] => [field.split('.'), field])
   const pick = (item: unknown): unknown => {
     if (!isRecord(item)) return item
-    records++
     for (const key of Object.keys(item)) available.add(key)
-    return project(item, paths)
+    return project(item, fields.map((field) => [field.split('.'), field]))
   }
 
   let value: unknown = data
   if (Array.isArray(data)) value = data.map(pick)
   else if (isRecord(data)) {
-    const lists = Object.entries(data).filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
-    value = !lists.length || Object.hasOwn(data, 'id') ? pick(data) : pickPage(data, lists)
-  }
-
-  function pickPage(page: Json, lists: [string, unknown[]][]): Json {
-    const named = (record: unknown) => isRecord(record) && paths.some(([path]) => Object.hasOwn(record, path[0]!))
-    const own = project(page, paths) as Json
-    const withNames = lists.filter(([key, items]) => !Object.hasOwn(own, key) && items.some(named)).map(([key]) => key)
-    // No name fits anything: filter all lists, so that the warning can say which fields the items have.
-    const targets = withNames.length || Object.keys(own).length ? withNames : lists.map(([key]) => key)
-    const result: Json = {}
-    for (const [key, entry] of Object.entries(page)) {
-      if (Object.hasOwn(own, key)) result[key] = own[key]
-      else if (targets.includes(key)) result[key] = (entry as unknown[]).map(pick)
-      else if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) result[key] = entry
+    const has = (record: unknown, field: string) => isRecord(record) && Object.hasOwn(record, field.split('.')[0]!)
+    const others = fields.filter((field) => !has(data, field))
+    const result = pick(data) as Json
+    for (const [key, list] of others.length ? Object.entries(data) : []) {
+      if (!Array.isArray(list) || Object.hasOwn(result, key)) continue
+      if (!list.length) {
+        // The names may belong to its items, and scripts read `.items` of an empty page too.
+        result[key] = list
+        for (const field of others) { absent.delete(field); maybe.add(field) }
+      } else if (list.some((item) => others.some((field) => has(item, field)))) result[key] = list.map(pick)
+      else for (const item of list) if (isRecord(item)) for (const name of Object.keys(item)) available.add(name)
     }
-    return result
+    value = result
   }
-  // An empty list says nothing about which fields exist.
-  return { value, missing: records ? fields.filter((field) => !found.has(field)) : [], available: [...available] }
+  const missing = fields.filter((field) => !found.has(field) && (absent.has(field) || (!maybe.has(field) && available.size > 0)))
+  return { value, missing, available: [...available] }
 }
 
 /** Filters one piece of output. Keeps the layout: indented stays indented, one line stays one line. */

@@ -588,52 +588,55 @@ function parseFields(value) {
 }
 function pickFields(data, fields) {
   const found = /* @__PURE__ */ new Set();
+  const absent = /* @__PURE__ */ new Set();
+  const maybe = /* @__PURE__ */ new Set();
   const available = /* @__PURE__ */ new Set();
-  let records = 0;
-  const project = (value2, paths2) => {
-    const empty = value2 === null || Array.isArray(value2) && !value2.length;
-    for (const [path2, field] of paths2) if (empty || !path2.length) found.add(field);
-    if (empty) return value2;
+  const project = (value2, paths) => {
+    for (const [path2, field] of paths) if (!path2.length) found.add(field);
     let result;
-    if (Array.isArray(value2)) result = value2.map((entry) => project(entry, paths2)).filter((entry) => entry !== void 0);
+    if (value2 === null || Array.isArray(value2) && !value2.length) {
+      for (const [, field] of paths) maybe.add(field);
+      return value2;
+    }
+    if (Array.isArray(value2)) result = value2.map((entry) => project(entry, paths)).filter((entry) => entry !== void 0);
     else if (isRecord(value2)) {
       const picked = {};
-      for (const key of new Set(paths2.flatMap(([path2]) => path2.slice(0, 1)))) {
-        if (!Object.hasOwn(value2, key)) continue;
-        const below = project(value2[key], paths2.filter(([path2]) => path2[0] === key).map(([path2, field]) => [path2.slice(1), field]));
-        if (below !== void 0) picked[key] = below;
+      for (const key of new Set(paths.flatMap(([path2]) => path2.slice(0, 1)))) {
+        const below = paths.filter(([path2]) => path2[0] === key);
+        const part = Object.hasOwn(value2, key) ? project(value2[key], below.map(([path2, field]) => [path2.slice(1), field])) : void 0;
+        if (part === void 0) for (const [, field] of below) absent.add(field);
+        else picked[key] = part;
       }
       result = picked;
     }
-    return paths2.some(([path2]) => !path2.length) ? value2 : result;
+    return paths.some(([path2]) => !path2.length) ? value2 : result;
   };
-  const paths = fields.map((field) => [field.split("."), field]);
   const pick = (item) => {
     if (!isRecord(item)) return item;
-    records++;
     for (const key of Object.keys(item)) available.add(key);
-    return project(item, paths);
+    return project(item, fields.map((field) => [field.split("."), field]));
   };
   let value = data;
   if (Array.isArray(data)) value = data.map(pick);
   else if (isRecord(data)) {
-    const lists = Object.entries(data).filter((entry) => Array.isArray(entry[1]));
-    value = !lists.length || Object.hasOwn(data, "id") ? pick(data) : pickPage(data, lists);
-  }
-  function pickPage(page, lists) {
-    const named = (record) => isRecord(record) && paths.some(([path2]) => Object.hasOwn(record, path2[0]));
-    const own = project(page, paths);
-    const withNames = lists.filter(([key, items]) => !Object.hasOwn(own, key) && items.some(named)).map(([key]) => key);
-    const targets = withNames.length || Object.keys(own).length ? withNames : lists.map(([key]) => key);
-    const result = {};
-    for (const [key, entry] of Object.entries(page)) {
-      if (Object.hasOwn(own, key)) result[key] = own[key];
-      else if (targets.includes(key)) result[key] = entry.map(pick);
-      else if (typeof entry !== "object" || entry === null || Array.isArray(entry)) result[key] = entry;
+    const has = (record, field) => isRecord(record) && Object.hasOwn(record, field.split(".")[0]);
+    const others = fields.filter((field) => !has(data, field));
+    const result = pick(data);
+    for (const [key, list] of others.length ? Object.entries(data) : []) {
+      if (!Array.isArray(list) || Object.hasOwn(result, key)) continue;
+      if (!list.length) {
+        result[key] = list;
+        for (const field of others) {
+          absent.delete(field);
+          maybe.add(field);
+        }
+      } else if (list.some((item) => others.some((field) => has(item, field)))) result[key] = list.map(pick);
+      else for (const item of list) if (isRecord(item)) for (const name of Object.keys(item)) available.add(name);
     }
-    return result;
+    value = result;
   }
-  return { value, missing: records ? fields.filter((field) => !found.has(field)) : [], available: [...available] };
+  const missing = fields.filter((field) => !found.has(field) && (absent.has(field) || !maybe.has(field) && available.size > 0));
+  return { value, missing, available: [...available] };
 }
 function filterOutput(text, fields, warn) {
   if (!/^\s*[[{]/.test(text)) return text;
