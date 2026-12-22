@@ -28,7 +28,7 @@ async function run(args: string[], impl: typeof fetch = answer) {
   const fetch = vi.fn<typeof globalThis.fetch>(impl)
   const program = new Command('haszno').option('--json').exitOverride()
   configureCliErrors(() => program.opts().json === true, [])
-  registerDocsCommands(program, { fetch })
+  registerDocsCommands(program, { fetch, cacheDir: null })
   await program.parseAsync(['docs', ...args], { from: 'user' }).catch((error: Error) => {
     if (error.message !== 'exit') throw error
   })

@@ -4,12 +4,20 @@
  *   haszno docs search <query> [--lang hu|en|sk|de|ro] [--limit n]
  *   haszno docs read <page> [--section <id>] [--lang …]
  *   haszno docs list [--lang …]
+ *   haszno docs open [page|query] [--print]
  *
  * The source is docs-index.json and the Markdown mirrors. Only the fixed docs host is called, the language and
  * the page slug of a URL come from the index, and no credential is ever sent. The text is reference data.
+ *
+ * Downloads are cached (~/.cache/haszno/docs), revalidated with their ETag after an hour, and used as they
+ * are when the host cannot be reached.
  */
 import { type Command, InvalidArgumentError, Option } from 'commander'
 import { stripVTControlCharacters } from 'node:util'
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
+import { openUrl } from '../client/open.js'
 import { failCli } from '../client/cli-error.js'
 
 const HOST = 'https://docs.haszno.com'
@@ -32,15 +40,71 @@ class DocsError extends Error {
 const clean = (value: string) => stripVTControlCharacters(value).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, '')
 const oneLine = (value: string) => clean(String(value ?? '')).replace(/\s+/g, ' ')
 
-async function download(path: string, fetchFn: typeof fetch): Promise<string> {
+/** Where downloads are kept; `dir` null turns the cache off. */
+interface Cache { fetch: typeof fetch; dir: string | null; refresh: boolean; noted?: boolean }
+interface Cached { fetchedAt: number; etag?: string; body: string }
+
+const FRESH_MS = 60 * 60_000
+
+export function defaultDocsCacheDir(env: NodeJS.ProcessEnv = process.env): string {
+  const base = env['XDG_CACHE_HOME']
+  return join(base && isAbsolute(base) ? base : join(homedir(), '.cache'), 'haszno', 'docs')
+}
+
+const cacheFile = (dir: string, path: string) => join(dir, path.slice(1).replace(/[^a-z0-9.-]/gi, '_') + '.json')
+
+/** A missing, oversized, unreadable or invalid cache entry counts as none. */
+function readCache(dir: string, path: string, valid: (body: string) => boolean): Cached | undefined {
+  try {
+    const file = cacheFile(dir, path)
+    if (statSync(file).size > 3 * MAX_DOCS_BYTES) return undefined
+    const entry = JSON.parse(readFileSync(file, 'utf8')) as Cached
+    if (typeof entry?.body !== 'string' || typeof entry.fetchedAt !== 'number' || !valid(entry.body)) return undefined
+    return { fetchedAt: entry.fetchedAt, body: entry.body, etag: typeof entry.etag === 'string' ? entry.etag : undefined }
+  } catch {
+    return undefined
+  }
+}
+
+function writeCache(dir: string, path: string, entry: Cached): void {
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const file = cacheFile(dir, path)
+    writeFileSync(`${file}.${process.pid}`, JSON.stringify(entry), { mode: 0o600 })
+    renameSync(`${file}.${process.pid}`, file)
+  } catch {
+    // the cache is only a convenience
+  }
+}
+
+async function download(path: string, cache: Cache, valid: (body: string) => boolean = () => true): Promise<string> {
   const unavailable = (reason: string) =>
     new DocsError(`A dokumentáció nem érhető el (${reason}). Próbáld később, vagy nyisd meg böngészőben: ${HOST}/`)
+  const cached = cache.dir ? readCache(cache.dir, path, valid) : undefined
+  const age = cached ? Date.now() - cached.fetchedAt : Infinity
+  if (cached && !cache.refresh && age >= 0 && age < FRESH_MS) return cached.body
+
+  const offline = (reason: string): string => {
+    if (!cached) throw unavailable(reason)
+    if (!cache.noted) process.stderr.write(`Megjegyzés: a dokumentáció most nem érhető el (${reason}); a helyi másolatot használom.\n`)
+    cache.noted = true
+    return cached.body
+  }
   try {
     // No Authorization or API key here: the documentation is public.
-    const response = await fetchFn(HOST + path, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) })
+    const response = await cache.fetch(HOST + path, {
+      redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS),
+      ...(cached?.etag && !cache.refresh ? { headers: { 'If-None-Match': cached.etag } } : {}),
+    })
+    if (response.status === 304 && cached && cache.dir) {
+      writeCache(cache.dir, path, { ...cached, fetchedAt: Date.now() })
+      return cached.body
+    }
     if (!response.ok) {
       await response.body?.cancel()
-      throw unavailable(`HTTP ${response.status}: ${HOST}${path}`)
+      const reason = `HTTP ${response.status}: ${HOST}${path}`
+      if (response.status === 429 || response.status >= 500) return offline(reason)
+      throw unavailable(reason)
     }
     const chunks: Uint8Array[] = []
     let size = 0
@@ -55,22 +119,29 @@ async function download(path: string, fetchFn: typeof fetch): Promise<string> {
       }
       chunks.push(value)
     }
-    return Buffer.concat(chunks).toString('utf8')
+    const body = Buffer.concat(chunks).toString('utf8')
+    if (cache.dir && valid(body)) {
+      writeCache(cache.dir, path, { fetchedAt: Date.now(), etag: response.headers.get('etag') ?? undefined, body })
+    }
+    return body
   } catch (error) {
     if (error instanceof DocsError) throw error
-    throw unavailable(error instanceof Error && error.name === 'TimeoutError' ? 'időtúllépés' : 'hálózati hiba')
+    return offline(error instanceof Error && error.name === 'TimeoutError' ? 'időtúllépés' : 'hálózati hiba')
   }
 }
 
-async function loadPages(lang: string, fetchFn: typeof fetch): Promise<Page[]> {
-  const text = await download('/docs-index.json', fetchFn)
-  let languages: Record<string, unknown>
+function parseIndex(text: string): Record<string, unknown> | undefined {
   try {
-    languages = (JSON.parse(text) as { languages: Record<string, unknown> }).languages
-    if (!languages || typeof languages !== 'object') throw new Error()
+    const languages = (JSON.parse(text) as { languages: unknown }).languages
+    return languages && typeof languages === 'object' ? (languages as Record<string, unknown>) : undefined
   } catch {
-    throw new DocsError('A dokumentáció indexe nem olvasható.')
+    return undefined
   }
+}
+
+async function loadPages(lang: string, cache: Cache): Promise<Page[]> {
+  const languages = parseIndex(await download('/docs-index.json', cache, (body) => parseIndex(body) !== undefined))
+  if (!languages) throw new DocsError('A dokumentáció indexe nem olvasható.')
   const list = Object.hasOwn(languages, lang) ? languages[lang] : undefined
   if (!Array.isArray(list)) {
     throw new DocsError(`Ezen a nyelven nincs dokumentáció: ${lang}. Elérhető: ${oneLine(Object.keys(languages).join(', '))}`, true)
@@ -79,7 +150,7 @@ async function loadPages(lang: string, fetchFn: typeof fetch): Promise<Page[]> {
   return (list as Page[]).filter((page) => /^[a-z0-9][a-z0-9-]*$/.test(page?.slug) && Array.isArray(page.sections))
 }
 
-const loadMarkdown = (lang: string, page: Page, fetchFn: typeof fetch) => download(`/${lang}/${page.slug}.md`, fetchFn)
+const loadMarkdown = (lang: string, page: Page, cache: Cache) => download(`/${lang}/${page.slug}.md`, cache)
 
 /**
  * Splits a Markdown mirror by its h2/h3 headings, ignoring "#" lines inside code fences. The mirrors carry
@@ -123,10 +194,10 @@ const plainText = (markdown: string) => markdown
   .trim()
 
 /** Same ranking as the hosted haszno_docs_search tool: page title, then section heading, then text. */
-async function search(query: string, lang: string, limit: number, fetchFn: typeof fetch) {
-  const pages = await loadPages(lang, fetchFn)
+async function search(query: string, lang: string, limit: number, cache: Cache) {
+  const pages = await loadPages(lang, cache)
   const entries = (await Promise.all(pages.map(async (page) => {
-    const { intro, blocks } = split(await loadMarkdown(lang, page, fetchFn), page.sections)
+    const { intro, blocks } = split(await loadMarkdown(lang, page, cache), page.sections)
     const parts: Array<{ section?: Section; text: string }> = [
       { text: plainText(intro) },
       ...blocks.map((block) => ({ section: block as Section, text: plainText(block.own) })),
@@ -173,13 +244,13 @@ async function search(query: string, lang: string, limit: number, fetchFn: typeo
   return { lang, total: 0, results: [] }
 }
 
-async function readPage(slug: string, anchor: string | undefined, lang: string, fetchFn: typeof fetch) {
-  const pages = await loadPages(lang, fetchFn)
+async function readPage(slug: string, anchor: string | undefined, lang: string, cache: Cache) {
+  const pages = await loadPages(lang, cache)
   const page = pages.find((p) => p.slug === slug)
   if (!page) {
     throw new DocsError(`Ismeretlen oldal: ${oneLine(slug)}. Érvényes oldalak: ${pages.map((p) => p.slug).join(', ')}`, true)
   }
-  const markdown = await loadMarkdown(lang, page, fetchFn)
+  const markdown = await loadMarkdown(lang, page, cache)
   const id = anchor?.replace(/^#/, '')
   const blocks = id === undefined ? [] : split(markdown, page.sections).blocks
   const block = blocks.find((b) => b.id === id)
@@ -198,21 +269,55 @@ async function readPage(slug: string, anchor: string | undefined, lang: string, 
 
 const langOption = () => new Option('--lang <lang>', 'a dokumentáció nyelve').choices(LANGS).default('hu')
 
-export function registerDocsCommands(program: Command, { fetch: fetchFn }: { fetch?: typeof fetch } = {}): void {
+/** Only https pages of haszno.com and its documentation host are ever handed to the browser. */
+export function hasznoPageUrl(value: unknown): string | undefined {
+  try {
+    const url = new URL(String(value))
+    const ok = url.protocol === 'https:' && ['haszno.com', 'docs.haszno.com'].includes(url.hostname) && !url.username && !url.password && !url.port
+    return ok ? url.href : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The page named by slug (optionally `slug#section`), else the best search hit. */
+async function findPage(target: string | undefined, lang: string, cache: Cache): Promise<string> {
+  let found: unknown = `${HOST}/`
+  if (target) {
+    const [slug = '', anchor] = target.split('#', 2)
+    const page = (await loadPages(lang, cache)).find((p) => p.slug === slug)
+    if (page) found = anchor ? page.sections.find((s) => s.id === anchor)?.url : page.html
+    else found = (await search(target, lang, 1, cache)).results[0]?.url
+    if (!found) throw new DocsError(`Nincs ilyen oldal vagy találat: ${oneLine(target)}. Az oldalak listája: haszno docs list`, true)
+  }
+  const url = hasznoPageUrl(found)
+  if (!url) throw new DocsError('A dokumentáció indexe nem haszno.com címet adott; nem nyitom meg.')
+  return url
+}
+
+export interface DocsOptions {
+  fetch?: typeof fetch
+  /** Cache folder; null turns the cache off. */
+  cacheDir?: string | null
+  open?: (url: string) => Promise<boolean>
+}
+
+export function registerDocsCommands(program: Command, { fetch: fetchFn, cacheDir = defaultDocsCacheDir(), open = openUrl }: DocsOptions = {}): void {
   const docs = program.command('docs').description('A fejlesztői dokumentáció (docs.haszno.com) keresése és olvasása')
 
   /** Loads, then prints: JSON with --json, otherwise the human form with control characters removed. */
-  const run = async <T>(cmd: Command, load: (fetchFn: typeof fetch) => Promise<T>, human: (result: T) => string) => {
+  const run = async <T>(cmd: Command, load: (cache: Cache) => Promise<T>, human: (result: T) => string) => {
     const json = cmd.optsWithGlobals().json === true
     let result: T
     try {
-      result = await load(fetchFn ?? fetch)
+      result = await load({ fetch: fetchFn ?? fetch, dir: cacheDir, refresh: cmd.opts().refresh === true })
     } catch (error) {
       const invalid = error instanceof DocsError && error.invalid
       return failCli(error, invalid ? 2 : 1, { json, code: invalid ? 'invalid_input' : 'docs_unavailable' })
     }
     process.stdout.write((json ? JSON.stringify(result) : clean(human(result))) + '\n')
   }
+  const refresh = ['--refresh', 'a helyi másolat frissítése'] as const
 
   docs.command('search <query>')
     .description('Keresés a dokumentációban; minden szónak szerepelnie kell')
@@ -222,10 +327,11 @@ export function registerDocsCommands(program: Command, { fetch: fetchFn }: { fet
       if (!/^\d+$/.test(value) || n < 1 || n > 20) throw new InvalidArgumentError('A limit 1 és 20 közötti egész szám.')
       return n
     }, 8)
+    .option(...refresh)
     .action(async (query: string, opts: { lang: string; limit: number }, cmd: Command) => {
       const q = query.trim()
       if (!q || q.length > 200) return failCli('A keresés 1–200 karakter lehet.', 2, { json: cmd.optsWithGlobals().json === true })
-      await run(cmd, (f) => search(q, opts.lang, opts.limit, f), ({ results }) => results.length
+      await run(cmd, (c) => search(q, opts.lang, opts.limit, c), ({ results }) => results.length
         ? results.map((r) => [
           oneLine(r.title),
           `  haszno docs read ${r.page}${r.section ? ` --section ${oneLine(r.section)}` : ''}${opts.lang === 'hu' ? '' : ` --lang ${opts.lang}`}`,
@@ -239,17 +345,29 @@ export function registerDocsCommands(program: Command, { fetch: fetchFn }: { fet
     .description('Egy oldal vagy szakasz Markdownként (csőbe irányítható)')
     .option('--section <id>', 'csak egy szakasz (az URL horgonya)')
     .addOption(langOption())
+    .option(...refresh)
     .action((page: string, opts: { section?: string; lang: string }, cmd: Command) =>
-      run(cmd, (f) => readPage(page, opts.section, opts.lang, f), (result) => result.markdown.trimEnd()))
+      run(cmd, (c) => readPage(page, opts.section, opts.lang, c), (result) => result.markdown.trimEnd()))
 
   docs.command('list')
     .description('Az elérhető oldalak')
     .addOption(langOption())
-    .action((opts: { lang: string }, cmd: Command) => run(cmd, async (f) => ({
+    .option(...refresh)
+    .action((opts: { lang: string }, cmd: Command) => run(cmd, async (c) => ({
       lang: opts.lang,
-      pages: (await loadPages(opts.lang, f)).map((p) => ({
+      pages: (await loadPages(opts.lang, c)).map((p) => ({
         page: p.slug, title: p.title, description: p.description, group: p.group, url: p.html,
         sections: p.sections.map((s) => s.id),
       })),
     }), ({ pages }) => pages.map((p) => `${p.page} — ${oneLine(p.title)}`).join('\n')))
+
+  docs.command('open [page]')
+    .description('Egy dokumentációs oldal megnyitása böngészőben (oldalnév, oldal#szakasz vagy keresés)')
+    .addOption(langOption())
+    .option('--print', 'csak a cím kiírása')
+    .option(...refresh)
+    .action((target: string | undefined, opts: { lang: string; print?: boolean }, cmd: Command) => run(cmd, async (c) => {
+      const url = await findPage(target?.trim().slice(0, 200), opts.lang, c)
+      return { url, opened: opts.print ? false : await open(url) }
+    }, ({ url, opened }) => (opened ? `Megnyitva: ${url}` : url)))
 }

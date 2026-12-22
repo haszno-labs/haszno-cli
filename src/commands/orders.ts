@@ -7,13 +7,16 @@
  *   haszno orders show <id>             show one order with items and event log
  *   haszno orders ship <id>             mark an order as shipped (write, requires --yes)
  *   haszno orders demo                  create a demo order (demo mode only, requires --yes)
+ *   haszno orders watch [--interval s]  print new orders as they arrive (read-only)
  *
  * Exit codes:
  *   0  success
  *   1  runtime error (API error, order not found, …)
  *   2  usage error (missing required argument, bad flag value, …)
  */
-import { exitCli, failCli } from '../client/cli-error.js'
+import { exitCli, failCli, redactSecrets } from '../client/cli-error.js'
+import { HasznoApiError } from '../client/error.js'
+import { stripVTControlCharacters } from 'node:util'
 import { Command } from 'commander'
 import type { HasznoClient, Order } from '../client/index.js'
 
@@ -114,12 +117,93 @@ async function interactiveConfirm(question: string): Promise<boolean> {
   })
 }
 
+// ---- watch ------------------------------------------------------------------
+
+const MIN_INTERVAL_S = 15
+const MAX_BACKOFF_MS = 15 * 60_000
+
+/** Sleeps, or returns at once when the watch is stopped. */
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done)
+  })
+}
+
+/** Customer names and ids come from outside: no control characters reach the terminal. */
+const safe = (value: string) => stripVTControlCharacters(String(value)).replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+
+/** 429, 5xx and network errors are worth another try; any other answer is not. */
+const temporary = (error: unknown) => !(error instanceof HasznoApiError) || error.status === 429 || error.status >= 500
+
+async function watchOrders(client: HasznoClient, intervalMs: number, json: boolean, sleep: typeof abortableSleep): Promise<void> {
+  const stop = new AbortController()
+  const onSignal = () => stop.abort()
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
+  const stopped = new Promise<undefined>((resolve) => stop.signal.addEventListener('abort', () => resolve(undefined)))
+
+  let seen: Set<number> | undefined
+  let failures = 0
+  try {
+    while (!stop.signal.aborted) {
+      let delay = intervalMs
+      try {
+        const list = await Promise.race([client.orders.list(), stopped])
+        if (!list) break
+        failures = 0
+        if (!seen) {
+          // The orders that already exist are not news.
+          seen = new Set(list.map((o) => o.id))
+          process.stderr.write(`Figyelés ${intervalMs / 1000} másodpercenként (${seen.size} meglévő rendelés). Leállítás: Ctrl-C\n`)
+        } else {
+          for (const order of [...list].sort((a, b) => a.id - b.id)) {
+            if (seen.has(order.id)) continue
+            seen.add(order.id)
+            process.stdout.write((json
+              ? JSON.stringify(order)
+              : `${statusEmoji(order.status)} #${order.id}  ${safe(order.externalId)}  ${safe(order.customerName)}  ${fmt(order.totalGross)}  ${new Date(order.createdAt).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' })}`) + '\n')
+          }
+        }
+      } catch (error) {
+        if (!temporary(error)) failCli(error, 1, { json })
+        failures++
+        const asked = error instanceof HasznoApiError ? (error.retryAfterMs ?? 0) : 0
+        // Capped so that a very large Retry-After cannot overflow the timer.
+        delay = Math.min(Math.max(asked, Math.min(intervalMs * 2 ** failures, MAX_BACKOFF_MS)), 24 * 3_600_000)
+        const reason = redactSecrets(error instanceof Error ? error.message : String(error))
+        process.stderr.write(`A lekérés nem sikerült (${reason}). Újra ${Math.round(delay / 1000)} másodperc múlva.\n`)
+      }
+      await sleep(delay, stop.signal)
+    }
+  } finally {
+    process.removeListener('SIGINT', onSignal)
+    process.removeListener('SIGTERM', onSignal)
+  }
+}
+
+export interface OrdersOptions {
+  /** A client that sends each request once, so that `watch` controls the back-off itself. */
+  watchClient?: HasznoClient
+  sleep?: typeof abortableSleep
+}
+
 // ---- registration -----------------------------------------------------------
 
 type ValidStatus = Order['status']
 const VALID_STATUSES: ValidStatus[] = ['received', 'forwarded', 'shipped', 'error']
 
-export function registerOrdersCommands(program: Command, client: HasznoClient): void {
+export function registerOrdersCommands(
+  program: Command,
+  client: HasznoClient,
+  { watchClient = client, sleep = abortableSleep }: OrdersOptions = {},
+): void {
   const orders = program
     .command('orders')
     .description('Rendelések kezelése')
@@ -150,6 +234,19 @@ export function registerOrdersCommands(program: Command, client: HasznoClient): 
       } else {
         printOrdersTable(list)
       }
+    })
+
+  // ── orders watch ───────────────────────────────────────────────────────────
+  orders
+    .command('watch')
+    .description('Új rendelések figyelése (csak olvas; --json: soronként egy rendelés)')
+    .option('--interval <mp>', `Lekérdezés gyakorisága másodpercben (legalább ${MIN_INTERVAL_S})`, '60')
+    .action(async (opts: { interval: string }, cmd: Command) => {
+      const seconds = Number(opts.interval)
+      if (!/^\d+$/.test(opts.interval) || seconds < MIN_INTERVAL_S || seconds > 86_400) {
+        failCli(`Hiba: az --interval ${MIN_INTERVAL_S} és 86400 közötti egész szám.`, 2)
+      }
+      await watchOrders(watchClient, seconds * 1000, isJsonMode(cmd), sleep)
     })
 
   // ── orders show ────────────────────────────────────────────────────────────

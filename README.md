@@ -36,6 +36,20 @@ It does not update or restart the MCP server, Claude Code, or the editor listene
 Use `haszno update status` to inspect the timer and `haszno update disable` to stop future checks.
 The timer runs while your systemd user manager is running; a missed scheduled check can run when it next starts.
 
+## Guided start, health check, completion
+
+```bash
+haszno init                 # sign in, add the hosted MCP server to Claude Code / Codex / Cursor, install the skill
+haszno doctor --fix         # repair credentials file permissions and a missing or wrong MCP entry (--yes: no questions)
+eval "$(haszno completion bash)"   # or: zsh; fish: haszno completion fish > ~/.config/fish/completions/haszno.fish
+```
+
+`init` shows every change and asks for each one (`--yes` approves all); without a terminal it changes nothing unless
+`--yes` is given (a first sign-in there needs `HASZNO_EMAIL` and `HASZNO_PASSWORD`). The hosted MCP entry needs a shop
+token, which is written into the agent's own config file after a `*.haszno-backup-*` copy. An existing `haszno` entry
+is never overwritten by `init`; `doctor --fix` replaces one only if it is wrong. The skill step runs the shared
+installer (`curl … install.sh | bash`). `doctor --fix` only prints the update command for an outdated CLI.
+
 ## Help for people and agents
 
 - `haszno help` — quick start; `haszno --help` — all commands.
@@ -53,6 +67,27 @@ haszno docs list --json                       # pages and their section ids
 ```
 
 API errors end with a `Dokumentáció:` line (`docs` with `--json`) when the server sends a link.
+
+```bash
+haszno docs open errors        # open a page (name, page#section or search words) in the browser; --print: URL only
+haszno docs search webhook --refresh
+```
+
+Downloads are cached in `~/.cache/haszno/docs`, revalidated after an hour (ETag) and used with a note when offline.
+
+## New orders and own rules
+
+```bash
+haszno orders watch --interval 30 --json   # read-only, one JSON line per new order; Ctrl-C stops (minimum 15 s)
+haszno rules create --name "Low margin" --trigger manual --condition 'marginPct lt 8' \
+  --action notify --text '{name}: {margin}%'                # preview; add --yes to create
+```
+
+`watch` reports orders that appear after it starts and backs off on `429`/`5xx` (honouring `Retry-After`); it reads the
+last 50 orders, so use a short interval on a busy shop. Own rules (legacy API key) take triggers `feed_import`,
+`market_price`, `manual`; fields `stock`, `marginPct`, `priceGross`, `costNet`, `marketMinGross`, `supplierId`,
+`recommendedChange`; operators `lt lte gt gte eq neq changed`; actions `propose_price` (`--strategy quote|floor`,
+`--max-change-pct`), `unlist`, `list`, `notify` (`--text`).
 
 ## Errors and retries
 

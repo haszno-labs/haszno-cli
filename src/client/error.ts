@@ -12,6 +12,8 @@ export class HasznoApiError extends Error {
     super(message)
     this.name = 'HasznoApiError'
   }
+  /** The server's Retry-After in milliseconds, uncapped. */
+  retryAfterMs?: number
 }
 
 /** The envelope's `docs` value, only when it is a clean https://docs.haszno.com/ URL. */

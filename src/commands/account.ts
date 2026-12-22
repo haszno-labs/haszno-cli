@@ -6,6 +6,7 @@
  *   haszno logout                    token törlése a konfigurációs fájlból
  *   haszno whoami                    aktuális felhasználó megjelenítése
  *   haszno configure                 API kulcs közvetlen mentése (régi flow, alias-szerű)
+ *   haszno doctor [--fix]            ugyanaz, mint az account doctor
  *
  * account sub-group:
  *   haszno account ping              check API connectivity (exit 0 ok, 1 hiba)
@@ -35,7 +36,10 @@ import { CONFIG_PATH, readConfigFile, readConfigObject, type HasznoConfig } from
 import { type HttpOptions } from '../client/http.js'
 import { cliLogin, type ShopLoginResult } from '../client/shop.js'
 import { checkDoctor, doctorPermissions } from '../client/doctor.js'
-import { exitCli, failCli } from '../client/cli-error.js'
+import { exitCli, failCli, redactSecrets, writeCliError } from '../client/cli-error.js'
+import { type AgentEnv } from '../client/agents.js'
+import { type Fix, planFixes } from '../client/doctor-fix.js'
+import { resolveConnection } from '../client/config.js'
 
 export { CONFIG_PATH, LEGACY_CONFIG_PATH, readConfigFile, type HasznoConfig } from '../client/config.js'
 
@@ -76,7 +80,7 @@ export function handleError(err: unknown): never {
 
 // ── Interactive helpers ──────────────────────────────────────────────────────
 
-async function askConfirm(message: string): Promise<boolean> {
+export async function askConfirm(message: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false
   const rl = createInterface({ input: process.stdin, output: process.stderr })
   return new Promise<boolean>((resolve) => {
@@ -87,8 +91,8 @@ async function askConfirm(message: string): Promise<boolean> {
   })
 }
 
-async function askInput(message: string): Promise<string> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
+async function askInput(message: string, output: NodeJS.WriteStream = process.stdout): Promise<string> {
+  const rl = createInterface({ input: process.stdin, output })
   return new Promise<string>((resolve) => {
     rl.question(message, (ans) => {
       rl.close()
@@ -104,6 +108,10 @@ export interface RegisterAccountOptions {
   configPath?: string
   /** Override HTTP opts for the login call — useful in tests (inject mock fetch). */
   httpOpts?: HttpOptions
+  /** Where `doctor --fix` looks for agents — overridden in tests. */
+  agentEnv?: AgentEnv
+  /** Latest published CLI version — overridden in tests. */
+  latestVersion?: () => Promise<string | undefined>
 }
 
 // ── Password prompt (no echo) ─────────────────────────────────────────────────
@@ -146,6 +154,39 @@ export async function readPasswordNoEcho(prompt: string): Promise<string> {
   })
 }
 
+/**
+ * The sign-in of `haszno login` (also used by `haszno init`): credentials from HASZNO_EMAIL /
+ * HASZNO_PASSWORD or a prompt, then the token is saved. With `json` the prompts leave stdout alone.
+ */
+export async function signIn(
+  { apiUrl, label = 'CLI', json = false }: { apiUrl?: string; label?: string; json?: boolean },
+  { configPath = CONFIG_PATH, httpOpts = {} }: { configPath?: string; httpOpts?: HttpOptions } = {},
+): Promise<ShopLoginResult> {
+  let email = process.env['HASZNO_EMAIL'] ?? ''
+  let password = process.env['HASZNO_PASSWORD'] ?? ''
+
+  if (!email || !password) {
+    if (!process.stdin.isTTY) {
+      return failCli(
+        'Interaktív mód TTY nélkül nem elérhető. ' +
+        'Állítsd be a HASZNO_EMAIL és HASZNO_PASSWORD változókat.', 2, { code: 'credentials_required' },
+      )
+    }
+    const output = json ? process.stderr : process.stdout
+    output.write('Haszno bejelentkezés\n')
+    if (!email) email = await askInput('E-mail cím: ', output)
+    if (!password) password = await readPasswordNoEcho('Jelszó: ')
+  }
+
+  try {
+    const result = await cliLogin({ email, password, label }, { ...httpOpts, baseUrl: apiUrl })
+    saveLoginResult(result, apiUrl, configPath)
+    return result
+  } catch (err) {
+    return handleError(err)
+  }
+}
+
 /** Persist a successful cli-login result (token + user info) — shared by `login` and `signup`. */
 export function saveLoginResult(result: ShopLoginResult, apiUrl: string | undefined, configPath = CONFIG_PATH): void {
   const existing: HasznoConfig & Record<string, unknown> = {
@@ -164,7 +205,7 @@ export function saveLoginResult(result: ShopLoginResult, apiUrl: string | undefi
 export function registerAccountCommands(
   program: Command,
   client: HasznoClient,
-  { configPath = CONFIG_PATH, httpOpts = {} }: RegisterAccountOptions = {},
+  { configPath = CONFIG_PATH, httpOpts = {}, agentEnv = {}, latestVersion }: RegisterAccountOptions = {},
 ): void {
 
   // ── login (top-level, email+password → token) ─────────────────────────────
@@ -183,46 +224,20 @@ export function registerAccountCommands(
         // A token ahhoz a szerverhez tartozik, ahol kiadták: a környezeti változóból jövő URL-t is elmentjük.
         const apiUrl = opts.apiUrl ?? globals.apiUrl ?? (process.env['HASZNO_API_URL'] || undefined)
 
-        // Read credentials from env or interactive prompt
-        let email = process.env['HASZNO_EMAIL'] ?? ''
-        let password = process.env['HASZNO_PASSWORD'] ?? ''
+        // signIn reports its own errors.
+        const result = await signIn({ apiUrl, label: opts.label }, { configPath, httpOpts })
 
-        if (!email || !password) {
-          if (!process.stdin.isTTY) {
-            failCli(
-              'Interaktív mód TTY nélkül nem elérhető. ' +
-              'Állítsd be a HASZNO_EMAIL és HASZNO_PASSWORD változókat.', 2, { code: 'credentials_required' },
-            )
-            return
-          }
-          process.stdout.write('Haszno bejelentkezés\n')
-          if (!email) email = await askInput('E-mail cím: ')
-          if (!password) password = await readPasswordNoEcho('Jelszó: ')
+        process.stdout.write(
+          `Bejelentkezve: ${result.user.name} <${result.user.email}>${result.user.shopName ? ` (${result.user.shopName})` : ''}\n` +
+          `Token elmentve: ${configPath}\n`,
+        )
+        if (opts.showToken) {
+          process.stdout.write(`Token: ${result.token}\n`)
         }
-
-        try {
-          const loginOpts: HttpOptions = { ...httpOpts, baseUrl: apiUrl }
-          const result = await cliLogin(
-            { email, password, label: opts.label ?? 'CLI' },
-            loginOpts,
-          )
-
-          saveLoginResult(result, apiUrl, configPath)
-
-          process.stdout.write(
-            `Bejelentkezve: ${result.user.name} <${result.user.email}>${result.user.shopName ? ` (${result.user.shopName})` : ''}\n` +
-            `Token elmentve: ${configPath}\n`,
-          )
-          if (opts.showToken) {
-            process.stdout.write(`Token: ${result.token}\n`)
-          }
-          process.stdout.write(
-            '\nMegjegyzés: az MCP szerver (haszno-mcp) is ebből a fájlból olvas,\n' +
-            'ezért elegendő egyszer futtatni a `haszno login` parancsot.\n',
-          )
-        } catch (err) {
-          handleError(err)
-        }
+        process.stdout.write(
+          '\nMegjegyzés: az MCP szerver (haszno-mcp) is ebből a fájlból olvas,\n' +
+          'ezért elegendő egyszer futtatni a `haszno login` parancsot.\n',
+        )
       },
     )
 
@@ -613,14 +628,16 @@ export function registerAccountCommands(
     })
 
   // doctor ──────────────────────────────────────────────────────────────────
-  account
+  for (const parent of [account, program]) parent
     .command('doctor')
     .description('API-kapcsolat, hitelesítés, token hatókör és MCP ellenőrzése')
     .option('--redact', 'Fiók- és boltazonosítók kihagyása a megosztható diagnózisból')
     .option('--deep', 'Az MCP-eszközlista ellenőrzése eszközök futtatása nélkül')
     .option('--strict', 'Kilépés 1-es kóddal, ha valamelyik kötelező ellenőrzés sikertelen')
     .option('--require <checks>', 'Vesszővel elválasztott kötelező ellenőrzések: api,auth,mcp,mcpTools (bekapcsolja a strict módot)')
-    .action(async (opts: { redact?: boolean; deep?: boolean; strict?: boolean; require?: string }, cmd: Command) => {
+    .option('--fix', 'A biztonságosan javítható hibák javítása (előbb megmutatja)')
+    .option('--yes', 'A --fix javításainak jóváhagyása kérdés nélkül')
+    .action(async (opts: { redact?: boolean; deep?: boolean; strict?: boolean; require?: string; fix?: boolean; yes?: boolean }, cmd: Command) => {
       const possible = ['api', 'auth', 'mcp', 'mcpTools'] as const
       type RequiredCheck = typeof possible[number]
       const required: RequiredCheck[] = opts.strict ? ['api', 'auth', 'mcp', ...(opts.deep ? ['mcpTools'] as const : [])] : []
@@ -668,6 +685,22 @@ export function registerAccountCommands(
         ? ['proposals approve/reject/rollback', 'rules', 'feeds', 'settings', 'import-list', 'billing']
         : []
 
+      let fixes: Fix[] | undefined
+      if (opts.fix) {
+        let root: Command = cmd
+        while (root.parent) root = root.parent
+        fixes = await planFixes({
+          ...agentEnv,
+          configPath,
+          connection: resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))),
+          authOk: auth.status === 'ok',
+          version: root.version() ?? '',
+          latestVersion,
+        })
+      }
+      const json = getJsonFlag(cmd)
+      const needsConfirmation = !opts.yes && !process.stdin.isTTY && Boolean(fixes?.some(fix => fix.apply))
+
       const data = {
         ...checks,
         me,
@@ -679,9 +712,7 @@ export function registerAccountCommands(
         ...(required.length > 0 && { strict: { required, failed } }),
       }
 
-      if (getJsonFlag(cmd)) {
-        printJson(data)
-      } else {
+      if (!json) {
         process.stdout.write(`Hitelesítési mód: ${credentialMode}\n`)
         const status = (check: typeof api) => check.httpStatus ? `${check.status} (HTTP ${check.httpStatus})` : check.status
         process.stdout.write(`API kapcsolat:   ${status(api)}\n`)
@@ -711,8 +742,36 @@ export function registerAccountCommands(
         }
         if (failed.length) process.stdout.write(`\nSikertelen kötelező ellenőrzések: ${failed.join(', ')}\n`)
       }
+
+      // Each repair is shown, then confirmed. With --json the preview goes to stderr and stdout stays JSON.
+      const applied: { id: string; status: string; description: string; command?: string }[] = []
+      const out = json ? process.stderr : process.stdout
+      if (fixes && !fixes.length) out.write('\nNincs javítandó.\n')
+      for (const fix of fixes ?? []) {
+        out.write(`\n${fix.description}\n${fix.detail ? `${fix.detail}\n` : ''}${fix.command ? `Futtasd: ${fix.command}\n` : ''}`)
+        let status = 'manual'
+        if (fix.apply && needsConfirmation) status = 'needs_confirmation'
+        else if (fix.apply && !opts.yes && !(await askConfirm('Javítsam?'))) status = 'skipped'
+        else if (fix.apply) {
+          try {
+            const note = fix.apply()
+            out.write(`Javítva.${note ? ` ${note}` : ''}\n`)
+            status = 'fixed'
+          } catch (error) {
+            process.stderr.write(`Hiba: ${redactSecrets(error instanceof Error ? error.message : String(error))}\n`)
+            status = 'failed'
+          }
+        }
+        applied.push({ id: fix.id, status, description: fix.description, command: fix.command })
+      }
+      if (json) printJson(fixes ? { ...data, fixes: applied } : data)
+      if (applied.some(fix => fix.status === 'failed')) process.exitCode = 1
+      if (needsConfirmation) {
+        writeCliError('Irasi muvelethez --yes szukseges nem-interaktiv modban.', { json, code: 'confirmation_required' })
+        process.exitCode = 2
+      }
       // Let piped stdout drain before the process exits.
-      if (failed.length) process.exitCode = 1
+      if (failed.length && !needsConfirmation) process.exitCode = 1
     })
 
   // version ──────────────────────────────────────────────────────────────────

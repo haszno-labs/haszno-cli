@@ -64,6 +64,20 @@ haszno oneletrajz sectors                                # a --sectors érvénye
 Csak a megadott mezők változnak. A profilt (és az adatkezelési hozzájárulást) a felhasználó hozza létre az oldalon;
 a hozzájárulást és az automatikus jelentkezést csak ő kapcsolhatja.
 
+## Irányított indulás, ellenőrzés, kiegészítés
+
+```bash
+haszno init                 # bejelentkezés, hosztolt MCP a Claude Code / Codex / Cursor alá, skill telepítése
+haszno doctor --fix         # hitelesítő fájl jogosultsága, hiányzó vagy hibás MCP-bejegyzés javítása (--yes: kérdés nélkül)
+eval "$(haszno completion bash)"   # vagy: zsh; fish: haszno completion fish > ~/.config/fish/completions/haszno.fish
+```
+
+Az `init` minden változtatást megmutat és egyenként rákérdez (`--yes` mindet jóváhagyja); terminál nélkül `--yes`
+nélkül semmit sem módosít (az első bejelentkezéshez ott `HASZNO_EMAIL` és `HASZNO_PASSWORD` kell). A hosztolt MCP-hez
+bolt-token kell; ez az agent saját konfigurációs fájljába kerül, `*.haszno-backup-*` mentés után. Meglévő `haszno`
+bejegyzést az `init` nem ír felül; a `doctor --fix` csak a hibásat cseréli. A skill lépés a közös telepítőt futtatja
+(`curl … install.sh | bash`). Elavult CLI esetén a `doctor --fix` csak a frissítő parancsot írja ki.
+
 ## Súgó felhasználóknak és agenteknek
 
 - `haszno help` — gyors kezdés; `haszno --help` — az összes parancs.
@@ -81,6 +95,28 @@ haszno docs list --json                       # oldalak és szakaszazonosítók
 ```
 
 Ha a szerver linket küld, az API-hiba egy `Dokumentáció:` sorral zárul (`--json` esetén `docs` mező).
+
+```bash
+haszno docs open errors        # oldal (név, oldal#szakasz vagy keresőszavak) megnyitása; --print: csak a cím
+haszno docs search webhook --refresh
+```
+
+A letöltések a `~/.cache/haszno/docs` mappába kerülnek, egy óra után ETaggel újraellenőrződnek, és hálózat nélkül
+megjegyzéssel a helyi másolat használható.
+
+## Új rendelések és saját szabályok
+
+```bash
+haszno orders watch --interval 30 --json   # csak olvas, új rendelésenként egy JSON-sor; Ctrl-C (legalább 15 mp)
+haszno rules create --name "Kis haszon" --trigger manual --condition 'marginPct lt 8' \
+  --action notify --text '{name}: {margin}%'                # előnézet; létrehozás: --yes
+```
+
+A `watch` az indulás után megjelenő rendeléseket írja ki, `429`/`5xx` esetén vár (a `Retry-After` fejlécet betartja);
+az utolsó 50 rendelést olvassa, forgalmas boltnál rövid időközt adj meg. Saját szabály (hagyományos API-kulcs):
+triggerek `feed_import`, `market_price`, `manual`; mezők `stock`, `marginPct`, `priceGross`, `costNet`,
+`marketMinGross`, `supplierId`, `recommendedChange`; operátorok `lt lte gt gte eq neq changed`; műveletek
+`propose_price` (`--strategy quote|floor`, `--max-change-pct`), `unlist`, `list`, `notify` (`--text`).
 
 ## Hibák és újrapróbálás
 

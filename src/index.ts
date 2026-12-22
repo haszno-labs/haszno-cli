@@ -57,6 +57,8 @@ import { registerAdsCommands } from './commands/ads.js'
 import { registerVideoCommands } from './commands/video.js'
 import { registerHelpCommands } from './commands/help.js'
 import { registerDocsCommands } from './commands/docs.js'
+import { registerInitCommand } from './commands/init.js'
+import { registerCompletionCommand } from './commands/completion.js'
 import { createShopClient } from './client/shop.js'
 
 const program = new Command()
@@ -91,7 +93,7 @@ registerCatalogCommands(program, client)
 registerProductsCommands(program, client)
 registerProposalsCommands(program, client)
 registerRulesCommands(program, client)
-registerOrdersCommands(program, client)
+registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedOpts, retry: false }) })
 registerIdeasCommands(program, client)
 registerFeedsCommands(program, client)
 registerAccountCommands(program, client, { httpOpts: sharedOpts })
@@ -119,6 +121,8 @@ registerPreviewCommands(program)
 registerAdsCommands(program, client, manifest.version)
 registerVideoCommands(program, sharedOpts)
 registerDocsCommands(program)
+registerInitCommand(program, { httpOpts: sharedOpts })
+registerCompletionCommand(program)
 registerHelpCommands(program)
 
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes('--json')))

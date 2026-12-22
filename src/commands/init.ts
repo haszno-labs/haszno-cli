@@ -1,0 +1,148 @@
+/**
+ * `haszno init` — guided start: sign in, add the hosted MCP server to the local agents, install the skill.
+ * Every change is shown first and confirmed one by one (or all at once with --yes).
+ */
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type { Command } from 'commander'
+import { type AgentEnv, detectAgents, inspectEntry, mcpUrl, previewEntry, safeMcpUrl, writeEntry } from '../client/agents.js'
+import { failCli, redactSecrets } from '../client/cli-error.js'
+import { CONFIG_PATH, readConfigFile, resolveConnection } from '../client/config.js'
+import { type HttpOptions, isShopToken } from '../client/http.js'
+import { askConfirm, printJson, signIn } from './account.js'
+
+export const SKILL_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/main/install.sh | bash'
+
+export interface InitOptions extends AgentEnv {
+  configPath?: string
+  httpOpts?: HttpOptions
+  confirm?: (question: string) => Promise<boolean>
+  isTTY?: () => boolean
+  installSkill?: (json: boolean) => Promise<void>
+}
+
+/** The fixed installer command; in --json mode its output goes to stderr. */
+function runSkillInstaller(json: boolean): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('bash', ['-o', 'pipefail', '-c', SKILL_COMMAND], { stdio: json ? ['ignore', 2, 2] : 'inherit' })
+    child.on('error', reject)
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`A skill telepítője hibával állt le (kód: ${code}).`))))
+  })
+}
+
+type Status = 'added' | 'installed' | 'exists' | 'skipped' | 'unavailable' | 'failed'
+interface Step { target: string; status: Status; path?: string; backup?: string; note?: string }
+
+export function registerInitCommand(program: Command, options: InitOptions = {}): void {
+  const {
+    configPath = CONFIG_PATH, httpOpts = {}, home = homedir(), env = process.env,
+    confirm = askConfirm, isTTY = () => Boolean(process.stdin.isTTY), installSkill = runSkillInstaller,
+  } = options
+
+  program
+    .command('init')
+    .description('Irányított indulás: bejelentkezés, hosztolt MCP szerver és skill az agentekhez')
+    .option('--yes', 'Minden bemutatott változtatás jóváhagyása')
+    .action(async (opts: { yes?: boolean }, cmd: Command) => {
+      const json = cmd.optsWithGlobals().json === true
+      // With --json stdout holds only the result.
+      const say = (text: string) => void (json ? process.stderr : process.stdout).write(text + '\n')
+      const connection = () => resolveConnection(httpOpts, env, httpOpts.readConfig ?? (() => readConfigFile(configPath)))
+
+      // 1. Sign in (the flow of `haszno login`), unless a credential is already configured.
+      let auth: 'existing' | 'signed_in' = 'existing'
+      if (!connection().apiKey) {
+        say('1. Bejelentkezés')
+        const apiUrl = (cmd.optsWithGlobals() as { apiUrl?: string }).apiUrl ?? (env['HASZNO_API_URL'] || undefined)
+        const result = await signIn({ apiUrl, json }, { configPath, httpOpts })
+        say(`Bejelentkezve: ${result.user.name}. Token elmentve: ${configPath}`)
+        auth = 'signed_in'
+      } else {
+        say('1. Bejelentkezés: már van beállított hitelesítés.')
+      }
+
+      // 2. and 3. Plan every change before the first one is made.
+      const conn = connection()
+      const url = mcpUrl(conn.baseUrl)
+      const agents = detectAgents({ home, env })
+      const steps: Step[] = []
+      const pending: Array<{ step: Step; preview: string; question: string; apply: () => Promise<void> }> = []
+
+      for (const agent of agents) {
+        const state = inspectEntry(agent, url, { home })
+        const step: Step = { target: agent.id, status: 'skipped', path: agent.configPath }
+        steps.push(step)
+        if (state.status === 'unreadable') {
+          Object.assign(step, { status: 'failed', note: state.reason })
+        } else if (state.status !== 'missing') {
+          Object.assign(step, { status: 'exists', note: state.status === 'wrong' ? `${state.reason} — javítás: haszno doctor --fix` : undefined })
+        } else if (!isShopToken(conn.apiKey) || !safeMcpUrl(url)) {
+          Object.assign(step, { status: 'unavailable', note: 'A hosztolt MCP-hez bolt-token (haszno_…) és https cím kell: haszno login' })
+        } else {
+          const token = conn.apiKey
+          pending.push({
+            step,
+            preview: `${agent.name} — ${agent.configPath}\n${previewEntry(agent, url)}\n` +
+              'A token a konfigurációs fájlba kerül; meglévő fájlról előbb biztonsági mentés készül.',
+            question: `Hozzáadod a Haszno MCP szervert ehhez: ${agent.name}?`,
+            apply: async () => {
+              step.backup = writeEntry(agent, url, token)
+              step.status = 'added'
+            },
+          })
+        }
+      }
+
+      if (agents.some((a) => a.id === 'claude')) {
+        const skillDir = join(env['CLAUDE_SKILL_DIR'] || join(home, '.claude', 'skills'), 'haszno')
+        const step: Step = { target: 'skill', status: 'skipped', path: skillDir }
+        steps.push(step)
+        if (existsSync(skillDir)) step.status = 'exists'
+        else {
+          pending.push({
+            step,
+            preview: `Haszno skill — ${skillDir}\n$ ${SKILL_COMMAND}\n` +
+              'A közös telepítő a CLI-t és a helyi MCP szervert is letölti a ~/.haszno mappába; meglévő haszno parancsot, ' +
+              'MCP-bejegyzést és skillt nem ír felül. Ha a Claude Code-ban még nincs haszno bejegyzés, a helyi szervert regisztrálja.',
+            question: 'Lefuttatod a skill telepítőjét?',
+            apply: async () => {
+              await installSkill(json)
+              step.status = 'installed'
+            },
+          })
+        }
+      }
+
+      say(agents.length ? `2. Talált agentek: ${agents.map((a) => a.name).join(', ')}` : '2. Nem találtam Claude Code-, Codex- vagy Cursor-telepítést.')
+      for (const step of steps) {
+        if (step.note || step.status === 'exists') say(`   ${step.target}: ${step.note ?? 'már be van állítva, nem módosítom.'}`)
+      }
+
+      if (pending.length && !opts.yes && !isTTY()) {
+        say('Tervezett változtatások:\n\n' + pending.map((p) => p.preview).join('\n\n'))
+        return failCli('Irasi muvelethez --yes szukseges nem-interaktiv modban.', 2, { json, code: 'confirmation_required' })
+      }
+
+      for (const change of pending) {
+        say(`\n${change.preview}`)
+        if (!opts.yes && !(await confirm(change.question))) {
+          say('Kihagyva.')
+          continue
+        }
+        try {
+          await change.apply()
+          say(change.step.backup ? `Kész. Biztonsági mentés: ${change.step.backup}` : 'Kész.')
+        } catch (error) {
+          change.step.status = 'failed'
+          change.step.note = redactSecrets(error instanceof Error ? error.message : String(error))
+          process.stderr.write(`Hiba: ${change.step.note}\n`)
+        }
+      }
+
+      if (json) printJson({ auth, url, steps })
+      else say('\nEllenőrzés: haszno doctor')
+      if (steps.some((s) => s.status === 'failed')) process.exitCode = 1
+    })
+}

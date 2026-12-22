@@ -68,7 +68,7 @@ function retryAfterMs(response: Response): number | undefined {
   const value = response.headers.get('retry-after')?.trim()
   if (!value) return undefined
   const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now()
-  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_RETRY_AFTER_MS) : undefined
+  return Number.isFinite(ms) ? Math.max(ms, 0) : undefined
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -128,7 +128,8 @@ export async function request<T>(
 
     // 429 was refused, so any method may be sent again; a 5xx only repeats a read.
     if ((response.status === 429 || (read && response.status >= 500)) && attempt < maxRetries - 1) {
-      retryAfter = retryAfterMs(response)
+      const asked = retryAfterMs(response)
+      retryAfter = asked === undefined ? undefined : Math.min(asked, MAX_RETRY_AFTER_MS)
       lastError = new HasznoApiError(response.status, `HTTP ${response.status}`)
       continue
     }
@@ -153,7 +154,9 @@ export async function request<T>(
         if (hdr) requestId = hdr
       }
       if (!read && response.status >= 500) message = uncertainWrite(message)
-      throw new HasznoApiError(response.status, message, code, requestId, docs)
+      const error = new HasznoApiError(response.status, message, code, requestId, docs)
+      error.retryAfterMs = retryAfterMs(response)
+      throw error
     }
 
     // 204 or empty body
