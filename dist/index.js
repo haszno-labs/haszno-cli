@@ -11291,14 +11291,6 @@ function buildConversionAdjustments(customerId, actionId, items, now = /* @__PUR
       adjustmentType: a.type,
       adjustmentDateTime
     };
-    if (a.gclid) {
-      const dt = formatConversionDateTime(a.conversionDateTime);
-      if (!dt) {
-        skipped.badDate++;
-        continue;
-      }
-      row["gclidDateTimePair"] = { gclid: a.gclid, conversionDateTime: dt };
-    }
     row["orderId"] = String(a.orderId);
     if (a.type === "RESTATEMENT") {
       if (typeof a.valueHuf !== "number" || !Number.isFinite(a.valueHuf) || a.valueHuf <= 0) {
