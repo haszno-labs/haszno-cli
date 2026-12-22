@@ -454,12 +454,12 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
   // ── rules run-all ─────────────────────────────────────────────────────────
   rules
     .command('run-all')
-    .description('Az összes manuálisan indítható szabály futtatása (write)')
+    .description('Az összes bekapcsolt szabály futtatása (write)')
     .option('--yes', 'Megerősítés kihagyása')
     .action(async (opts: { yes?: boolean }, cmd: Command) => {
       if (!opts.yes) {
         process.stdout.write(
-          `[DRY-RUN] Lefuttatnánk az összes manuális szabályt.\n` +
+          `[DRY-RUN] Lefuttatnánk az összes bekapcsolt szabályt.\n` +
           `Végrehajtáshoz add meg a --yes kapcsolót.\n`,
         )
         exitCli(0)

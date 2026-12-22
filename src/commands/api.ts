@@ -164,6 +164,17 @@ export function extractServerPrefix(spec: OpenApiSpec): string {
   }
 }
 
+/**
+ * Agents often pass the full path (/api/agent/products), while the spec lists it without the server prefix.
+ * Strips the prefix, so the endpoint is found with its real risk level and is not prefixed twice.
+ */
+export function toSpecPath(spec: OpenApiSpec, path: string): string {
+  const server = extractServerPrefix(spec)
+  if (!/^\/api(\/|$)/.test(server)) return path
+  const prefix = [server, '/api/v1', '/api'].find((p) => path.startsWith(p + '/'))
+  return prefix ? path.slice(prefix.length) : path
+}
+
 /** Derive risk level for an operation, defaulting gracefully when x-haszno-risk is absent. */
 export function deriveRisk(method: string, op: OpenApiOperation): RiskLevel {
   if (op['x-haszno-risk']) return op['x-haszno-risk']
@@ -335,7 +346,7 @@ export async function cmdApiDescribe(
 ): Promise<void> {
   const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig })
   const entries = specEntries(spec)
-  const match = findEntry(entries, method, path)
+  const match = findEntry(entries, method, toSpecPath(spec, path))
 
   if (!match) {
     const message = `Ismeretlen végpont: ${method.toUpperCase()} ${path}`
@@ -402,6 +413,7 @@ export async function cmdApiCall(
   try {
     const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig })
     serverPrefix = extractServerPrefix(spec)
+    path = toSpecPath(spec, path)
     const entries = specEntries(spec)
     const match = findEntry(entries, method, path)
     if (match) {

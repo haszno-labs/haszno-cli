@@ -356,6 +356,30 @@ describe('cmdApiCall', () => {
     expect(stdoutLines.join('')).toContain('"ok"')
   })
 
+  // The live spec: server /api/v1, paths without the /api prefix.
+  const liveSpec = () => ({
+    openapi: '3.1.0', info: { title: 'Haszno', version: '1' },
+    servers: [{ url: 'https://haszno.com/api/v1' }],
+    paths: {
+      '/network/suppliers/{id}/products': { get: { 'x-haszno-risk': 'read' } },
+      '/admin/reset': { post: { 'x-haszno-risk': 'blocked' } },
+    },
+  }) as unknown as OpenApiSpec
+  const json = (value: unknown) => ({ ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify(value) })
+
+  it.each(['', '/api', '/api/v1'])('accepts the path with the prefix "%s" and calls the versioned URL once prefixed', async (prefix) => {
+    const fetchFn = vi.fn().mockResolvedValueOnce(json(liveSpec())).mockResolvedValueOnce(json([]))
+    await cmdApiCall('GET', `${prefix}/network/suppliers/3/products`, { json: true, _fetch: fetchFn as unknown as typeof fetch, _readConfig: noConfig, _isTTY: () => false })
+    expect(new URL(String(fetchFn.mock.calls[1]![0])).pathname).toBe('/api/v1/network/suppliers/3/products')
+  })
+
+  it.each(['', '/api', '/api/v1'])('refuses a blocked endpoint given with the prefix "%s", even with --yes', async (prefix) => {
+    const fetchFn = vi.fn().mockResolvedValueOnce(json(liveSpec()))
+    await expect(cmdApiCall('POST', `${prefix}/admin/reset`, { yes: true, _fetch: fetchFn as unknown as typeof fetch, _readConfig: noConfig, _isTTY: () => false })).rejects.toThrow()
+    expect(exitCode).toBe(1)
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
   it('read endpoint, TTY confirm not needed, pretty-prints result', async () => {
     const result = [{ id: 1, name: 'Teszt termék' }]
     const fetchFn = vi.fn()
