@@ -52,9 +52,8 @@ jobs:
           # and `haszno update` needs the checksum from that release.
           DEADLINE=$((SECONDS + 600))
           while :; do
-            PUBLISHED=$(npm view "$NAME@$VER" dist.integrity --prefer-online --fetch-retries=0 2>/dev/null || true)
-            [ "$PUBLISHED" = "$EXPECTED" ] && break
-            [ "$SECONDS" -ge "$DEADLINE" ] && break
+            PUBLISHED=$(npm view "$NAME@$VER" dist.integrity --prefer-online --fetch-retries=0 || true)
+            if [ -n "$PUBLISHED" ] || [ "$SECONDS" -ge "$DEADLINE" ]; then break; fi
             sleep 5
           done
           test "$PUBLISHED" = "$EXPECTED"
