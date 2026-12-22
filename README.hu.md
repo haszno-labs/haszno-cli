@@ -70,6 +70,24 @@ a hozzájárulást és az automatikus jelentkezést csak ő kapcsolhatja.
 - `haszno help products list` — részletes súgó egy alparancshoz.
 - `haszno help --json` — verziózott, offline parancslista. Például a `haszno help products list --json` az alparancs argumentumait, opcióit és további alparancsait adja vissza.
 
+## Dokumentáció a terminálból
+
+Bejelentkezés nem kell, és a CLI nem küld hitelesítő adatot; csak a `https://docs.haszno.com` címet hívja.
+
+```bash
+haszno docs search webhook                    # oldal, szakasz és részlet (--lang hu|en|sk|de|ro, --limit 1–20)
+haszno docs read errors --section error-codes # egy szakasz sima Markdownként, csőbe irányítható
+haszno docs list --json                       # oldalak és szakaszazonosítók
+```
+
+Ha a szerver linket küld, az API-hiba egy `Dokumentáció:` sorral zárul (`--json` esetén `docs` mező).
+
+## Hibák és újrapróbálás
+
+A `GET` kéréseket hálózati hiba, időtúllépés, `5xx` és `429` után a CLI megismétli. Írást csak `429` után küld újra
+(a szerver ilyenkor elutasította; a `Retry-After` értéket legfeljebb 10 mp-ig várja ki). Ha egy írás hálózati hibával,
+időtúllépéssel vagy `5xx`-szel végződik, az eredménye bizonytalan: ismétlés előtt olvasással ellenőrizd.
+
 ## Hitelesítés — kétféle mód
 
 A CLI automatikusan választja ki a módot a megadott credential alapján.

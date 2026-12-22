@@ -1,5 +1,5 @@
 import type { Command } from 'commander'
-import { HasznoApiError } from './error.js'
+import { docsUrl, HasznoApiError } from './error.js'
 import { invocationResult } from './invocation-diagnostics.js'
 
 let jsonMode = () => false
@@ -49,9 +49,11 @@ interface ErrorOptions {
   human?: string
   hint?: string
   context?: 'repo'
+  /** Documentation link for errors that are not a HasznoApiError. */
+  docs?: string
 }
 
-function apiHint(status: number, code?: string, context?: ErrorOptions['context']): string | undefined {
+function apiHint(status: number, code?: string, context?: ErrorOptions['context'], message = ''): string | undefined {
   if (context === 'repo' && (code === 'github_not_connected' || code === 'github_token_invalid')) {
     return 'Csatlakoztasd a GitHub-fiókodat itt: https://haszno.com/app/kod-repok'
   }
@@ -61,15 +63,24 @@ function apiHint(status: number, code?: string, context?: ErrorOptions['context'
   if (status === 403 || code === 'forbidden') return 'Ellenőrizd a token hatókörét (read/write) és a bolt-token korlátozásait.'
   if (status === 404 || code === 'not_found') return 'Ellenőrizd az azonosítót.'
   if (context !== 'repo') {
-    if (status === 409 || code === 'conflict') return 'Ismételt nonce: kérj új azonosítót (randomUUID), vagy keresd a GET listában az eredeti bejegyzést.'
-    if (status === 422 || code === 'unprocessable') return 'Ellenőrizd az árszintet: a javasolt ár nem lehet az ár-minimum alatt.'
+    // Many commands answer 409/422 for their own reasons: name a cause only when the server's message does.
+    if (status === 409 || code === 'conflict') {
+      return /\bnonce\b/i.test(message)
+        ? 'Ismételt nonce: kérj új azonosítót (randomUUID), vagy keresd a GET listában az eredeti bejegyzést.'
+        : 'A jelenlegi állapot nem engedi a műveletet. Olvasd be újra az adatot, és csak az alapján küldd újra.'
+    }
+    if (status === 422 || code === 'unprocessable') {
+      return /ár-?minimum|minimális ár|árpadló|price floor/i.test(message)
+        ? 'Ellenőrizd az árszintet: a javasolt ár nem lehet az ár-minimum alatt.'
+        : 'A kérés tartalma szabályba ütközik: olvasd el a hibaüzenetet, és módosítsd az érintett értéket.'
+    }
   }
   if (status === 429 || code === 'rate_limited') return 'Túl sok kérés — várj egy percet és próbáld újra.'
 }
 
 /** MCP mode: a failing command must not write to the terminal or exit — it throws a structured error instead. */
 export class CliCapturedError extends Error {
-  constructor(message: string, readonly code: string, readonly hint?: string) { super(message) }
+  constructor(message: string, readonly code: string, readonly hint?: string, readonly docs?: string) { super(message) }
 }
 
 let captureDepth = 0
@@ -80,22 +91,24 @@ export async function captureCliErrors<T>(fn: () => Promise<T>): Promise<T> {
   try { return await fn() } finally { captureDepth-- }
 }
 
-export function writeCliError(err: unknown, { json = jsonMode(), code, human, hint: fallbackHint, context }: ErrorOptions = {}): void {
+export function writeCliError(err: unknown, { json = jsonMode(), code, human, hint: fallbackHint, context, docs }: ErrorOptions = {}): void {
   if (err instanceof CliExit) throw err
   if (captureDepth > 0) {
     const apiErr = err instanceof HasznoApiError ? err : undefined
     const msg = redact(err instanceof Error ? err.message : String(err)).trim().replace(/^Hiba:\s*/, '')
-    throw new CliCapturedError(msg, (typeof apiErr?.code === 'string' && apiErr.code) || code || 'command_failed', fallbackHint && redact(fallbackHint))
+    throw new CliCapturedError(msg, (typeof apiErr?.code === 'string' && apiErr.code) || code || 'command_failed', fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs))
   }
   if (deferExit) observedFailure = invocationResult(1, err, code)
   const message = redact(err instanceof Error ? err.message : String(err)).trim()
   const api = err instanceof HasznoApiError ? err : undefined
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
-  const hint = (api && apiHint(api.status, apiCode, context)) ?? (fallbackHint && redact(fallbackHint))
+  const hint = (api && apiHint(api.status, apiCode, context, message)) ?? (fallbackHint && redact(fallbackHint))
+  const link = docsUrl(api?.docs ?? docs)
+  const docsLink = link && redact(link)
   if (json) {
     process.stderr.write(JSON.stringify({
-      error: message, code: apiCode || code || 'command_failed', status: api?.status, requestId, hint,
+      error: message, code: apiCode || code || 'command_failed', status: api?.status, requestId, hint, docs: docsLink,
     }) + '\n')
     return
   }
@@ -107,6 +120,7 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   }
   process.stderr.write(text + '\n')
   if (hint) process.stderr.write(`  → ${hint}\n`)
+  if (docsLink) process.stderr.write(`  Dokumentáció: ${docsLink}\n`)
 }
 
 export function failCli(err: unknown, exitCode = 1, options?: ErrorOptions): never {

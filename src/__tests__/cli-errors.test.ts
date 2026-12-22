@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { Command } from 'commander'
 import { HasznoApiError } from '../client/error.js'
-import { configureCliErrors, configureCommandErrors, failCli, writeCliError } from '../client/cli-error.js'
+import { get } from '../client/http.js'
+import { captureCliErrors, configureCliErrors, configureCommandErrors, failCli, writeCliError } from '../client/cli-error.js'
 
 afterEach(() => {
   configureCliErrors(() => false, [])
@@ -55,4 +56,41 @@ it('redacts a reflected admin token without needing the token in global configur
   const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
   writeCliError('Rejected haszno_adm_fakeToken123', { json: true })
   expect(JSON.parse(String(stderr.mock.calls[0]?.[0]))).toMatchObject({ error: 'Rejected [kitakarva]' })
+})
+
+const DOCS = 'https://docs.haszno.com/hu/errors.html#code-not-found'
+const written = (stderr: { mock: { calls: unknown[][] } }) => stderr.mock.calls.map(([v]) => String(v)).join('')
+
+it('shows the docs link in human and JSON output and in captured errors', async () => {
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+  const error = new HasznoApiError(404, 'Nincs ilyen.', 'not_found', undefined, DOCS)
+  writeCliError(error, { json: false })
+  expect(written(stderr)).toContain(`\n  Dokumentáció: ${DOCS}\n`)
+  stderr.mockClear()
+  writeCliError(error, { json: true })
+  expect(JSON.parse(written(stderr))).toMatchObject({ docs: DOCS })
+  await expect(captureCliErrors(async () => writeCliError(error))).rejects.toMatchObject({ docs: DOCS })
+})
+
+it.each(['https://evil.example/x', 'http://docs.haszno.com/x', 'https://docs.haszno.com.evil.example/x', 'https://docs.haszno.com/a\u001b[2J', 7])(
+  'takes the docs link of an API answer only from the docs host: %s', async (docs) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ error: 'x', docs }, { status: 404 }))
+    const error = await get('/x', { baseUrl: 'https://haszno.example', fetch, readConfig: () => ({}) }).catch((e: unknown) => e)
+    expect(error).toMatchObject({ status: 404, docs: undefined })
+  })
+
+it('reads a trusted docs link from the API answer', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ error: 'x', docs: DOCS }, { status: 404 }))
+  await expect(get('/x', { baseUrl: 'https://haszno.example', fetch, readConfig: () => ({}) })).rejects.toMatchObject({ docs: DOCS })
+})
+
+it.each([
+  [409, 'conflict', 'Duplikált nonce: ez a kérés már be lett küldve.', /randomUUID/],
+  [409, 'conflict', 'A vázlatot más mentette.', /Olvasd be újra/],
+  [422, 'unprocessable', 'Az ár az ár-minimum alatt van.', /árszintet/],
+  [422, undefined, 'Ilyen nevű repó már van.', /szabályba ütközik/],
+])('names a cause for %s only when the message does: %s %s', (status, code, message, hint) => {
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+  writeCliError(new HasznoApiError(status, message, code), { json: true })
+  expect(JSON.parse(written(stderr)).hint).toMatch(hint)
 })

@@ -5,17 +5,33 @@ import {
 
 // src/client/error.ts
 var HasznoApiError = class extends Error {
-  constructor(status, message, code, requestId) {
+  constructor(status, message, code, requestId, docs) {
     super(message);
     this.status = status;
     this.code = code;
     this.requestId = requestId;
+    this.docs = docs;
     this.name = "HasznoApiError";
   }
   status;
   code;
   requestId;
+  docs;
 };
+function docsUrl(value) {
+  return typeof value === "string" && value.startsWith("https://docs.haszno.com/") && !/[\s\p{Cc}\p{Cf}]/u.test(value) ? value : void 0;
+}
+function isReadMethod(method) {
+  return ["GET", "HEAD"].includes(method.toUpperCase());
+}
+function uncertainWrite(message) {
+  return `${message.replace(/[\s.]+$/, "")}. A m\u0171velet eredm\xE9nye bizonytalan: lehet, hogy a szerver v\xE9grehajtotta. Miel\u0151tt megism\xE9tled, olvas\xE1ssal ellen\u0151rizd, hogy megt\xF6rt\xE9nt-e.`;
+}
+function lostWriteError(cause) {
+  const error = new Error(uncertainWrite(`H\xE1l\xF3zati hiba: ${String(cause)}`), { cause });
+  if (cause instanceof Error) error.name = cause.name;
+  return error;
+}
 
 // src/client/tool-context.ts
 var TOOL_HEADER_RE = /^[a-zA-Z0-9_.:\- ]{1,80}$/;
@@ -47,6 +63,13 @@ function buildAuthHeader(conn) {
   }
   return {};
 }
+var MAX_RETRY_AFTER_MS = 1e4;
+function retryAfterMs(response) {
+  const value = response.headers.get("retry-after")?.trim();
+  if (!value) return void 0;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1e3 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_RETRY_AFTER_MS) : void 0;
+}
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -65,9 +88,12 @@ async function request(method, path, body, opts) {
     ...buildAuthHeader(conn),
     ...toolName ? { "X-Haszno-Tool": toolName } : {}
   };
+  const read = isReadMethod(method);
   let lastError;
+  let retryAfter;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
-    if (attempt > 0) await sleep(retryDelayMs * Math.pow(2, attempt - 1));
+    if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1));
+    retryAfter = void 0;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response;
@@ -79,12 +105,14 @@ async function request(method, path, body, opts) {
         signal: controller.signal
       });
     } catch (err) {
+      if (!read) throw lostWriteError(err);
       lastError = err;
       continue;
     } finally {
       clearTimeout(timer);
     }
-    if ((response.status === 429 || response.status >= 500) && attempt < maxRetries - 1) {
+    if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
+      retryAfter = retryAfterMs(response);
       lastError = new HasznoApiError(response.status, `HTTP ${response.status}`);
       continue;
     }
@@ -92,8 +120,10 @@ async function request(method, path, body, opts) {
       let message = `HTTP ${response.status}`;
       let code;
       let requestId;
+      let docs;
       try {
         const json = await response.json();
+        docs = docsUrl(json.docs);
         if (json.error) message = json.error;
         if (json.code) code = json.code;
         if (json.requestId) requestId = json.requestId;
@@ -103,11 +133,17 @@ async function request(method, path, body, opts) {
         const hdr = response.headers.get("x-request-id");
         if (hdr) requestId = hdr;
       }
-      throw new HasznoApiError(response.status, message, code, requestId);
+      if (!read && response.status >= 500) message = uncertainWrite(message);
+      throw new HasznoApiError(response.status, message, code, requestId, docs);
     }
-    const text = await response.text();
-    if (!text) return void 0;
-    return JSON.parse(text);
+    try {
+      const text = await response.text();
+      if (!text) return void 0;
+      return JSON.parse(text);
+    } catch (err) {
+      if (!read) throw lostWriteError(err);
+      throw err;
+    }
   }
   if (lastError instanceof HasznoApiError) throw lastError;
   throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`);
@@ -130,6 +166,10 @@ function del(path, opts) {
 
 export {
   HasznoApiError,
+  docsUrl,
+  isReadMethod,
+  uncertainWrite,
+  lostWriteError,
   setCurrentCommandPath,
   SHOP_TOKEN_PREFIX,
   isShopToken,
@@ -141,4 +181,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-FVBVHVT2.js.map
+//# sourceMappingURL=chunk-KBIRXC2N.js.map

@@ -42,6 +42,24 @@ The timer runs while your systemd user manager is running; a missed scheduled ch
 - `haszno help products list` — detailed help for a nested command.
 - `haszno help --json` — versioned, offline command discovery. Pass a command path, e.g. `haszno help products list --json`, to see its arguments, options and child commands.
 
+## Documentation from the terminal
+
+No login is needed and no credential is sent; only `https://docs.haszno.com` is called.
+
+```bash
+haszno docs search webhook --lang en          # page, section and snippet (default language: hu; --limit 1–20)
+haszno docs read errors --section error-codes # one section as plain Markdown, ready to pipe
+haszno docs list --json                       # pages and their section ids
+```
+
+API errors end with a `Dokumentáció:` line (`docs` with `--json`) when the server sends a link.
+
+## Errors and retries
+
+`GET` requests are repeated after network errors, timeouts, `5xx` and `429`. A write is repeated only after `429`
+(the server refused it; `Retry-After` is honoured up to 10 s). After a network error, timeout or `5xx` on a write
+the outcome is uncertain: read the current state before sending it again.
+
 ## Authentication — two modes
 
 The CLI selects its mode automatically based on the credential you provide.

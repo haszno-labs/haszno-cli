@@ -56,6 +56,7 @@ import { registerPreviewCommands } from './commands/preview.js'
 import { registerAdsCommands } from './commands/ads.js'
 import { registerVideoCommands } from './commands/video.js'
 import { registerHelpCommands } from './commands/help.js'
+import { registerDocsCommands } from './commands/docs.js'
 import { createShopClient } from './client/shop.js'
 
 const program = new Command()
@@ -117,6 +118,7 @@ registerUpdateCommands(program)
 registerPreviewCommands(program)
 registerAdsCommands(program, client, manifest.version)
 registerVideoCommands(program, sharedOpts)
+registerDocsCommands(program)
 registerHelpCommands(program)
 
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes('--json')))

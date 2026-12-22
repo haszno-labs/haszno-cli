@@ -12,7 +12,7 @@
 import type { Command } from 'commander'
 import { CONFIG_PATH } from '../client/config.js'
 import { resolveConnection } from '../client/config.js'
-import { HasznoApiError } from '../client/error.js'
+import { docsUrl, HasznoApiError, lostWriteError, uncertainWrite } from '../client/error.js'
 import { type HttpOptions } from '../client/http.js'
 import { cliLogin } from '../client/shop.js'
 import { failCli } from '../client/cli-error.js'
@@ -52,21 +52,29 @@ function invalid(message: string): never {
 async function postRegister(body: Record<string, unknown>, opts: HttpOptions): Promise<void> {
   const conn = resolveConnection({ baseUrl: opts.baseUrl }, process.env)
   const fetchFn = opts.fetch ?? fetch
-  const response = await fetchFn(`${conn.baseUrl}/api/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(body),
-  })
+  let response: Response
+  try {
+    response = await fetchFn(`${conn.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } catch (err) {
+    throw lostWriteError(err)
+  }
   if (response.ok) return
   let message = `HTTP ${response.status}`
+  let docs: string | undefined
   try {
-    const json = (await response.json()) as { error?: unknown }
+    const json = (await response.json()) as { error?: unknown; docs?: unknown }
+    docs = docsUrl(json.docs)
     if (typeof json.error === 'string' && json.error) message = json.error
     else if (json.error !== undefined) message = JSON.stringify(json.error)
   } catch {
     /* ignore */
   }
-  throw new HasznoApiError(response.status, message)
+  if (response.status >= 500) message = uncertainWrite(message)
+  throw new HasznoApiError(response.status, message, undefined, undefined, docs)
 }
 
 export function registerSignupCommand(

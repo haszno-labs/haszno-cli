@@ -30,6 +30,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import * as readline from 'node:readline'
 import { exitCli, failCli, failCli as failCliBase, writeCliError } from '../client/cli-error.js'
+import { uncertainWrite } from '../client/error.js'
 import { buildMcp } from './ads-mcp.js'
 import type { HasznoClient, Product, AdConversion, AdAdjustment, AdAdjustedItem } from '../client/index.js'
 
@@ -255,6 +256,10 @@ export async function adsSend(
   }
   const token = await getAccessToken()
   if (!token) failCli(NO_TOKEN_MSG, 1, { json, code: 'no_token' })
+  // Google Ads searches and idea generators are POSTs too; a validate-only call changes nothing.
+  const write = method === 'POST' && !/:(search|searchStream|generate\w+)$/.test(apiPath) &&
+    (body as { validateOnly?: boolean } | undefined)?.validateOnly !== true
+  const outcome = (message: string) => (write ? uncertainWrite(message) : message)
   let res: Response
   let text: string
   try {
@@ -266,7 +271,7 @@ export async function adsSend(
     })
     text = await res.text()
   } catch (err) {
-    failCli(scrub(err instanceof Error ? err.message : String(err), token), 1, { json, code: 'network_error' })
+    failCli(outcome(scrub(err instanceof Error ? err.message : String(err), token)), 1, { json, code: 'network_error' })
   }
   let parsed: unknown
   try { parsed = text ? JSON.parse(text) : {} } catch { parsed = { body: text } }
@@ -274,7 +279,8 @@ export async function adsSend(
     const e = ((Array.isArray(parsed) ? parsed[0] : parsed) as { error?: { message?: string; details?: Array<{ errors?: Array<{ message?: string }> }> } })?.error
     const details = (e?.details ?? []).flatMap((d) => d.errors ?? []).map((x) => x.message).filter(Boolean)
     const msg = [e?.message ?? text.slice(0, 300), ...details].join(' — ')
-    failCli(`Google Ads API hiba (HTTP ${res.status}): ${scrub(msg, token)}`, 1, { json, code: 'google_ads_error' })
+    const failure = `Google Ads API hiba (HTTP ${res.status}): ${scrub(msg, token)}`
+    failCli(res.status >= 500 ? outcome(failure) : failure, 1, { json, code: 'google_ads_error' })
   }
   return parsed
 }

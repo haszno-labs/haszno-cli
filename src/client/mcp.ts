@@ -9,7 +9,7 @@
  */
 import { type HttpOptions, isShopToken } from './http.js'
 import { resolveConnection } from './config.js'
-import { HasznoApiError } from './error.js'
+import { docsUrl, HasznoApiError, lostWriteError, uncertainWrite } from './error.js'
 
 /** A tool call the server answered with an error (`isError`), e.g. a refused or invalid write. */
 export class McpToolError extends Error {
@@ -28,6 +28,17 @@ export function parseRpcBody(text: string): unknown {
   return JSON.parse(data)
 }
 
+/** Tools that only read. Every other tool counts as a write when its answer is lost. */
+const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill)$/
+
+async function errorDocs(response: Response): Promise<string | undefined> {
+  try {
+    return docsUrl(((await response.json()) as { docs?: unknown }).docs)
+  } catch {
+    return undefined
+  }
+}
+
 interface RpcAnswer {
   result?: { content?: { type?: string; text?: string }[]; isError?: boolean }
   error?: { message?: string }
@@ -42,6 +53,8 @@ export async function callMcpTool(name: string, args: Record<string, unknown>, o
   const fetchFn = opts.fetch ?? fetch
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 60_000)
+  const read = READ_TOOL.test(name)
+  const lost = (err: unknown) => (read ? err : lostWriteError(err))
   let response: Response
   try {
     response = await fetchFn(`${conn.baseUrl}/api/mcp`, {
@@ -55,17 +68,28 @@ export async function callMcpTool(name: string, args: Record<string, unknown>, o
       signal: controller.signal,
       redirect: 'manual',
     })
+  } catch (err) {
+    throw lost(err)
   } finally {
     clearTimeout(timer)
   }
   if (response.status === 401 || response.status === 403) {
     throw new HasznoApiError(response.status, 'A kulcsot a szerver elutasította. Ellenőrizd: haszno account doctor',
-      response.status === 401 ? 'unauthenticated' : 'forbidden', response.headers.get('x-request-id') ?? undefined)
+      response.status === 401 ? 'unauthenticated' : 'forbidden', response.headers.get('x-request-id') ?? undefined, await errorDocs(response))
   }
-  if (!response.ok) throw new HasznoApiError(response.status, 'A Haszno MCP szerver hibát adott.',
-    response.status === 429 ? 'rate_limited' : 'mcp_http_error', response.headers.get('x-request-id') ?? undefined)
+  if (!response.ok) {
+    const message = 'A Haszno MCP szerver hibát adott.'
+    throw new HasznoApiError(response.status, !read && response.status >= 500 ? uncertainWrite(message) : message,
+      response.status === 429 ? 'rate_limited' : 'mcp_http_error', response.headers.get('x-request-id') ?? undefined,
+      await errorDocs(response))
+  }
 
-  const answer = parseRpcBody(await response.text()) as RpcAnswer
+  let answer: RpcAnswer
+  try {
+    answer = parseRpcBody(await response.text()) as RpcAnswer
+  } catch (err) {
+    throw lost(err)
+  }
   if (answer.error) throw new McpToolError(answer.error.message ?? 'Ismeretlen hiba')
   const text = (answer.result?.content ?? []).map((part) => part.text ?? '').join('\n')
   if (answer.result?.isError) throw new McpToolError(text || 'Ismeretlen hiba')

@@ -10,9 +10,10 @@
  *   flags → HASZNO_API_TOKEN (new) → HASZNO_API_KEY / HASZNO_BASIC → ARFUTAR_*
  *   → config file from `haszno login`.
  * Never logs or exposes credentials.
- * Retries 5xx and 429 with exponential back-off (max 3 attempts).
+ * GET/HEAD: retries network errors, timeouts, 5xx and 429 with exponential back-off (max 3 attempts).
+ * Writes: retried only on 429 (the server refused them); a lost answer or a 5xx may have been carried out.
  */
-import { HasznoApiError } from './error.js'
+import { docsUrl, HasznoApiError, isReadMethod, lostWriteError, uncertainWrite } from './error.js'
 import { type Connection, type HasznoConfig, resolveConnection } from './config.js'
 import { currentToolName } from './tool-context.js'
 
@@ -34,7 +35,7 @@ export interface HttpOptions {
   retryDelayMs?: number
   /** max retry attempts */
   maxRetries?: number
-  /** Set to false for writes where a timeout does not prove that nothing was saved. */
+  /** Set to false to send the request exactly once. */
   retry?: false
   /** request timeout ms */
   timeoutMs?: number
@@ -57,6 +58,17 @@ export function buildAuthHeader(conn: Connection): Record<string, string> {
     return { Authorization: `Basic ${encoded}` }
   }
   return {}
+}
+
+/** Longest Retry-After the client waits for. */
+const MAX_RETRY_AFTER_MS = 10_000
+
+/** Retry-After as seconds or an HTTP date, capped. */
+function retryAfterMs(response: Response): number | undefined {
+  const value = response.headers.get('retry-after')?.trim()
+  if (!value) return undefined
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now()
+  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_RETRY_AFTER_MS) : undefined
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -87,9 +99,12 @@ export async function request<T>(
     ...(toolName ? { 'X-Haszno-Tool': toolName } : {}),
   }
 
+  const read = isReadMethod(method)
   let lastError: unknown
+  let retryAfter: number | undefined
   for (let attempt = 0; attempt < maxRetries; attempt++) {
-    if (attempt > 0) await sleep(retryDelayMs * Math.pow(2, attempt - 1))
+    if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1))
+    retryAfter = undefined
 
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -103,6 +118,7 @@ export async function request<T>(
         signal: controller.signal,
       })
     } catch (err) {
+      if (!read) throw lostWriteError(err)
       lastError = err
       // Network errors (not HTTP errors) are retried
       continue
@@ -110,8 +126,9 @@ export async function request<T>(
       clearTimeout(timer)
     }
 
-    // Retry on 429 or 5xx
-    if ((response.status === 429 || response.status >= 500) && attempt < maxRetries - 1) {
+    // 429 was refused, so any method may be sent again; a 5xx only repeats a read.
+    if ((response.status === 429 || (read && response.status >= 500)) && attempt < maxRetries - 1) {
+      retryAfter = retryAfterMs(response)
       lastError = new HasznoApiError(response.status, `HTTP ${response.status}`)
       continue
     }
@@ -120,8 +137,10 @@ export async function request<T>(
       let message = `HTTP ${response.status}`
       let code: string | undefined
       let requestId: string | undefined
+      let docs: string | undefined
       try {
-        const json = (await response.json()) as { error?: string; code?: string; requestId?: string }
+        const json = (await response.json()) as { error?: string; code?: string; requestId?: string; docs?: unknown }
+        docs = docsUrl(json.docs)
         if (json.error) message = json.error
         if (json.code) code = json.code
         if (json.requestId) requestId = json.requestId
@@ -133,13 +152,19 @@ export async function request<T>(
         const hdr = response.headers.get('x-request-id')
         if (hdr) requestId = hdr
       }
-      throw new HasznoApiError(response.status, message, code, requestId)
+      if (!read && response.status >= 500) message = uncertainWrite(message)
+      throw new HasznoApiError(response.status, message, code, requestId, docs)
     }
 
     // 204 or empty body
-    const text = await response.text()
-    if (!text) return undefined as unknown as T
-    return JSON.parse(text) as T
+    try {
+      const text = await response.text()
+      if (!text) return undefined as unknown as T
+      return JSON.parse(text) as T
+    } catch (err) {
+      if (!read) throw lostWriteError(err)
+      throw err
+    }
   }
 
   if (lastError instanceof HasznoApiError) throw lastError

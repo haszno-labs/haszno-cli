@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { type HttpOptions, get, post, put, del, isShopToken } from './http.js'
 import { resolveConnection } from './config.js'
-import { HasznoApiError } from './error.js'
+import { docsUrl, HasznoApiError, lostWriteError, uncertainWrite } from './error.js'
 
 /** CLI version for User-Agent */
 const CLI_VERSION = '0.4.0'
@@ -435,18 +435,30 @@ export async function uploadShopImage(
   }
 
   const url = `${conn.baseUrl}/api/v1/shop/images`
-  const response = await fetchFn(url, { method: 'POST', headers, body: fileContent })
+  let response: Response
+  try {
+    response = await fetchFn(url, { method: 'POST', headers, body: fileContent })
+  } catch (err) {
+    throw lostWriteError(err)
+  }
   if (!response.ok) {
     let message = `HTTP ${response.status}`
+    let docs: string | undefined
     try {
-      const json = (await response.json()) as { error?: string }
+      const json = (await response.json()) as { error?: string; docs?: unknown }
       if (json.error) message = json.error
+      docs = docsUrl(json.docs)
     } catch {
       /* ignore */
     }
-    throw new HasznoApiError(response.status, message)
+    if (response.status >= 500) message = uncertainWrite(message)
+    throw new HasznoApiError(response.status, message, undefined, undefined, docs)
   }
-  return response.json() as Promise<ShopImageUploadResult>
+  try {
+    return (await response.json()) as ShopImageUploadResult
+  } catch (err) {
+    throw lostWriteError(err)
+  }
 }
 
 // ── CLI login helper ──────────────────────────────────────────────────────────
@@ -475,13 +487,15 @@ export async function cliLogin(
 
   if (!response.ok) {
     let message = `HTTP ${response.status}`
+    let docs: string | undefined
     try {
-      const json = (await response.json()) as { error?: string }
+      const json = (await response.json()) as { error?: string; docs?: unknown }
       if (json.error) message = json.error
+      docs = docsUrl(json.docs)
     } catch {
       /* ignore */
     }
-    throw new HasznoApiError(response.status, message)
+    throw new HasznoApiError(response.status, message, undefined, undefined, docs)
   }
   return response.json() as Promise<ShopLoginResult>
 }
