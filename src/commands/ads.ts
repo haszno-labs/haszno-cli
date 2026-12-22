@@ -30,7 +30,6 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import * as readline from 'node:readline'
 import { exitCli, failCli, failCli as failCliBase, writeCliError } from '../client/cli-error.js'
-import { buildMcp } from './ads-mcp.js'
 import type { HasznoClient, Product, AdConversion, AdAdjustment, AdAdjustedItem } from '../client/index.js'
 
 export const ADS_API_BASE = 'https://googleads.googleapis.com/v24'
@@ -1766,4 +1765,15 @@ export function registerAdsCommands(program: Command, client: HasznoClient, vers
   ads.addCommand(buildMcp(client, version))
 
   program.addCommand(ads)
+}
+
+function buildMcp(client: HasznoClient, version: string): Command {
+  return new Command('mcp')
+    .description('Helyi Google Ads MCP szerver (stdio) Claude-hoz — olvasó és (execute=true esetén) író eszközök')
+    .addHelpText('after', '\nPélda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz írási eszközök alapból csak tervet adnak (dry-run); a költségkeret-védelem felülírása csak a CLI-ben lehetséges (--force-budget).\n')
+    .action(async (_o: unknown, cmd: Command) => {
+      // The MCP SDK is slow to load, so only this command loads it.
+      const { runAdsMcp } = await import('./ads-mcp.js')
+      await runAdsMcp(client, version, (cmd.optsWithGlobals() as { customer?: string }).customer)
+    })
 }

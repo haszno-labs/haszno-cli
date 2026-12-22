@@ -9,7 +9,6 @@
  * guard applies in both modes and there is deliberately no force flag — a human must use the CLI's --force-budget.
  * Not exposed: campaign create, skills install, setup, context write.
  */
-import { Command } from 'commander'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -387,19 +386,10 @@ export function createAdsMcpServer(client: HasznoClient, version: string): McpSe
 }
 
 /** Starts the stdio server. stdout belongs to the protocol: console.log is rerouted to stderr. */
-export async function runAdsMcp(client: HasznoClient, version: string): Promise<void> {
+export async function runAdsMcp(client: HasznoClient, version: string, customer?: string): Promise<void> {
+  mcpCustomer = customer
   console.log = (...a: unknown[]) => console.error(...a)
   const server = createAdsMcpServer(client, version)
   await server.connect(new StdioServerTransport())
   console.error(`haszno-ads MCP ${version} ready (stdio)`)
-}
-
-export function buildMcp(client: HasznoClient, version: string): Command {
-  return new Command('mcp')
-    .description('Helyi Google Ads MCP szerver (stdio) Claude-hoz — olvasó és (execute=true esetén) író eszközök')
-    .addHelpText('after', '\nPélda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz írási eszközök alapból csak tervet adnak (dry-run); a költségkeret-védelem felülírása csak a CLI-ben lehetséges (--force-budget).\n')
-    .action(async (_o: unknown, cmd: Command) => {
-      mcpCustomer = (cmd.optsWithGlobals() as { customer?: string }).customer
-      await runAdsMcp(client, version)
-    })
 }
