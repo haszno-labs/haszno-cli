@@ -12,7 +12,7 @@
  *   haszno rules update <id> [opts]                         update rule fields (write, --yes)
  *   haszno rules delete <id>                                delete a rule (write, --yes)
  *   haszno rules run <id>                                   manually run a single rule (write, --yes)
- *   haszno rules run-all                                    run all manual-trigger rules (write, --yes)
+ *   haszno rules run-all                                    run every enabled rule (write, --yes)
  *   haszno rules trigger <name> [--ids <ids>]               fire a named trigger (write, --yes)
  *   haszno rules runs [--limit <n>]                         show rule execution log
  *   haszno rules automation                                 show automation kill switch status

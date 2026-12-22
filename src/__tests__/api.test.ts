@@ -380,6 +380,16 @@ describe('cmdApiCall', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    '/admin/reset?a=1', '/admin/reset#x', '/admin/./reset', '/x/../admin/reset', '/api/v1/x/%2e%2e/admin/reset',
+    '\\admin\\reset', '/admin/re\tset', '//admin/reset', '/api//admin/reset', 'admin/reset', '/api/api/v1/admin/reset',
+  ])('never sends the blocked endpoint spelled as %j', async (path) => {
+    const fetchFn = vi.fn().mockResolvedValue(json(liveSpec()))
+    await expect(cmdApiCall('POST', path, { yes: true, _fetch: fetchFn as unknown as typeof fetch, _readConfig: noConfig, _isTTY: () => false })).rejects.toThrow()
+    expect(exitCode).toBe(1)
+    expect(fetchFn.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(0)
+  })
+
   it('read endpoint, TTY confirm not needed, pretty-prints result', async () => {
     const result = [{ id: 1, name: 'Teszt termék' }]
     const fetchFn = vi.fn()
