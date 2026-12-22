@@ -6744,6 +6744,9 @@ function rejectModeChange(path4, oldMode, newMode) {
 }
 function sourcesFromGit() {
   const root = realpathSync(git(["rev-parse", "--show-toplevel"]).replace(/\r?\n$/, ""));
+  if (git(["ls-files", "--unmerged", "-z"], root)) {
+    throw new Error("A Git-munkaf\xE1ban feloldatlan \xFCtk\xF6z\xE9s van. Oldd fel k\xFCld\xE9s el\u0151tt.");
+  }
   const diff = git([
     "diff",
     "--raw",
@@ -6793,7 +6796,7 @@ function assertWritablePath(path4) {
   if (path4.length > 400 || path4 !== path4.trim() || /[\\\0]/.test(path4) || path4.split("/").some((part) => part === "" || part === "." || part === "..")) {
     throw new Error(`\xC9rv\xE9nytelen rep\xF3\xFAtvonal: ${path4}. Ha sz\xFCks\xE9ges, add meg a c\xE9l\xFAtvonalat a --file kapcsol\xF3n\xE1l.`);
   }
-  if (/^\.git(?:\/|$)|^\.github\/workflows\/|(^|\/)\.env(?:\..*)?$/.test(path4)) {
+  if (/^\.git(?:\/|$)|^\.github\/workflows\/|(^|\/)\.env[^/]*$/.test(path4)) {
     throw new Error(`Ezt a f\xE1jlt az agent nem m\xF3dos\xEDthatja: ${path4}`);
   }
 }
@@ -6876,7 +6879,8 @@ function formatChange(change) {
 async function show(cmd, result, format) {
   try {
     const value = await result;
-    const output = cmd.optsWithGlobals().json ? JSON.stringify(value, null, 2) + "\n" : format(value);
+    let output = cmd.optsWithGlobals().json ? JSON.stringify(value, null, 2) + "\n" : format(value);
+    if (process.stdout.isTTY) output = output.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
     process.stdout.write(redactGitHubTokens(output));
   } catch (error) {
     failCli(error, error instanceof RepoInputError ? 2 : 1, { context: "repo", json: cmd.optsWithGlobals().json });

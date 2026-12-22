@@ -163,6 +163,29 @@ describe('repo HTTP contract through the CLI', () => {
     }
   })
 
+  it('rejects --from-git while the index has unmerged files', async () => {
+    const previous = process.cwd()
+    const root = mkdtempSync(join(tmpdir(), 'haszno-repo-git-test-'))
+    try {
+      const { git, setHead } = gitFixture(root)
+      writeFileSync(join(root, 'a.txt'), 'original')
+      setHead()
+      const blob = String(git('hash-object', '-w', '--', 'a.txt')).trim()
+      execFileSync('git', ['update-index', '--index-info'], {
+        cwd: root, input: `0 ${'0'.repeat(40)}\ta.txt\n100644 ${blob} 2\ta.txt\n100644 ${blob} 3\ta.txt\n`,
+      })
+      process.chdir(root)
+      const { fetch, run } = setup(change)
+      const stderr = captureFailure()
+      await expect(run(['propose', '7', '--title', 'Frissítés', '--from-git'])).rejects.toMatchObject({ exitCode: 2 })
+      expect(stderr).toHaveBeenCalledWith(expect.stringMatching(/feloldatlan ütközés/u))
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      process.chdir(previous)
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it.each(['mode change', 'index removal with mode change', 'staged executable', 'untracked executable'])('rejects --from-git with a %s', async kind => {
     const previous = process.cwd()
     const root = mkdtempSync(join(tmpdir(), 'haszno-repo-git-test-'))
@@ -276,6 +299,7 @@ describe('repo HTTP contract through the CLI', () => {
     ['propose', '7', '--title', 'Frissítés'],
     ['propose', '7', '--title', 'Frissítés', '--from-git', '--delete', 'old.ts'],
     ['commit', '7', '8', '--message', 'Frissítés', '--delete', '.github/workflows/release.yml'],
+    ['commit', '7', '8', '--message', 'Frissítés', '--delete', 'config/.envrc'],
     ['commit', '7', '8', '--message', 'Frissítés', '--delete', 'dup.ts', '--delete', 'dup.ts'],
     ['cat', '7junk', 'index.ts'],
   ].map(args => ({ args })))('rejects invalid input without calling the API: $args', async ({ args }) => {

@@ -35,6 +35,9 @@ function rejectModeChange(path: string, oldMode: string, newMode: string): never
 
 function sourcesFromGit(): FileSource[] {
   const root = realpathSync(git(['rev-parse', '--show-toplevel']).replace(/\r?\n$/, ''))
+  if (git(['ls-files', '--unmerged', '-z'], root)) {
+    throw new Error('A Git-munkafában feloldatlan ütközés van. Oldd fel küldés előtt.')
+  }
   const diff = git([
     'diff', '--raw', '-z', '--no-renames', '--no-ext-diff', '--no-relative', '--ignore-submodules=none', 'HEAD', '--',
   ], root).split('\0')
@@ -81,7 +84,7 @@ function assertWritablePath(path: string): void {
       path.split('/').some(part => part === '' || part === '.' || part === '..')) {
     throw new Error(`Érvénytelen repóútvonal: ${path}. Ha szükséges, add meg a célútvonalat a --file kapcsolónál.`)
   }
-  if (/^\.git(?:\/|$)|^\.github\/workflows\/|(^|\/)\.env(?:\..*)?$/.test(path)) {
+  if (/^\.git(?:\/|$)|^\.github\/workflows\/|(^|\/)\.env[^/]*$/.test(path)) {
     throw new Error(`Ezt a fájlt az agent nem módosíthatja: ${path}`)
   }
 }
@@ -175,7 +178,9 @@ function formatChange(change: RepoChange): string {
 async function show<T>(cmd: Command, result: Promise<T>, format: (value: T) => string): Promise<void> {
   try {
     const value = await result
-    const output = cmd.optsWithGlobals().json ? JSON.stringify(value, null, 2) + '\n' : format(value)
+    let output = cmd.optsWithGlobals().json ? JSON.stringify(value, null, 2) + '\n' : format(value)
+    // GitHub text is untrusted: no escape sequences on a terminal. Piped output stays byte-exact.
+    if (process.stdout.isTTY) output = output.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
     process.stdout.write(redactGitHubTokens(output))
   } catch (error) {
     failCli(error, error instanceof RepoInputError ? 2 : 1, { context: 'repo', json: cmd.optsWithGlobals().json })
