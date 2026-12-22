@@ -1,5 +1,19 @@
 #!/usr/bin/env node
 import {
+  CliExit,
+  commandDiagnosticOutcome,
+  configureCliErrors,
+  configureCommandErrors,
+  deferCliExit,
+  exitCli,
+  failCli,
+  invocationResult,
+  redactGitHubTokens,
+  registerAdsCommands,
+  reportCliInvocation,
+  writeCliError
+} from "./chunk-3AZ55XOH.js";
+import {
   HasznoApiError,
   buildAuthHeader,
   del,
@@ -20,7 +34,7 @@ import {
 } from "./chunk-HOIDK4EJ.js";
 
 // src/index.ts
-import { Command as Command5, CommanderError } from "commander";
+import { Command as Command3, CommanderError } from "commander";
 
 // package.json
 var package_default = {
@@ -77,167 +91,6 @@ var package_default = {
   }
 };
 
-// src/client/invocation-diagnostics.ts
-function invocationResult(exitCode, error, code) {
-  if (exitCode === 0) return { outcome: "ok" };
-  const status = error instanceof HasznoApiError ? error.status : void 0;
-  if (status === 401 || status === 403 || code === "forbidden" || code === "confirmation_required") {
-    return { outcome: "blocked", reason: "permission_denied" };
-  }
-  if (code === "credentials_required") return { outcome: "blocked", reason: "not_configured" };
-  if (status === 404 || code === "not_found") return { outcome: "blocked", reason: "not_available" };
-  if (exitCode === 2 || status === 400 || status === 422 || code === "invalid_input") {
-    return { outcome: "error", reason: "invalid_input" };
-  }
-  if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) {
-    return { outcome: "error", reason: "timeout" };
-  }
-  return { outcome: "error", reason: "tool_error" };
-}
-async function reportCliInvocation(enabled, { baseUrl, apiKey: apiKey2 }, target2, result) {
-  if (!enabled || !isShopToken(apiKey2) || target2.length > 76 || !/^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/.test(target2)) return;
-  try {
-    const url = new URL(`${baseUrl}/api/agent/diagnostics`);
-    if (url.username || url.password || url.search || url.hash) return;
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))) return;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey2}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ source: "cli", kind: "invocation", target: target2, ...result }),
-      redirect: "error",
-      signal: AbortSignal.timeout(750)
-    });
-    await response.body?.cancel();
-  } catch {
-  }
-}
-
-// src/client/cli-error.ts
-var jsonMode = () => false;
-var redactions = [];
-function configureCliErrors(isJson3, secrets) {
-  jsonMode = isJson3;
-  redactions = secrets.filter((s) => Boolean(s)).sort((a, b) => b.length - a.length).map((secret) => {
-    const literal = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = secret.length < 6 ? `(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])` : literal;
-    return new RegExp(pattern, "gu");
-  });
-}
-function configureCommandErrors(command, wantsJson) {
-  command.configureOutput({
-    outputError: (message, write) => {
-      if (wantsJson()) {
-        writeCliError(message.replace(/^error:\s*/i, ""), { json: true, code: "invalid_input" });
-      } else {
-        write(redactGitHubTokens(message));
-      }
-    }
-  });
-  for (const child of command.commands) configureCommandErrors(child, wantsJson);
-}
-function redactGitHubTokens(value) {
-  return value.replace(/(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g, "[kitakarva]");
-}
-function redactSecrets(value) {
-  return redact(value);
-}
-function redact(value) {
-  for (const secret of redactions) value = value.replace(secret, "[kitakarva]");
-  return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, "[kitakarva]"));
-}
-function apiHint(status, code, context) {
-  if (context === "repo" && (code === "github_not_connected" || code === "github_token_invalid")) {
-    return "Csatlakoztasd a GitHub-fi\xF3kodat itt: https://haszno.com/app/kod-repok";
-  }
-  if (code === "price_plan_stale" || code === "price_plan_expired") return "K\xE9sz\xEDts \xFAj \xE1raz\xE1si el\u0151n\xE9zetet: haszno products price-plan";
-  if (code === "price_plan_not_found") return "Ellen\u0151rizd a m\u0171veletazonos\xEDt\xF3t \xE9s a kiv\xE1lasztott boltot.";
-  if (status === 401 || code === "unauthenticated") return "Futtasd: haszno login";
-  if (status === 403 || code === "forbidden") return "Ellen\u0151rizd a token hat\xF3k\xF6r\xE9t (read/write) \xE9s a bolt-token korl\xE1toz\xE1sait.";
-  if (status === 404 || code === "not_found") return "Ellen\u0151rizd az azonos\xEDt\xF3t.";
-  if (context !== "repo") {
-    if (status === 409 || code === "conflict") return "Ism\xE9telt nonce: k\xE9rj \xFAj azonos\xEDt\xF3t (randomUUID), vagy keresd a GET list\xE1ban az eredeti bejegyz\xE9st.";
-    if (status === 422 || code === "unprocessable") return "Ellen\u0151rizd az \xE1rszintet: a javasolt \xE1r nem lehet az \xE1r-minimum alatt.";
-  }
-  if (status === 429 || code === "rate_limited") return "T\xFAl sok k\xE9r\xE9s \u2014 v\xE1rj egy percet \xE9s pr\xF3b\xE1ld \xFAjra.";
-}
-var CliCapturedError = class extends Error {
-  constructor(message, code, hint) {
-    super(message);
-    this.code = code;
-    this.hint = hint;
-  }
-  code;
-  hint;
-};
-var captureDepth = 0;
-async function captureCliErrors(fn) {
-  captureDepth++;
-  try {
-    return await fn();
-  } finally {
-    captureDepth--;
-  }
-}
-function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint, context } = {}) {
-  if (err instanceof CliExit) throw err;
-  if (captureDepth > 0) {
-    const apiErr = err instanceof HasznoApiError ? err : void 0;
-    const msg = redact(err instanceof Error ? err.message : String(err)).trim().replace(/^Hiba:\s*/, "");
-    throw new CliCapturedError(msg, typeof apiErr?.code === "string" && apiErr.code || code || "command_failed", fallbackHint && redact(fallbackHint));
-  }
-  if (deferExit) observedFailure = invocationResult(1, err, code);
-  const message = redact(err instanceof Error ? err.message : String(err)).trim();
-  const api = err instanceof HasznoApiError ? err : void 0;
-  const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
-  const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
-  const hint = (api && apiHint(api.status, apiCode, context)) ?? (fallbackHint && redact(fallbackHint));
-  if (json) {
-    process.stderr.write(JSON.stringify({
-      error: message,
-      code: apiCode || code || "command_failed",
-      status: api?.status,
-      requestId,
-      hint
-    }) + "\n");
-    return;
-  }
-  let text = human === void 0 ? message.startsWith("Hiba:") ? message : `Hiba: ${message}` : redact(human).trimEnd();
-  if (api) {
-    text += ` (HTTP ${api.status})`;
-    if (apiCode) text += `  [code: ${apiCode}]`;
-    if (requestId) text += `  [requestId: ${requestId}]`;
-  }
-  process.stderr.write(text + "\n");
-  if (hint) process.stderr.write(`  \u2192 ${hint}
-`);
-}
-function failCli(err, exitCode = 1, options2) {
-  writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options2 });
-  exitCli(exitCode);
-}
-var CliExit = class extends Error {
-  constructor(exitCode) {
-    super("CLI action ended");
-    this.exitCode = exitCode;
-  }
-  exitCode;
-};
-var deferExit = false;
-var observedFailure;
-function deferCliExit() {
-  deferExit = true;
-}
-function commandDiagnosticOutcome(code) {
-  return code !== 0 && observedFailure ? observedFailure : invocationResult(code);
-}
-function exitCli(code, originalError) {
-  if (deferExit) {
-    if (originalError !== void 0) observedFailure = invocationResult(code, originalError);
-    throw new CliExit(code);
-  }
-  process.exit(code);
-}
-
 // src/client/repo-write.ts
 var maxRepoFileBytes = 1e6;
 var maxRepoChangeBytes = 3e6;
@@ -247,7 +100,7 @@ var RepoInputError = class extends Error {
 function rejectToken(text, message) {
   if (text !== void 0 && redactGitHubTokens(text) !== text) throw new RepoInputError(message);
 }
-async function postRepoWrite(path4, body, opts) {
+async function postRepoWrite(path2, body, opts) {
   if ("title" in body) {
     rejectToken(body.title, "A pull request c\xEDme GitHub-tokent tartalmaz.");
     rejectToken(body.body, "A pull request le\xEDr\xE1sa GitHub-tokent tartalmaz.");
@@ -271,7 +124,7 @@ async function postRepoWrite(path4, body, opts) {
   if (Buffer.byteLength(JSON.stringify(body)) > maxRepoJsonBytes) {
     throw new RepoInputError("A JSON-k\xE9r\xE9s m\xE9rete meghaladja a 4 MB-ot.");
   }
-  return post(path4, body, opts);
+  return post(path2, body, opts);
 }
 
 // src/client/index.ts
@@ -344,8 +197,8 @@ function createShopTokenClient(opts) {
       generateAiDescription: notSupported("products.generateAiDescription"),
       applyPrices: notSupported("products.applyPrices"),
       previewPrices: (body) => post("/api/agent/price-plans", body ?? {}, { ...o, retry: false }),
-      applyPricePlan: (id2) => post(`/api/agent/price-plans/${encodeURIComponent(id2)}/apply`, { confirm: true }, { ...o, retry: false }),
-      pricePlanStatus: (id2) => get(`/api/agent/price-plans/${encodeURIComponent(id2)}`, o)
+      applyPricePlan: (id) => post(`/api/agent/price-plans/${encodeURIComponent(id)}/apply`, { confirm: true }, { ...o, retry: false }),
+      pricePlanStatus: (id) => get(`/api/agent/price-plans/${encodeURIComponent(id)}`, o)
     },
     stats: {
       get: notSupported("stats.get"),
@@ -467,42 +320,42 @@ function createShopTokenClient(opts) {
     },
     booking: {
       getSetup: () => get("/api/agent/booking/setup", o),
-      applySetup: (body, dryRun2) => put("/api/agent/booking/setup", dryRun2 ? { ...body, dryRun: true } : body, o),
+      applySetup: (body, dryRun) => put("/api/agent/booking/setup", dryRun ? { ...body, dryRun: true } : body, o),
       setTheme: (partial) => put("/api/agent/booking/theme", partial, o),
       listServices: () => get("/api/agent/booking/services", o),
       createService: (body) => post("/api/agent/booking/services", body, o),
-      updateService: (id2, body) => patch(`/api/agent/booking/services/${id2}`, body, o),
-      deleteService: (id2) => del(`/api/agent/booking/services/${id2}`, o),
+      updateService: (id, body) => patch(`/api/agent/booking/services/${id}`, body, o),
+      deleteService: (id) => del(`/api/agent/booking/services/${id}`, o),
       listResources: () => get("/api/agent/booking/resources", o),
       createResource: (body) => post("/api/agent/booking/resources", body, o),
-      updateResource: (id2, body) => patch(`/api/agent/booking/resources/${id2}`, body, o),
-      deleteResource: (id2) => del(`/api/agent/booking/resources/${id2}`, o),
+      updateResource: (id, body) => patch(`/api/agent/booking/resources/${id}`, body, o),
+      deleteResource: (id) => del(`/api/agent/booking/resources/${id}`, o),
       setHours: (hours) => put("/api/agent/booking/hours", { hours }, o),
       addClosure: (body) => post("/api/agent/booking/exceptions", body, o),
-      removeClosure: (id2) => del(`/api/agent/booking/exceptions/${id2}`, o),
+      removeClosure: (id) => del(`/api/agent/booking/exceptions/${id}`, o),
       publish: (published) => post("/api/agent/booking/publish", { published }, o),
       listAppointments: (params) => get(`/api/agent/booking/appointments?from=${params.from}&to=${params.to}`, o)
     },
     repo: {
       list: () => get(repos, o),
-      tree: (id2, params) => {
+      tree: (id, params) => {
         const query = new URLSearchParams();
         if (params?.ref !== void 0) query.set("ref", params.ref);
         if (params?.path !== void 0) query.set("path", params.path);
-        return get(`${repos}/${id2}/tree${query.size ? `?${query}` : ""}`, o);
+        return get(`${repos}/${id}/tree${query.size ? `?${query}` : ""}`, o);
       },
-      file: (id2, path4, ref) => {
-        const query = new URLSearchParams({ path: path4 });
+      file: (id, path2, ref) => {
+        const query = new URLSearchParams({ path: path2 });
         if (ref !== void 0) query.set("ref", ref);
-        return get(`${repos}/${id2}/file?${query}`, o);
+        return get(`${repos}/${id}/file?${query}`, o);
       },
-      search: (id2, query) => get(`${repos}/${id2}/search?${new URLSearchParams({ q: query })}`, o),
-      runs: (id2) => get(`${repos}/${id2}/runs`, o),
-      changes: (id2) => get(`${repos}/${id2}/changes`, o),
-      change: (id2, changeId2) => get(`${repos}/${id2}/changes/${changeId2}`, o),
-      propose: (id2, body) => postRepoWrite(`${repos}/${id2}/changes`, body, repoWriteOpts),
-      commit: (id2, changeId2, body) => postRepoWrite(`${repos}/${id2}/changes/${changeId2}/commits`, body, repoWriteOpts),
-      comment: (id2, changeId2, body) => postRepoWrite(`${repos}/${id2}/changes/${changeId2}/comment`, body, repoWriteOpts)
+      search: (id, query) => get(`${repos}/${id}/search?${new URLSearchParams({ q: query })}`, o),
+      runs: (id) => get(`${repos}/${id}/runs`, o),
+      changes: (id) => get(`${repos}/${id}/changes`, o),
+      change: (id, changeId2) => get(`${repos}/${id}/changes/${changeId2}`, o),
+      propose: (id, body) => postRepoWrite(`${repos}/${id}/changes`, body, repoWriteOpts),
+      commit: (id, changeId2, body) => postRepoWrite(`${repos}/${id}/changes/${changeId2}/commits`, body, repoWriteOpts),
+      comment: (id, changeId2, body) => postRepoWrite(`${repos}/${id}/changes/${changeId2}/comment`, body, repoWriteOpts)
     }
   };
 }
@@ -521,9 +374,9 @@ function createLegacyClient(opts) {
         const qs = params?.all ? "?all=1" : "";
         return get(`/api/products${qs}`, o);
       },
-      update: (id2, body) => patch(`/api/products/${id2}`, body, o),
-      setListing: (id2, body) => post(`/api/products/${id2}/listing`, body, o),
-      generateAiDescription: (id2) => post(`/api/products/${id2}/ai-description`, null, o),
+      update: (id, body) => patch(`/api/products/${id}`, body, o),
+      setListing: (id, body) => post(`/api/products/${id}/listing`, body, o),
+      generateAiDescription: (id) => post(`/api/products/${id}/ai-description`, null, o),
       applyPrices: (body) => post("/api/products/apply-prices", body ?? {}, o),
       previewPrices: notSupportedLegacy("products.previewPrices"),
       applyPricePlan: notSupportedLegacy("products.applyPricePlan"),
@@ -546,7 +399,7 @@ function createLegacyClient(opts) {
     orders: {
       list: () => get("/api/orders", o),
       receiveOrder: (body) => post("/api/webhooks/order", body, o),
-      ship: (id2) => post(`/api/orders/${id2}/ship`, null, o),
+      ship: (id) => post(`/api/orders/${id}/ship`, null, o),
       createDemo: () => post("/api/demo/order", null, o)
     },
     recommendations: {
@@ -558,9 +411,9 @@ function createLegacyClient(opts) {
       listTemplates: () => get("/api/rules/templates", o),
       list: () => get("/api/rules", o),
       create: (body) => post("/api/rules", body, o),
-      update: (id2, body) => patch(`/api/rules/${id2}`, body, o),
-      delete: (id2) => del(`/api/rules/${id2}`, o),
-      run: (id2) => post(`/api/rules/${id2}/run`, null, o),
+      update: (id, body) => patch(`/api/rules/${id}`, body, o),
+      delete: (id) => del(`/api/rules/${id}`, o),
+      run: (id) => post(`/api/rules/${id}/run`, null, o),
       runAll: () => post("/api/rules/run-all", null, o),
       trigger: (body) => post("/api/rules/trigger", body, o),
       listRuns: (params) => {
@@ -585,10 +438,10 @@ function createLegacyClient(opts) {
     },
     network: {
       listSuppliers: () => get("/api/network/suppliers", o),
-      getSupplierProducts: (id2) => get(`/api/network/suppliers/${id2}/products`, o),
-      connect: (id2) => post(`/api/network/suppliers/${id2}/connect`, null, o),
-      disconnect: (id2) => post(`/api/network/suppliers/${id2}/disconnect`, null, o),
-      sync: (id2) => post(`/api/network/suppliers/${id2}/sync`, null, o),
+      getSupplierProducts: (id) => get(`/api/network/suppliers/${id}/products`, o),
+      connect: (id) => post(`/api/network/suppliers/${id}/connect`, null, o),
+      disconnect: (id) => post(`/api/network/suppliers/${id}/disconnect`, null, o),
+      sync: (id) => post(`/api/network/suppliers/${id}/sync`, null, o),
       getSupplierView: (supplierId) => get(`/api/network/supplier-view/${supplierId}`, o)
     },
     catalogue: {
@@ -633,7 +486,7 @@ function createLegacyClient(opts) {
     },
     connections: {
       list: () => get("/api/connect/stores", o),
-      get: (id2) => get(`/api/connect/stores/${id2}`, o)
+      get: (id) => get(`/api/connect/stores/${id}`, o)
     },
     peers: {
       createInvite: (body) => post("/api/peers/invites", body, o),
@@ -641,8 +494,8 @@ function createLegacyClient(opts) {
       revokeInvite: (code) => del(`/api/peers/invites/${code}`, o),
       acceptInvite: (code, body) => post(`/api/peers/invites/${code}/accept`, body, o),
       listLinks: () => get("/api/peers/links", o),
-      removeLink: (id2) => del(`/api/peers/links/${id2}`, o),
-      setVisibility: (id2, body) => put(`/api/peers/suppliers/${id2}/visibility`, body, o)
+      removeLink: (id) => del(`/api/peers/links/${id}`, o),
+      setVisibility: (id, body) => put(`/api/peers/suppliers/${id}/visibility`, body, o)
     },
     blog: {
       list: (params) => {
@@ -750,7 +603,7 @@ function printTable(headers, rows2, widths) {
   console.log(headerLine);
   console.log(divider);
   for (const row of rows2) {
-    console.log(row.map((cell3, i) => padEnd(cell3, widths[i] ?? 8)).join(" \u2502 "));
+    console.log(row.map((cell2, i) => padEnd(cell2, widths[i] ?? 8)).join(" \u2502 "));
   }
 }
 function statusLabel(p) {
@@ -761,10 +614,10 @@ function statusLabel(p) {
 }
 async function askConfirm(question) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve4(answer.trim().toLowerCase() === "y");
+      resolve2(answer.trim().toLowerCase() === "y");
     });
   });
 }
@@ -802,11 +655,11 @@ async function cmdList(client2, opts) {
   console.log(`
 ${rows2.length} term\xE9k`);
 }
-async function cmdShow(client2, id2, opts) {
+async function cmdShow(client2, id, opts) {
   const products = await client2.products.list({ all: true });
-  const p = products.find((x) => x.id === id2);
+  const p = products.find((x) => x.id === id);
   if (!p) {
-    writeCliError(`Nem tal\xE1lhat\xF3 term\xE9k: ${id2}`, { code: "not_found" });
+    writeCliError(`Nem tal\xE1lhat\xF3 term\xE9k: ${id}`, { code: "not_found" });
     process.exitCode = 1;
     return;
   }
@@ -828,7 +681,7 @@ async function cmdShow(client2, id2, opts) {
   console.log(`List\xE1n:        ${p.listed ? "igen" : "nem"}`);
   console.log(`Friss\xEDtve:     ${fmtDate(p.updatedAt)}`);
 }
-async function cmdUpdate(client2, id2, opts) {
+async function cmdUpdate(client2, id, opts) {
   const body = {};
   if (opts.marketMin !== void 0) body.marketMinGross = opts.marketMin === "null" ? null : Number(opts.marketMin);
   if (opts.marketShop !== void 0) body.marketShop = opts.marketShop === "null" ? null : opts.marketShop;
@@ -839,14 +692,14 @@ async function cmdUpdate(client2, id2, opts) {
     return;
   }
   if (!opts.yes) {
-    const confirmFn = opts.confirm ?? (() => askConfirm(`Friss\xEDti a term\xE9k #${id2} adatait?`));
+    const confirmFn = opts.confirm ?? (() => askConfirm(`Friss\xEDti a term\xE9k #${id} adatait?`));
     const ok = await confirmFn();
     if (!ok) {
       console.log("Megszak\xEDtva.");
       return;
     }
   }
-  const updated = await client2.products.update(id2, body);
+  const updated = await client2.products.update(id, body);
   if (opts.json) {
     console.log(JSON.stringify(updated, null, 2));
   } else {
@@ -856,7 +709,7 @@ async function cmdUpdate(client2, id2, opts) {
     if (body.marketShop !== void 0) console.log(`  Piaci forr\xE1s: ${updated.marketShop ?? "\u2013"}`);
   }
 }
-async function cmdListing(client2, id2, opts) {
+async function cmdListing(client2, id, opts) {
   if (!opts.on && !opts.off) {
     writeCliError("Add meg: --on (list\xE1z) vagy --off (levesz a list\xE1r\xF3l)", { code: "invalid_input" });
     process.exitCode = 2;
@@ -865,14 +718,14 @@ async function cmdListing(client2, id2, opts) {
   const listed = Boolean(opts.on);
   const action = listed ? "list\xE1ra tegyem" : "levegyem a list\xE1r\xF3l";
   if (!opts.yes) {
-    const confirmFn = opts.confirm ?? (() => askConfirm(`Term\xE9k #${id2}: ${action}?`));
+    const confirmFn = opts.confirm ?? (() => askConfirm(`Term\xE9k #${id}: ${action}?`));
     const ok = await confirmFn();
     if (!ok) {
       console.log("Megszak\xEDtva.");
       return;
     }
   }
-  const updated = await client2.products.setListing(id2, { listed });
+  const updated = await client2.products.setListing(id, { listed });
   if (opts.json) {
     console.log(JSON.stringify(updated, null, 2));
   } else {
@@ -897,16 +750,16 @@ async function cmdApplyPrices(client2, opts) {
     console.log(`K\xE9sz: ${result.changed}/${result.total} term\xE9k \xE1ra friss\xEDtve.`);
   }
 }
-async function cmdDescribe(client2, id2, opts) {
+async function cmdDescribe(client2, id, opts) {
   if (!opts.yes) {
-    const confirmFn = opts.confirm ?? (() => askConfirm(`AI term\xE9kle\xEDr\xE1s gener\xE1l\xE1sa (term\xE9k #${id2})?`));
+    const confirmFn = opts.confirm ?? (() => askConfirm(`AI term\xE9kle\xEDr\xE1s gener\xE1l\xE1sa (term\xE9k #${id})?`));
     const ok = await confirmFn();
     if (!ok) {
       console.log("Megszak\xEDtva.");
       return;
     }
   }
-  const result = await client2.products.generateAiDescription(id2);
+  const result = await client2.products.generateAiDescription(id);
   if (opts.json) {
     console.log(JSON.stringify(result, null, 2));
   } else {
@@ -926,8 +779,8 @@ async function cmdStats(client2, opts) {
   console.log("Rendel\xE9sek:          " + stats.orders);
 }
 async function cmdImpact(client2, opts) {
-  const days2 = opts.days !== void 0 ? Number(opts.days) : void 0;
-  const impact = await client2.stats.getImpact(days2 !== void 0 ? { days: days2 } : void 0);
+  const days = opts.days !== void 0 ? Number(opts.days) : void 0;
+  const impact = await client2.stats.getImpact(days !== void 0 ? { days } : void 0);
   if (opts.json) {
     console.log(JSON.stringify(impact, null, 2));
     return;
@@ -946,14 +799,14 @@ function handleError(err) {
 function pricePlanIds(raw) {
   if (raw === void 0) return void 0;
   const ids = raw.split(",").map((value) => value.trim());
-  if (ids.length > 200 || ids.some((id2) => !/^[1-9]\d*$/.test(id2) || Number(id2) > 2147483647)) {
+  if (ids.length > 200 || ids.some((id) => !/^[1-9]\d*$/.test(id) || Number(id) > 2147483647)) {
     failCli("Adj meg legfeljebb 200 pozit\xEDv, vessz\u0151vel elv\xE1lasztott azonos\xEDt\xF3t.", 2);
   }
   return ids.map(Number);
 }
-function priceOperationId(id2) {
-  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id2)) failCli("\xC9rv\xE9nytelen \xE1raz\xE1si m\u0171veletazonos\xEDt\xF3.", 2);
-  return id2;
+function priceOperationId(id) {
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) failCli("\xC9rv\xE9nytelen \xE1raz\xE1si m\u0171veletazonos\xEDt\xF3.", 2);
+  return id;
 }
 function printPricePlan(plan, json) {
   if (json) {
@@ -974,17 +827,17 @@ function registerProductsCommands(program2, client2) {
     const root = program2.opts();
     await cmdList(client2, { ...opts, json: root.json }).catch(handleError);
   });
-  products.command("show <id>").description("Term\xE9k r\xE9szletes adatlapja").action(async (id2) => {
+  products.command("show <id>").description("Term\xE9k r\xE9szletes adatlapja").action(async (id) => {
     const root = program2.opts();
-    await cmdShow(client2, Number(id2), { json: root.json }).catch(handleError);
+    await cmdShow(client2, Number(id), { json: root.json }).catch(handleError);
   });
-  products.command("update <id>").description("Piaci \xE1r / bolt neve / elad\xE1si \xE1r friss\xEDt\xE9se [\xCDR\xC1S]").option("--market-min <ft>", 'Piaci minimum \xE1r (Ft brutt\xF3; "null" = t\xF6rl\xE9s)').option("--market-shop <nev>", 'Piaci forr\xE1s neve ("null" = t\xF6rl\xE9s)').option("--price <ft>", "Saj\xE1t elad\xE1si \xE1r (Ft brutt\xF3)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (id2, opts) => {
+  products.command("update <id>").description("Piaci \xE1r / bolt neve / elad\xE1si \xE1r friss\xEDt\xE9se [\xCDR\xC1S]").option("--market-min <ft>", 'Piaci minimum \xE1r (Ft brutt\xF3; "null" = t\xF6rl\xE9s)').option("--market-shop <nev>", 'Piaci forr\xE1s neve ("null" = t\xF6rl\xE9s)').option("--price <ft>", "Saj\xE1t elad\xE1si \xE1r (Ft brutt\xF3)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (id, opts) => {
     const root = program2.opts();
-    await cmdUpdate(client2, Number(id2), { ...opts, json: root.json }).catch(handleError);
+    await cmdUpdate(client2, Number(id), { ...opts, json: root.json }).catch(handleError);
   });
-  products.command("listing <id>").description("Term\xE9k list\xE1z\xE1sa vagy lev\xE9tele [\xCDR\xC1S]").option("--on", "Tegye list\xE1ra").option("--off", "Vegye le a list\xE1r\xF3l").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (id2, opts) => {
+  products.command("listing <id>").description("Term\xE9k list\xE1z\xE1sa vagy lev\xE9tele [\xCDR\xC1S]").option("--on", "Tegye list\xE1ra").option("--off", "Vegye le a list\xE1r\xF3l").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (id, opts) => {
     const root = program2.opts();
-    await cmdListing(client2, Number(id2), { ...opts, json: root.json }).catch(handleError);
+    await cmdListing(client2, Number(id), { ...opts, json: root.json }).catch(handleError);
   });
   products.command("apply-prices").description("Aj\xE1nlott \xE1rak alkalmaz\xE1sa hagyom\xE1nyos kulccsal; bolt-tokenhez: price-plan [\xCDR\xC1S]").option("--ids <ids>", 'Csak ezekre a term\xE9k-ID-kra (vessz\u0151vel elv\xE1lasztva), pl. "12,34,56"').option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (opts) => {
     const root = program2.opts();
@@ -998,9 +851,9 @@ function registerProductsCommands(program2, client2) {
   });
   products.command("price-apply <operationId>").description("Az el\u0151n\xE9zetben j\xF3v\xE1hagyott \xE1rak egyszeri alkalmaz\xE1sa [\xCDR\xC1S]").option("--yes", "A konkr\xE9t el\u0151n\xE9zet j\xF3v\xE1hagy\xE1sa").action(async (operationId, opts) => {
     if (!opts.yes) failCli("N\xE9zd \xE1t az el\u0151n\xE9zetet, majd a j\xF3v\xE1hagy\xE1shoz add meg a --yes kapcsol\xF3t.", 2);
-    const id2 = priceOperationId(operationId);
-    const plan = await client2.products.applyPricePlan(id2).catch((err) => failCli(err, 1, {
-      hint: `Ellen\u0151rizd a m\u0171velet \xE1llapot\xE1t: haszno products price-status ${id2}`
+    const id = priceOperationId(operationId);
+    const plan = await client2.products.applyPricePlan(id).catch((err) => failCli(err, 1, {
+      hint: `Ellen\u0151rizd a m\u0171velet \xE1llapot\xE1t: haszno products price-status ${id}`
     }));
     printPricePlan(plan, program2.opts().json);
   });
@@ -1008,9 +861,9 @@ function registerProductsCommands(program2, client2) {
     const plan = await client2.products.pricePlanStatus(priceOperationId(operationId)).catch(handleError);
     printPricePlan(plan, program2.opts().json);
   });
-  products.command("describe <id>").description("AI term\xE9kle\xEDr\xE1s gener\xE1l\xE1sa [\xCDR\xC1S]").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (id2, opts) => {
+  products.command("describe <id>").description("AI term\xE9kle\xEDr\xE1s gener\xE1l\xE1sa [\xCDR\xC1S]").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (id, opts) => {
     const root = program2.opts();
-    await cmdDescribe(client2, Number(id2), { ...opts, json: root.json }).catch(handleError);
+    await cmdDescribe(client2, Number(id), { ...opts, json: root.json }).catch(handleError);
   });
   products.command("stats").description("Term\xE9k dashboard \xF6sszes\xEDt\u0151").action(async () => {
     const root = program2.opts();
@@ -1120,8 +973,8 @@ function registerProposalsCommands(program2, client2) {
     }
   });
   proposals.command("show <id>").description("Egy javaslat r\xE9szletei ID alapj\xE1n").action(async (idStr, _opts, cmd) => {
-    const id2 = Number(idStr);
-    if (!Number.isInteger(id2) || id2 <= 0) die(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
+    const id = Number(idStr);
+    if (!Number.isInteger(id) || id <= 0) die(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
     let row;
     try {
       const all = await Promise.all([
@@ -1130,11 +983,11 @@ function registerProposalsCommands(program2, client2) {
         client2.proposals.list({ status: "rejected" }),
         client2.proposals.list({ status: "rolled_back" })
       ]);
-      row = all.flat().find((r) => r.id === id2);
+      row = all.flat().find((r) => r.id === id);
     } catch (err) {
       die(err instanceof Error ? err.message : String(err));
     }
-    if (!row) die(`Nem tal\xE1lhat\xF3 javaslat ID=${id2}`, 1);
+    if (!row) die(`Nem tal\xE1lhat\xF3 javaslat ID=${id}`, 1);
     if (isJsonMode(cmd)) {
       printJson(row);
     } else {
@@ -1441,11 +1294,11 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     }
   });
   rules.command("enable <id>").description("Szab\xE1ly aktiv\xE1l\xE1sa (write)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (idStr, opts, cmd) => {
-    const id2 = Number(idStr);
-    if (!Number.isInteger(id2) || id2 <= 0) die2(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
+    const id = Number(idStr);
+    if (!Number.isInteger(id) || id <= 0) die2(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
     if (!opts.yes) {
       process.stdout.write(
-        `[DRY-RUN] Aktiv\xE1ln\xE1nk: szab\xE1ly ID=${id2}.
+        `[DRY-RUN] Aktiv\xE1ln\xE1nk: szab\xE1ly ID=${id}.
 V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
 `
       );
@@ -1453,7 +1306,7 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     }
     let rule;
     try {
-      rule = await client2.rules.update(id2, { enabled: true });
+      rule = await client2.rules.update(id, { enabled: true });
     } catch (err) {
       die2(err instanceof Error ? err.message : String(err));
     }
@@ -1465,11 +1318,11 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     }
   });
   rules.command("disable <id>").description("Szab\xE1ly kikapcsol\xE1sa (write)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (idStr, opts, cmd) => {
-    const id2 = Number(idStr);
-    if (!Number.isInteger(id2) || id2 <= 0) die2(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
+    const id = Number(idStr);
+    if (!Number.isInteger(id) || id <= 0) die2(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
     if (!opts.yes) {
       process.stdout.write(
-        `[DRY-RUN] Kikapcsoln\xE1nk: szab\xE1ly ID=${id2}.
+        `[DRY-RUN] Kikapcsoln\xE1nk: szab\xE1ly ID=${id}.
 V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
 `
       );
@@ -1477,7 +1330,7 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     }
     let rule;
     try {
-      rule = await client2.rules.update(id2, { enabled: false });
+      rule = await client2.rules.update(id, { enabled: false });
     } catch (err) {
       die2(err instanceof Error ? err.message : String(err));
     }
@@ -1489,8 +1342,8 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     }
   });
   rules.command("update <id>").description("Szab\xE1ly m\xF3dos\xEDt\xE1sa (write)").option("--name <name>", "\xDAj szab\xE1lyn\xE9v").option("--trigger <trigger>", "\xDAj trigger").option("--enable", "Aktiv\xE1l\xE1s").option("--disable", "Kikapcsol\xE1s").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (idStr, opts, cmd) => {
-    const id2 = Number(idStr);
-    if (!Number.isInteger(id2) || id2 <= 0) die2(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
+    const id = Number(idStr);
+    if (!Number.isInteger(id) || id <= 0) die2(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
     if (opts.enable && opts.disable) {
       die2("Az --enable \xE9s --disable kapcsol\xF3k kiz\xE1rj\xE1k egym\xE1st.", 2);
     }
@@ -1505,7 +1358,7 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     if (!opts.yes) {
       const changes = Object.entries(patch2).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ");
       process.stdout.write(
-        `[DRY-RUN] M\xF3dos\xEDtan\xE1nk: szab\xE1ly ID=${id2} \u2192 ${changes}.
+        `[DRY-RUN] M\xF3dos\xEDtan\xE1nk: szab\xE1ly ID=${id} \u2192 ${changes}.
 V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
 `
       );
@@ -1513,7 +1366,7 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     }
     let rule;
     try {
-      rule = await client2.rules.update(id2, patch2);
+      rule = await client2.rules.update(id, patch2);
     } catch (err) {
       die2(err instanceof Error ? err.message : String(err));
     }
@@ -1525,11 +1378,11 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     }
   });
   rules.command("delete <id>").description("Szab\xE1ly t\xF6rl\xE9se (write, visszaford\xEDthatatlan!)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (idStr, opts, cmd) => {
-    const id2 = Number(idStr);
-    if (!Number.isInteger(id2) || id2 <= 0) die2(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
+    const id = Number(idStr);
+    if (!Number.isInteger(id) || id <= 0) die2(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
     if (!opts.yes) {
       process.stdout.write(
-        `[DRY-RUN] T\xF6r\xF6ln\xE9nk: szab\xE1ly ID=${id2}. Ez a m\u0171velet visszaford\xEDthatatlan!
+        `[DRY-RUN] T\xF6r\xF6ln\xE9nk: szab\xE1ly ID=${id}. Ez a m\u0171velet visszaford\xEDthatatlan!
 V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
 `
       );
@@ -1537,24 +1390,24 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     }
     let result;
     try {
-      result = await client2.rules.delete(id2);
+      result = await client2.rules.delete(id);
     } catch (err) {
       die2(err instanceof Error ? err.message : String(err));
     }
     if (isJsonMode2(cmd)) {
       printJson2(result);
     } else {
-      process.stdout.write(result.deleted ? `Szab\xE1ly t\xF6r\xF6lve: ID=${id2}
-` : `T\xF6rl\xE9s sikertelen: ID=${id2}
+      process.stdout.write(result.deleted ? `Szab\xE1ly t\xF6r\xF6lve: ID=${id}
+` : `T\xF6rl\xE9s sikertelen: ID=${id}
 `);
     }
   });
   rules.command("run <id>").description("Egy szab\xE1ly manu\xE1lis futtat\xE1sa (write)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (idStr, opts, cmd) => {
-    const id2 = Number(idStr);
-    if (!Number.isInteger(id2) || id2 <= 0) die2(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
+    const id = Number(idStr);
+    if (!Number.isInteger(id) || id <= 0) die2(`\xC9rv\xE9nytelen ID: "${idStr}"`, 2);
     if (!opts.yes) {
       process.stdout.write(
-        `[DRY-RUN] Lefuttatn\xE1nk: szab\xE1ly ID=${id2}.
+        `[DRY-RUN] Lefuttatn\xE1nk: szab\xE1ly ID=${id}.
 V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
 `
       );
@@ -1562,14 +1415,14 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
     }
     let result;
     try {
-      result = await client2.rules.run(id2);
+      result = await client2.rules.run(id);
     } catch (err) {
       die2(err instanceof Error ? err.message : String(err));
     }
     if (isJsonMode2(cmd)) {
       printJson2(result);
     } else {
-      printRunResult(result, `Szab\xE1ly ID=${id2} futott`);
+      printRunResult(result, `Szab\xE1ly ID=${id} futott`);
     }
   });
   rules.command("run-all").description("Az \xF6sszes manu\xE1lisan ind\xEDthat\xF3 szab\xE1ly futtat\xE1sa (write)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (opts, cmd) => {
@@ -1752,10 +1605,10 @@ function printOrdersTable(orders) {
   ]);
   const all = [header, ...rows2];
   const widths = header.map((_, ci) => Math.max(...all.map((r) => r[ci].length)));
-  const sep3 = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => c.padEnd(widths[i])).join(" | ");
   console.log(fmtRow(header));
-  console.log(sep3);
+  console.log(sep2);
   for (const row of rows2) console.log(fmtRow(row));
 }
 function printOrderDetail(o) {
@@ -1786,12 +1639,12 @@ Rendel\xE9s #${o.id}`);
 }
 async function interactiveConfirm(question) {
   if (!process.stdin.isTTY) return false;
-  const { createInterface: createInterface8 } = await import("readline");
-  const rl = createInterface8({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve4) => {
+  const { createInterface: createInterface7 } = await import("readline");
+  const rl = createInterface7({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve2) => {
     rl.question(`${question} [i/n] `, (answer) => {
       rl.close();
-      resolve4(answer.trim().toLowerCase() === "i");
+      resolve2(answer.trim().toLowerCase() === "i");
     });
   });
 }
@@ -1821,8 +1674,8 @@ function registerOrdersCommands(program2, client2) {
     }
   });
   orders.command("show <id>").description("Egy rendel\xE9s r\xE9szletes adatai t\xE9telekkel \xE9s esem\xE9nynapl\xF3val").action(async (idStr, _opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2) || id2 <= 0) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id) || id <= 0) {
       failCli("Hiba: az <id> eg\xE9sz sz\xE1m kell legyen.", 2);
     }
     let list;
@@ -1831,9 +1684,9 @@ function registerOrdersCommands(program2, client2) {
     } catch (err) {
       failCli(err);
     }
-    const order = list.find((o) => o.id === id2);
+    const order = list.find((o) => o.id === id);
     if (!order) {
-      failCli(`Hiba: a #${id2} rendel\xE9s nem tal\xE1lhat\xF3.`, 1);
+      failCli(`Hiba: a #${id} rendel\xE9s nem tal\xE1lhat\xF3.`, 1);
     }
     if (isJsonMode3(cmd)) {
       process.stdout.write(JSON.stringify(order, null, 2) + "\n");
@@ -1842,12 +1695,12 @@ function registerOrdersCommands(program2, client2) {
     }
   });
   orders.command("ship <id>").description("Rendel\xE9s megjel\xF6l\xE9se sz\xE1ll\xEDtottk\xE9nt (\xEDr\xE1s \u2014 sz\xFCks\xE9ges: --yes)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (idStr, opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2) || id2 <= 0) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id) || id <= 0) {
       failCli("Hiba: az <id> eg\xE9sz sz\xE1m kell legyen.", 2);
     }
     if (!opts.yes) {
-      const ok = await interactiveConfirm(`Biztosan sz\xE1ll\xEDtottk\xE9nt jel\xF6led a #${id2} rendel\xE9st?`);
+      const ok = await interactiveConfirm(`Biztosan sz\xE1ll\xEDtottk\xE9nt jel\xF6led a #${id} rendel\xE9st?`);
       if (!ok) {
         console.log("Megszak\xEDtva.");
         exitCli(0);
@@ -1855,14 +1708,14 @@ function registerOrdersCommands(program2, client2) {
     }
     let updated;
     try {
-      updated = await client2.orders.ship(id2);
+      updated = await client2.orders.ship(id);
     } catch (err) {
       failCli(err);
     }
     if (isJsonMode3(cmd)) {
       process.stdout.write(JSON.stringify(updated, null, 2) + "\n");
     } else {
-      console.log(`\u2713 #${id2} rendel\xE9s \xE1llapota: ${updated.status}`);
+      console.log(`\u2713 #${id} rendel\xE9s \xE1llapota: ${updated.status}`);
     }
   });
   orders.command("demo").description("Demo rendel\xE9s l\xE9trehoz\xE1sa (csak demo m\xF3dban \u2014 sz\xFCks\xE9ges: --yes)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (opts, cmd) => {
@@ -1900,11 +1753,11 @@ function isJson(rootProgram) {
   return rootProgram.opts().json === true;
 }
 function confirm(question) {
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     const rl = readline2.createInterface({ input: process.stdin, output: process.stderr });
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve4(answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "igen");
+      resolve2(answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "igen");
     });
   });
 }
@@ -1912,10 +1765,10 @@ function printTable2(headers, rows2) {
   const widths = headers.map(
     (h, i) => Math.max(h.length, ...rows2.map((r) => (r[i] ?? "").length))
   );
-  const sep3 = widths.map((w) => "-".repeat(w)).join("  ");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("  ");
   const line = (cols) => cols.map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ");
   console.log(line(headers));
-  console.log(sep3);
+  console.log(sep2);
   for (const row of rows2) {
     console.log(line(row));
   }
@@ -2054,17 +1907,17 @@ async function readContent(filePath) {
     );
   }
   const chunks = [];
-  for await (const chunk2 of process.stdin) {
-    chunks.push(chunk2);
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf-8");
 }
 async function askConfirm2(question) {
   const rl = createInterface2({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (ans) => {
       rl.close();
-      resolve4(ans.trim().toLowerCase() === "y");
+      resolve2(ans.trim().toLowerCase() === "y");
     });
   });
 }
@@ -2336,7 +2189,7 @@ function createShopClient(opts) {
         const suffix = qs.toString() ? `?${qs.toString()}` : "";
         return get(`/api/v1/shop/ads${suffix}`, o);
       },
-      get: (id2) => get(`/api/v1/shop/ads/${id2}`, o),
+      get: (id) => get(`/api/v1/shop/ads/${id}`, o),
       priceHint: async (params = {}) => {
         const qs = new URLSearchParams();
         if (params.category) qs.set("cat", params.category);
@@ -2348,8 +2201,8 @@ function createShopClient(opts) {
     myAds: {
       list: () => get("/api/v1/shop/my/ads", o),
       post: (body) => post("/api/v1/shop/ads", body, o),
-      edit: async (id2, partial) => {
-        const existing = await get(`/api/v1/shop/my/ads/${id2}`, o);
+      edit: async (id, partial) => {
+        const existing = await get(`/api/v1/shop/my/ads/${id}`, o);
         const merged = {
           category: existing.category,
           subcategory: existing.subcategory ?? null,
@@ -2370,13 +2223,13 @@ function createShopClient(opts) {
           partnerCommissionPct: existing.partnerCommissionPct,
           ...partial
         };
-        return put(`/api/v1/shop/ads/${id2}`, merged, o);
+        return put(`/api/v1/shop/ads/${id}`, merged, o);
       },
-      pause: (id2) => post(`/api/v1/shop/ads/${id2}/status`, { status: "szunetel" }, o),
-      activate: (id2) => post(`/api/v1/shop/ads/${id2}/status`, { status: "aktiv" }, o),
-      sold: (id2, body = {}) => post(`/api/v1/shop/ads/${id2}/sold`, body, o),
-      renew: (id2) => post(`/api/v1/shop/ads/${id2}/renew`, null, o),
-      delete: (id2) => post(`/api/v1/shop/ads/${id2}/status`, { status: "torolve" }, o),
+      pause: (id) => post(`/api/v1/shop/ads/${id}/status`, { status: "szunetel" }, o),
+      activate: (id) => post(`/api/v1/shop/ads/${id}/status`, { status: "aktiv" }, o),
+      sold: (id, body = {}) => post(`/api/v1/shop/ads/${id}/sold`, body, o),
+      renew: (id) => post(`/api/v1/shop/ads/${id}/renew`, null, o),
+      delete: (id) => post(`/api/v1/shop/ads/${id}/status`, { status: "torolve" }, o),
       uploadImage: (filePath) => uploadShopImage(filePath, o),
       fromPhotos: (imageIds) => post("/api/v1/shop/assist/from-photos", { imageIds }, o)
     },
@@ -2386,7 +2239,7 @@ function createShopClient(opts) {
         return result.items;
       },
       send: (adId, body) => post(`/api/v1/shop/ads/${adId}/inquiries`, body, o),
-      reply: (id2, message) => post(`/api/v1/shop/my/inquiries/${id2}/reply`, { message }, o)
+      reply: (id, message) => post(`/api/v1/shop/my/inquiries/${id}/reply`, { message }, o)
     },
     favorites: {
       list: () => get("/api/v1/shop/my/favorites", o),
@@ -2402,20 +2255,20 @@ function createShopClient(opts) {
         if (params.page != null) qs.set("page", String(params.page));
         return get(`/api/v1/shop/my/reservations?${qs.toString()}`, o);
       },
-      accept: (id2, body = {}) => post(`/api/v1/shop/my/reservations/${id2}/accept`, body, o),
-      decline: (id2) => post(`/api/v1/shop/my/reservations/${id2}/decline`, null, o),
-      cancel: (id2) => post(`/api/v1/shop/my/reservations/${id2}/cancel`, null, o),
-      complete: (id2, body = {}) => post(`/api/v1/shop/my/reservations/${id2}/complete`, body, o),
-      counter: (id2, priceGross) => post(`/api/v1/shop/my/reservations/${id2}/counter`, { priceGross }, o),
-      acceptCounter: (id2) => post(`/api/v1/shop/my/reservations/${id2}/accept-counter`, {}, o),
-      messages: (id2) => get(`/api/v1/shop/my/reservations/${id2}/messages`, o),
-      message: (id2, body) => post(`/api/v1/shop/my/reservations/${id2}/messages`, { body }, o),
-      review: (id2, rating, comment) => post(`/api/v1/shop/my/reservations/${id2}/review`, { rating, ...comment !== void 0 ? { comment } : {} }, o)
+      accept: (id, body = {}) => post(`/api/v1/shop/my/reservations/${id}/accept`, body, o),
+      decline: (id) => post(`/api/v1/shop/my/reservations/${id}/decline`, null, o),
+      cancel: (id) => post(`/api/v1/shop/my/reservations/${id}/cancel`, null, o),
+      complete: (id, body = {}) => post(`/api/v1/shop/my/reservations/${id}/complete`, body, o),
+      counter: (id, priceGross) => post(`/api/v1/shop/my/reservations/${id}/counter`, { priceGross }, o),
+      acceptCounter: (id) => post(`/api/v1/shop/my/reservations/${id}/accept-counter`, {}, o),
+      messages: (id) => get(`/api/v1/shop/my/reservations/${id}/messages`, o),
+      message: (id, body) => post(`/api/v1/shop/my/reservations/${id}/messages`, { body }, o),
+      review: (id, rating, comment) => post(`/api/v1/shop/my/reservations/${id}/review`, { rating, ...comment !== void 0 ? { comment } : {} }, o)
     },
     savedSearches: {
       list: () => get("/api/v1/shop/my/saved-searches", o),
       add: (params) => post("/api/v1/shop/my/saved-searches", params, o),
-      remove: (id2) => del(`/api/v1/shop/my/saved-searches/${id2}`, o)
+      remove: (id) => del(`/api/v1/shop/my/saved-searches/${id}`, o)
     },
     watch: {
       watch: (adId) => put(`/api/v1/shop/ads/${adId}/watch`, null, o),
@@ -2430,11 +2283,11 @@ function createShopClient(opts) {
       clear: () => del("/api/v1/shop/my/draft", o)
     },
     images: {
-      removeBg: (id2) => post(`/api/v1/shop/images/${id2}/remove-bg`, {}, o)
+      removeBg: (id) => post(`/api/v1/shop/images/${id}/remove-bg`, {}, o)
     },
     tokens: {
       list: () => get("/api/v1/auth/tokens", o),
-      revoke: (id2) => del(`/api/v1/auth/tokens/${id2}`, o),
+      revoke: (id) => del(`/api/v1/auth/tokens/${id}`, o),
       revokeCurrent: () => post("/api/v1/auth/tokens/revoke-current", {}, o)
     },
     sellerProfile: {
@@ -2450,7 +2303,7 @@ function createShopClient(opts) {
     },
     moderation: {
       list: () => get("/api/v1/shop/my/moderation", o),
-      appeal: (id2, message) => post(`/api/v1/shop/my/moderation/${id2}/appeal`, { message }, o)
+      appeal: (id, message) => post(`/api/v1/shop/my/moderation/${id}/appeal`, { message }, o)
     }
   };
 }
@@ -2522,11 +2375,11 @@ async function checkDoctor(opts, { deep = false } = {}) {
   const credentialMode = isShop ? "shop-token (Bearer)" : conn.apiKey ? "api-key (x-api-key)" : conn.basicAuth ? "Basic" : "nincs hiteles\xEDt\xE9s";
   const hasCredentials = Boolean(conn.apiKey || conn.basicAuth);
   const fetchFn = opts.fetch ?? fetch;
-  async function probe(path4, init, read) {
+  async function probe(path2, init, read) {
     let response;
     const signal = AbortSignal.timeout(opts.timeoutMs ?? 8e3);
     try {
-      response = await fetchFn(conn.baseUrl + path4, { ...init, redirect: "manual", signal });
+      response = await fetchFn(conn.baseUrl + path2, { ...init, redirect: "manual", signal });
     } catch {
       return { status: signal.aborted ? "timeout" : "unreachable" };
     }
@@ -2679,37 +2532,37 @@ function handleError2(err) {
 async function askConfirm3(message) {
   if (!process.stdin.isTTY) return false;
   const rl = createInterface3({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     rl.question(`${message} [y/N] `, (ans) => {
       rl.close();
-      resolve4(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
+      resolve2(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
     });
   });
 }
 async function askInput(message) {
   const rl = createInterface3({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     rl.question(message, (ans) => {
       rl.close();
-      resolve4(ans.trim());
+      resolve2(ans.trim());
     });
   });
 }
 async function readPasswordNoEcho(prompt) {
   if (!process.stdin.isTTY) {
     const rl = createInterface3({ input: process.stdin });
-    return new Promise((resolve4) => {
+    return new Promise((resolve2) => {
       rl.once("line", (line) => {
         rl.close();
-        resolve4(line.trim());
+        resolve2(line.trim());
       });
     });
   }
   process.stderr.write(prompt);
   process.stdin.setRawMode(true);
   process.stdin.resume();
-  return new Promise((resolve4) => {
-    const chars2 = [];
+  return new Promise((resolve2) => {
+    const chars = [];
     const onData = (buf) => {
       const ch = buf.toString();
       if (ch === "\r" || ch === "\n") {
@@ -2717,15 +2570,15 @@ async function readPasswordNoEcho(prompt) {
         process.stdin.pause();
         process.stdin.removeListener("data", onData);
         process.stderr.write("\n");
-        resolve4(chars2.join(""));
+        resolve2(chars.join(""));
       } else if (ch === "") {
         process.stdin.setRawMode(false);
         process.stdin.pause();
         process.exit(1);
       } else if (ch === "\x7F" || ch === "\b") {
-        chars2.pop();
+        chars.pop();
       } else {
-        chars2.push(ch);
+        chars.push(ch);
       }
     };
     process.stdin.on("data", onData);
@@ -2950,13 +2803,13 @@ Token elmentve: ${configPath}
     }
   });
   account.command("impact").description("Haszon-mero / profit impact metrics").option("--days <n>", "Visszatekintesi napok szama", "30").action(async (opts, cmd) => {
-    const days2 = parseInt(opts.days, 10);
-    if (isNaN(days2) || days2 < 1) {
+    const days = parseInt(opts.days, 10);
+    if (isNaN(days) || days < 1) {
       failCli("Ervenytelen --days ertek; pozitiv egesz szamot adj meg.", 2);
       return;
     }
     try {
-      const impact = await client2.stats.getImpact({ days: days2 });
+      const impact = await client2.stats.getImpact({ days });
       if (getJsonFlag(cmd)) {
         printJson3(impact);
       } else {
@@ -3238,16 +3091,16 @@ Sikertelen k\xF6telez\u0151 ellen\u0151rz\xE9sek: ${failed.join(", ")}
     }
   });
   tokens.command("revoke <id>").description("API token visszavon\xE1sa azonos\xEDt\xF3 alapj\xE1n (session-alap\xFA hiteles\xEDt\xE9s sz\xFCks\xE9ges)").action(async (idStr, _opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2) || id2 <= 0) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id) || id <= 0) {
       failCli("\xC9rv\xE9nytelen token azonos\xEDt\xF3.", 2);
       return;
     }
     try {
       const { del: httpDel } = await import("./http-PPX7352I.js");
-      const result = await httpDel(`/api/v1/auth/tokens/${id2}`, httpOpts);
+      const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson3(result);
-      else process.stdout.write(`Token #${id2} visszavonva.
+      else process.stdout.write(`Token #${id} visszavonva.
 `);
     } catch (err) {
       handleError2(err);
@@ -3427,10 +3280,10 @@ function printTable3(headers, rows2) {
   }
   const all = [headers, ...rows2];
   const widths = headers.map((_, ci) => Math.max(...all.map((r) => (r[ci] ?? "").length)));
-  const sep3 = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => (c ?? "").padEnd(widths[i])).join(" | ");
   console.log(fmtRow(headers));
-  console.log(sep3);
+  console.log(sep2);
   for (const row of rows2) console.log(fmtRow(row));
 }
 function printCatalogueTable(items) {
@@ -3530,9 +3383,9 @@ Import lista: ${items.length} t\xE9tel
   });
   importCmd.command("add <ids...>").description("Term\xE9kek hozz\xE1ad\xE1sa az import list\xE1hoz katal\xF3gus-term\xE9k azonos\xEDt\xF3k alapj\xE1n").action(async (rawIds, _opts, cmd) => {
     try {
-      const networkProductIds = rawIds.map((id2) => {
-        const n = parseInt(id2, 10);
-        if (isNaN(n) || n < 1) throw new Error(`\xC9rv\xE9nytelen ID: ${id2}`);
+      const networkProductIds = rawIds.map((id) => {
+        const n = parseInt(id, 10);
+        if (isNaN(n) || n < 1) throw new Error(`\xC9rv\xE9nytelen ID: ${id}`);
         return n;
       });
       const result = await client2.importList.add({ networkProductIds });
@@ -3627,10 +3480,10 @@ function printInvitesTable(invites) {
   ]);
   const all = [headers, ...rows2];
   const widths = headers.map((_, ci) => Math.max(...all.map((r) => r[ci].length)));
-  const sep3 = widths.map((w) => "-".repeat(w)).join("-+-");
+  const sep2 = widths.map((w) => "-".repeat(w)).join("-+-");
   const fmtRow = (r) => r.map((c, i) => c.padEnd(widths[i])).join(" | ");
   console.log(fmtRow(headers));
-  console.log(sep3);
+  console.log(sep2);
   for (const row of rows2) console.log(fmtRow(row));
 }
 function registerPeersCommands(program2, client2) {
@@ -3994,10 +3847,10 @@ function die4(msg, code = 1) {
   return failCli(msg, code);
 }
 async function readStdin() {
-  return new Promise((resolve4, reject) => {
+  return new Promise((resolve2, reject) => {
     const chunks = [];
-    process.stdin.on("data", (chunk2) => chunks.push(chunk2));
-    process.stdin.on("end", () => resolve4(Buffer.concat(chunks).toString("utf-8")));
+    process.stdin.on("data", (chunk) => chunks.push(chunk));
+    process.stdin.on("end", () => resolve2(Buffer.concat(chunks).toString("utf-8")));
     process.stdin.on("error", reject);
   });
 }
@@ -4347,10 +4200,10 @@ function printReservation(r) {
 async function askConfirm4(message) {
   if (!process.stdin.isTTY) return false;
   const rl = createInterface4({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     rl.question(`${message} [y/N] `, (ans) => {
       rl.close();
-      resolve4(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
+      resolve2(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
     });
   });
 }
@@ -4416,13 +4269,13 @@ function registerShopCommands(program2, shopClient2, _opts) {
     }
   );
   shop.command("show <id>").description("Hirdet\xE9s r\xE9szletei").action(async (idStr, _opts2, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen hirdet\xE9s-azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const ad = await shopClient2.ads.get(id2);
+      const ad = await shopClient2.ads.get(id);
       if (getJsonFlag2(cmd)) {
         printJson3(ad);
       } else {
@@ -4597,8 +4450,8 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
   });
   shop.command("edit <id>").description("Hirdet\xE9s szerkeszt\xE9se").option("--title <c\xEDm>", "\xDAj c\xEDm").option("--price <Ft>", "\xDAj \xE1r (brutt\xF3 Ft)").option("--negotiable", "Alkuk\xE9pes").option("--condition <\xE1llapot>", "\xC1llapot: uj | ujszeru | hasznalt | serult").option("--description <le\xEDr\xE1s>", "Le\xEDr\xE1s").option("--county <megye>", "Megye").option("--city <v\xE1ros>", "V\xE1ros").option("--attr <kulcs=\xE9rt\xE9k>", "Attrib\xFAtum", (v, a) => [...a, v], []).option("--contact-name <n\xE9v>", "Kapcsolattart\xF3 neve").option("--contact-phone <telefon>", "Kapcsolattart\xF3 telefonsz\xE1ma").option("--contact-email <email>", "Kapcsolattart\xF3 e-mail-c\xEDm").option("--show-phone", "Telefonsz\xE1m megjelen\xEDt\xE9se").option("--resellable", "Viszontelad\xF3i jogok enged\xE9lyez\xE9se").option("--commission-pct <sz\xE1m>", "Viszontelad\xF3i jutal\xE9k (%)").action(
     async (idStr, opts, cmd) => {
-      const id2 = parseInt(idStr, 10);
-      if (isNaN(id2)) {
+      const id = parseInt(idStr, 10);
+      if (isNaN(id)) {
         failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
         return;
       }
@@ -4619,7 +4472,7 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
         if (opts.showPhone !== void 0) body.showPhone = opts.showPhone;
         if (opts.resellable !== void 0) body.resellable = opts.resellable;
         if (opts.commissionPct) body.partnerCommissionPct = parseFloat(opts.commissionPct);
-        const ad = await shopClient2.myAds.edit(id2, body);
+        const ad = await shopClient2.myAds.edit(id, body);
         if (getJsonFlag2(cmd)) {
           printJson3(ad);
         } else {
@@ -4632,76 +4485,76 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
     }
   );
   shop.command("pause <id>").description("Hirdet\xE9s sz\xFCneteltet\xE9se").action(async (idStr, _opts2, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const ad = await shopClient2.myAds.pause(id2);
+      const ad = await shopClient2.myAds.pause(id);
       if (getJsonFlag2(cmd)) printJson3(ad);
-      else process.stdout.write(`Hirdet\xE9s #${id2} sz\xFCneteltetve.
+      else process.stdout.write(`Hirdet\xE9s #${id} sz\xFCneteltetve.
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   shop.command("activate <id>").description("Hirdet\xE9s aktiv\xE1l\xE1sa").action(async (idStr, _opts2, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const ad = await shopClient2.myAds.activate(id2);
+      const ad = await shopClient2.myAds.activate(id);
       if (getJsonFlag2(cmd)) printJson3(ad);
-      else process.stdout.write(`Hirdet\xE9s #${id2} aktiv\xE1lva.
+      else process.stdout.write(`Hirdet\xE9s #${id} aktiv\xE1lva.
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   shop.command("sold <id>").description("Hirdet\xE9s eladottnak jel\xF6l\xE9se").option("--price <Ft>", "T\xE9nyleges elad\xE1si \xE1r (brutt\xF3 Ft)").action(async (idStr, opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
       const body = opts.price ? { soldPriceGross: parseInt(opts.price, 10) } : {};
-      const ad = await shopClient2.myAds.sold(id2, body);
+      const ad = await shopClient2.myAds.sold(id, body);
       if (getJsonFlag2(cmd)) printJson3(ad);
-      else process.stdout.write(`Hirdet\xE9s #${id2} eladottnak jel\xF6lve.
+      else process.stdout.write(`Hirdet\xE9s #${id} eladottnak jel\xF6lve.
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   shop.command("renew <id>").description("Hirdet\xE9s meg\xFAj\xEDt\xE1sa").action(async (idStr, _opts2, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const ad = await shopClient2.myAds.renew(id2);
+      const ad = await shopClient2.myAds.renew(id);
       if (getJsonFlag2(cmd)) printJson3(ad);
-      else process.stdout.write(`Hirdet\xE9s #${id2} meg\xFAj\xEDtva.
+      else process.stdout.write(`Hirdet\xE9s #${id} meg\xFAj\xEDtva.
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   shop.command("delete <id>").description("Hirdet\xE9s t\xF6rl\xE9se").action(async (idStr, _opts2, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const result = await shopClient2.myAds.delete(id2);
+      const result = await shopClient2.myAds.delete(id);
       if (getJsonFlag2(cmd)) printJson3(result);
-      else process.stdout.write(`Hirdet\xE9s #${id2} t\xF6r\xF6lve.
+      else process.stdout.write(`Hirdet\xE9s #${id} t\xF6r\xF6lve.
 `);
     } catch (err) {
       handleError2(err);
@@ -4866,69 +4719,69 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
   );
   const reservation = shop.command("reservation").description("Foglal\xE1s kezel\xE9se (elfogad / elutas\xEDt / lemond / teljes\xEDt)");
   reservation.command("accept <id>").description("Foglal\xE1s elfogad\xE1sa (elad\xF3k\xE9nt)").option("--held-until <ISO>", "Hat\xE1rid\u0151 a vev\u0151nek (ISO-8601 d\xE1tum/id\u0151)").action(async (idStr, opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const { reservation: r } = await shopClient2.reservations.accept(id2, { heldUntil: opts.heldUntil });
+      const { reservation: r } = await shopClient2.reservations.accept(id, { heldUntil: opts.heldUntil });
       if (getJsonFlag2(cmd)) printJson3(r);
-      else process.stdout.write(`Foglal\xE1s #${id2} elfogadva (\xE1llapot: ${r.status}).
+      else process.stdout.write(`Foglal\xE1s #${id} elfogadva (\xE1llapot: ${r.status}).
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   reservation.command("decline <id>").description("Foglal\xE1s elutas\xEDt\xE1sa (elad\xF3k\xE9nt)").action(async (idStr, _opts2, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const { reservation: r } = await shopClient2.reservations.decline(id2);
+      const { reservation: r } = await shopClient2.reservations.decline(id);
       if (getJsonFlag2(cmd)) printJson3(r);
-      else process.stdout.write(`Foglal\xE1s #${id2} elutas\xEDtva.
+      else process.stdout.write(`Foglal\xE1s #${id} elutas\xEDtva.
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   reservation.command("cancel <id>").description("Foglal\xE1s lemond\xE1sa (vev\u0151k\xE9nt)").action(async (idStr, _opts2, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const { reservation: r } = await shopClient2.reservations.cancel(id2);
+      const { reservation: r } = await shopClient2.reservations.cancel(id);
       if (getJsonFlag2(cmd)) printJson3(r);
-      else process.stdout.write(`Foglal\xE1s #${id2} visszavonva.
+      else process.stdout.write(`Foglal\xE1s #${id} visszavonva.
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   reservation.command("complete <id>").description("Foglal\xE1s teljes\xEDt\xE9se (elad\xF3k\xE9nt)").option("--price <Ft>", "T\xE9nyleges elad\xE1si \xE1r (brutt\xF3 Ft)").action(async (idStr, opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
       const body = opts.price ? { soldPriceGross: parseInt(opts.price, 10) } : {};
-      const { reservation: r } = await shopClient2.reservations.complete(id2, body);
+      const { reservation: r } = await shopClient2.reservations.complete(id, body);
       if (getJsonFlag2(cmd)) printJson3(r);
-      else process.stdout.write(`Foglal\xE1s #${id2} teljes\xEDtve.
+      else process.stdout.write(`Foglal\xE1s #${id} teljes\xEDtve.
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   reservation.command("counter <id>").description("Ellenaj\xE1nlat k\xFCld\xE9se (elad\xF3k\xE9nt, am\xEDg a foglal\xE1s f\xFCgg\u0151ben van)").requiredOption("--price <Ft>", "Ellenaj\xE1nlott \xE1r (brutt\xF3 Ft)").action(async (idStr, opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
@@ -4938,37 +4791,37 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
       return;
     }
     try {
-      const { reservation: r } = await shopClient2.reservations.counter(id2, price);
+      const { reservation: r } = await shopClient2.reservations.counter(id, price);
       if (getJsonFlag2(cmd)) printJson3(r);
-      else process.stdout.write(`Ellenaj\xE1nlat elk\xFCldve: ${fmt3(price)} (foglal\xE1s #${id2}).
+      else process.stdout.write(`Ellenaj\xE1nlat elk\xFCldve: ${fmt3(price)} (foglal\xE1s #${id}).
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   reservation.command("accept-counter <id>").description("Elad\xF3i ellenaj\xE1nlat elfogad\xE1sa (vev\u0151k\xE9nt)").action(async (idStr, _opts2, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const { reservation: r } = await shopClient2.reservations.acceptCounter(id2);
+      const { reservation: r } = await shopClient2.reservations.acceptCounter(id);
       if (getJsonFlag2(cmd)) printJson3(r);
-      else process.stdout.write(`Ellenaj\xE1nlat elfogadva (foglal\xE1s #${id2}).
+      else process.stdout.write(`Ellenaj\xE1nlat elfogadva (foglal\xE1s #${id}).
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   reservation.command("messages <id>").description("Foglal\xE1s \xFCzenetei").action(async (idStr, _opts2, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const { items } = await shopClient2.reservations.messages(id2);
+      const { items } = await shopClient2.reservations.messages(id);
       if (getJsonFlag2(cmd)) {
         printJson3(items);
       } else {
@@ -4987,8 +4840,8 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
     }
   });
   reservation.command("message <id>").description("\xDCzenet k\xFCld\xE9se a foglal\xE1son").requiredOption("--text <sz\xF6veg>", "\xDCzenet sz\xF6vege (1\u20132000 karakter)").action(async (idStr, opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
@@ -4997,7 +4850,7 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
       return;
     }
     try {
-      const { message: m } = await shopClient2.reservations.message(id2, opts.text);
+      const { message: m } = await shopClient2.reservations.message(id, opts.text);
       if (getJsonFlag2(cmd)) printJson3(m);
       else process.stdout.write(`\xDCzenet elk\xFCldve (#${m.id}).
 `);
@@ -5006,8 +4859,8 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
     }
   });
   reservation.command("review <id>").description("\xC9rt\xE9kel\xE9s lead\xE1sa teljes\xEDtett foglal\xE1sra").requiredOption("--rating <1-5>", "\xC9rt\xE9kel\xE9s (1\u20135 csillag)").option("--comment <sz\xF6veg>", "Sz\xF6veges megjegyz\xE9s (max. 1000 karakter)").action(async (idStr, opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
@@ -5017,9 +4870,9 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
       return;
     }
     try {
-      const { review } = await shopClient2.reservations.review(id2, rating, opts.comment);
+      const { review } = await shopClient2.reservations.review(id, rating, opts.comment);
       if (getJsonFlag2(cmd)) printJson3(review);
-      else process.stdout.write(`\xC9rt\xE9kel\xE9s leadva: ${rating} csillag (foglal\xE1s #${id2}).
+      else process.stdout.write(`\xC9rt\xE9kel\xE9s leadva: ${rating} csillag (foglal\xE1s #${id}).
 `);
     } catch (err) {
       handleError2(err);
@@ -5027,8 +4880,8 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
   });
   const inquiry = shop.command("inquiry").description("\xC9rdekl\u0151d\xE9s kezel\xE9se (elad\xF3k\xE9nt)");
   inquiry.command("reply <id>").description("V\xE1lasz k\xFCld\xE9se \xE9rdekl\u0151d\u0151nek (elad\xF3k\xE9nt)").requiredOption("--message <sz\xF6veg>", "V\xE1lasz sz\xF6vege (1\u20132000 karakter)").action(async (idStr, opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
@@ -5037,7 +4890,7 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
       return;
     }
     try {
-      const { reply } = await shopClient2.inquiries.reply(id2, opts.message);
+      const { reply } = await shopClient2.inquiries.reply(id, opts.message);
       if (getJsonFlag2(cmd)) printJson3(reply);
       else process.stdout.write(`V\xE1lasz elk\xFCldve az \xE9rdekl\u0151d\u0151nek (\xE9rdekl\u0151d\xE9s #${reply.inquiryId}).
 `);
@@ -5096,15 +4949,15 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
     }
   });
   savedSearch.command("remove <id>").description("Mentett keres\xE9s t\xF6rl\xE9se").action(async (idStr, _opts2, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       failCli("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", 2);
       return;
     }
     try {
-      const result = await shopClient2.savedSearches.remove(id2);
+      const result = await shopClient2.savedSearches.remove(id);
       if (getJsonFlag2(cmd)) printJson3(result);
-      else process.stdout.write(`Mentett keres\xE9s #${id2} t\xF6r\xF6lve.
+      else process.stdout.write(`Mentett keres\xE9s #${id} t\xF6r\xF6lve.
 `);
     } catch (err) {
       handleError2(err);
@@ -5230,7 +5083,7 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
     try {
       process.stderr.write("JSON beolvas\xE1sa (stdin)...\n");
       const chunks = [];
-      for await (const chunk2 of process.stdin) chunks.push(chunk2);
+      for await (const chunk of process.stdin) chunks.push(chunk);
       const rawText = Buffer.concat(chunks).toString("utf8").trim();
       if (!rawText) {
         failCli("\xDCres bemenet.\n", 2);
@@ -5614,8 +5467,8 @@ K\xE9sz. Feladva: ${posted}/${rows2.length} hirdet\xE9s.
     }
   });
   moderation.command("appeal <id>").description("Moder\xE1ci\xF3s d\xF6nt\xE9s elleni fellebbez\xE9s (POST /api/v1/shop/my/moderation/:id/appeal) \u2014 hat\xF3k\xF6r: write; az \xFCzenet min. 10 karakter").requiredOption("--message <sz\xF6veg>", "Fellebbez\xE9s sz\xF6vege (min. 10, max. 2000 karakter)").action(async (idStr, opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2) || id2 <= 0) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id) || id <= 0) {
       failCli("\xC9rv\xE9nytelen moder\xE1ci\xF3-azonos\xEDt\xF3.\n", 2);
       return;
     }
@@ -5624,7 +5477,7 @@ K\xE9sz. Feladva: ${posted}/${rows2.length} hirdet\xE9s.
       return;
     }
     try {
-      const result = await shopClient2.moderation.appeal(id2, opts.message);
+      const result = await shopClient2.moderation.appeal(id, opts.message);
       if (getJsonFlag2(cmd)) printJson3(result);
       else process.stdout.write(`Fellebbez\xE9s beny\xFAjtva (#${result.id}).
 `);
@@ -5697,17 +5550,17 @@ function getJsonFlag3(cmd) {
 }
 async function askConfirm5(message) {
   const rl = createInterface5({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     rl.question(`${message} [y/N] `, (ans) => {
       rl.close();
-      resolve4(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
+      resolve2(ans.toLowerCase() === "y" || ans.toLowerCase() === "igen");
     });
   });
 }
 function parseId(idStr) {
-  const id2 = Number(idStr);
-  if (!Number.isInteger(id2) || id2 <= 0) failCli("\xC9rv\xE9nytelen hirdet\xE9s-azonos\xEDt\xF3.\n", 2);
-  return id2;
+  const id = Number(idStr);
+  if (!Number.isInteger(id) || id <= 0) failCli("\xC9rv\xE9nytelen hirdet\xE9s-azonos\xEDt\xF3.\n", 2);
+  return id;
 }
 function checkEnum(key, flag, value) {
   if (value === void 0) return void 0;
@@ -5749,12 +5602,12 @@ function collect(v, a) {
 function addJobOptions(cmd) {
   return cmd.option("--field <szakterulet>", "Szakter\xFClet (l\xE1sd: haszno jobs fields)").option("--employment <foglalkoztatas>", "Foglalkoztat\xE1s t\xEDpusa").option("--workplace <munkavegzes>", "Munkav\xE9gz\xE9s helye: helyszini | hibrid | tavmunka").option("--experience <tapasztalat>", "Elv\xE1rt tapasztalat").option("--salary <Ft>", "B\xE9r (brutt\xF3 Ft sz\xE1m)").option("--salary-period <id\u0151szak>", "B\xE9r id\u0151szaka: ora | nap | ho | projekt (alap\xE9rt. ho)").option("--salary-type <t\xEDpus>", "B\xE9r t\xEDpusa: brutto | netto (alap\xE9rt. brutto)").option("--headcount <n>", "Felvett l\xE9tsz\xE1m (1\u201399)").option("--county <megye>", "Megye (felad\xE1skor k\xF6telez\u0151)").option("--city <v\xE1ros>", "V\xE1ros (felad\xE1skor k\xF6telez\u0151)").option("--contact-name <n\xE9v>", "Kapcsolattart\xF3 neve (felad\xE1skor k\xF6telez\u0151)").option("--contact-phone <telefon>", "Kapcsolattart\xF3 telefonsz\xE1ma").option("--show-phone", "Telefonsz\xE1m megjelen\xEDt\xE9se");
 }
-async function requireJobAd(shopClient2, id2) {
+async function requireJobAd(shopClient2, id) {
   const all = await shopClient2.myAds.list();
-  const ad = (Array.isArray(all) ? all : []).find((a) => a.id === id2);
-  if (!ad) failCli(`Nem tal\xE1lhat\xF3 saj\xE1t hirdet\xE9s: #${id2}
+  const ad = (Array.isArray(all) ? all : []).find((a) => a.id === id);
+  if (!ad) failCli(`Nem tal\xE1lhat\xF3 saj\xE1t hirdet\xE9s: #${id}
 `, 1);
-  if (ad.subcategory !== SUBCATEGORY) failCli(`A #${id2} hirdet\xE9s nem \xE1ll\xE1shirdet\xE9s.
+  if (ad.subcategory !== SUBCATEGORY) failCli(`A #${id} hirdet\xE9s nem \xE1ll\xE1shirdet\xE9s.
 `, 1);
 }
 function registerJobsCommands(program2, shopClient2) {
@@ -5867,7 +5720,7 @@ function registerJobsCommands(program2, shopClient2) {
   addJobOptions(
     jobs.command("edit <id>").description("\xC1ll\xE1shirdet\xE9s szerkeszt\xE9se (csak a megadott mez\u0151k v\xE1ltoznak)").option("--title <c\xEDm>", "\xDAj c\xEDm").option("--description <le\xEDr\xE1s>", "\xDAj le\xEDr\xE1s (min. 30 karakter)").option("--contact-email <email>", "Kapcsolattart\xF3 e-mail-c\xEDm")
   ).action(async (idStr, opts, cmd) => {
-    const id2 = parseId(idStr);
+    const id = parseId(idStr);
     try {
       const changes = buildAttrs(opts);
       const salary = parseSalary(opts.salary);
@@ -5875,11 +5728,11 @@ function registerJobsCommands(program2, shopClient2) {
         failCli("A --description legal\xE1bb 30 karakter legyen.\n", 2);
       }
       const all = await shopClient2.myAds.list();
-      const existing = (Array.isArray(all) ? all : []).find((a) => a.id === id2);
-      if (!existing) failCli(`Nem tal\xE1lhat\xF3 saj\xE1t hirdet\xE9s: #${id2}
+      const existing = (Array.isArray(all) ? all : []).find((a) => a.id === id);
+      if (!existing) failCli(`Nem tal\xE1lhat\xF3 saj\xE1t hirdet\xE9s: #${id}
 `, 1);
       if (existing.subcategory !== SUBCATEGORY) {
-        failCli(`A #${id2} hirdet\xE9s nem \xE1ll\xE1shirdet\xE9s, ez\xE9rt ez a parancs nem szerkeszti.
+        failCli(`A #${id} hirdet\xE9s nem \xE1ll\xE1shirdet\xE9s, ez\xE9rt ez a parancs nem szerkeszti.
 `, 1);
       }
       const body = {};
@@ -5903,7 +5756,7 @@ function registerJobsCommands(program2, shopClient2) {
       if (Object.keys(body).length === 0) {
         failCli("Nincs m\xF3dos\xEDtand\xF3 mez\u0151: adj meg legal\xE1bb egy kapcsol\xF3t.\n", 2);
       }
-      const ad = await shopClient2.myAds.edit(id2, body);
+      const ad = await shopClient2.myAds.edit(id, body);
       if (getJsonFlag3(cmd)) printJson3(ad);
       else process.stdout.write(`\xC1ll\xE1shirdet\xE9s #${ad.id} friss\xEDtve.
 `);
@@ -5912,24 +5765,24 @@ function registerJobsCommands(program2, shopClient2) {
     }
   });
   jobs.command("close <id>").description("\xC1ll\xE1shirdet\xE9s lez\xE1r\xE1sa (sz\xFCneteltet\xE9s)").action(async (idStr, _opts, cmd) => {
-    const id2 = parseId(idStr);
+    const id = parseId(idStr);
     try {
-      await requireJobAd(shopClient2, id2);
-      const ad = await shopClient2.myAds.pause(id2);
+      await requireJobAd(shopClient2, id);
+      const ad = await shopClient2.myAds.pause(id);
       if (getJsonFlag3(cmd)) printJson3(ad);
-      else process.stdout.write(`\xC1ll\xE1shirdet\xE9s #${id2} lez\xE1rva.
+      else process.stdout.write(`\xC1ll\xE1shirdet\xE9s #${id} lez\xE1rva.
 `);
     } catch (err) {
       handleError2(err);
     }
   });
   jobs.command("reopen <id>").description("\xC1ll\xE1shirdet\xE9s \xFAjranyit\xE1sa").action(async (idStr, _opts, cmd) => {
-    const id2 = parseId(idStr);
+    const id = parseId(idStr);
     try {
-      await requireJobAd(shopClient2, id2);
-      const ad = await shopClient2.myAds.activate(id2);
+      await requireJobAd(shopClient2, id);
+      const ad = await shopClient2.myAds.activate(id);
       if (getJsonFlag3(cmd)) printJson3(ad);
-      else process.stdout.write(`\xC1ll\xE1shirdet\xE9s #${id2} \xFAjranyitva.
+      else process.stdout.write(`\xC1ll\xE1shirdet\xE9s #${id} \xFAjranyitva.
 `);
     } catch (err) {
       handleError2(err);
@@ -6047,12 +5900,12 @@ Fizet\xE9si link (${r.checkout.amountHuf.toLocaleString("hu-HU")} Ft):
 K\xF6vetkez\u0151 l\xE9p\xE9s: ${r.nextStep}`);
 }
 function moduleArg(input) {
-  const id2 = resolveModuleId(input);
-  if (!id2) {
+  const id = resolveModuleId(input);
+  if (!id) {
     writeCliError(`Ismeretlen modul: "${input}". \xC9rv\xE9nyes \xE9rt\xE9kek: ${MODULE_IDS.join(", ")}`);
     process.exitCode = 1;
   }
-  return id2;
+  return id;
 }
 function registerModulesCommands(program2, client2) {
   const modules = program2.command("modules").description("Haszno modulok be- \xE9s kikapcsol\xE1sa (a men\xFC azonnal k\xF6veti), \xE9s hogyan szerkeszti \u0151ket az agent").addHelpText("after", `
@@ -6094,13 +5947,13 @@ Havi modul-d\xEDj: ${result.monthlyTotalHuf.toLocaleString("hu-HU")} Ft`);
     }
   });
   modules.command("show [moduleId]").description("Mit ad a modul a men\xFCh\xF6z, \xE9s milyen CLI-paranccsal / MCP-eszk\xF6zzel szerkeszthet\u0151").action(async (input, _opts, cmd) => {
-    const id2 = input === void 0 ? void 0 : moduleArg(input);
-    if (id2 === null) return;
+    const id = input === void 0 ? void 0 : moduleArg(input);
+    if (id === null) return;
     try {
       const view = await client2.modules.manifest();
-      const entry = id2 ? (view.modules ?? []).find((m) => m.id === id2) : void 0;
-      if (id2 && !entry) {
-        writeCliError(`A modul nem szerepel a szerver v\xE1lasz\xE1ban: ${id2}`);
+      const entry = id ? (view.modules ?? []).find((m) => m.id === id) : void 0;
+      if (id && !entry) {
+        writeCliError(`A modul nem szerepel a szerver v\xE1lasz\xE1ban: ${id}`);
         process.exitCode = 1;
         return;
       }
@@ -6124,10 +5977,10 @@ K\xF6vetkez\u0151 l\xE9p\xE9s: ${view.nextStep}`);
     }
   });
   modules.command("on <moduleId>").description("Modul bekapcsol\xE1sa \u2014 a men\xFCje azonnal megjelenik a Haszno appban (fizet\u0151s moduln\xE1l fizet\xE9si linket ad)").action(async (input, _opts, cmd) => {
-    const id2 = moduleArg(input);
-    if (!id2) return;
+    const id = moduleArg(input);
+    if (!id) return;
     try {
-      const result = await client2.modules.enable(id2);
+      const result = await client2.modules.enable(id);
       if (isJsonMode10(cmd)) process.stdout.write(JSON.stringify(result, null, 2) + "\n");
       else printSwitch(result);
     } catch (err) {
@@ -6136,15 +5989,15 @@ K\xF6vetkez\u0151 l\xE9p\xE9s: ${view.nextStep}`);
     }
   });
   modules.command("off <moduleId>").description("Modul kikapcsol\xE1sa \u2014 a men\xFCje elt\u0171nik az appb\xF3l (fizetett id\u0151szak a v\xE9g\xE9ig fut)").option("--yes", "Meger\u0151s\xEDt\xE9s (k\xF6telez\u0151)").action(async (input, opts, cmd) => {
-    const id2 = moduleArg(input);
-    if (!id2) return;
+    const id = moduleArg(input);
+    if (!id) return;
     if (!opts.yes) {
-      console.log(`Modul kikapcsol\xE1sa: ${id2}. Add meg a --yes kapcsol\xF3t a meger\u0151s\xEDt\xE9shez.`);
+      console.log(`Modul kikapcsol\xE1sa: ${id}. Add meg a --yes kapcsol\xF3t a meger\u0151s\xEDt\xE9shez.`);
       process.exitCode = 1;
       return;
     }
     try {
-      const result = await client2.modules.disable(id2);
+      const result = await client2.modules.disable(id);
       if (isJsonMode10(cmd)) process.stdout.write(JSON.stringify(result, null, 2) + "\n");
       else printSwitch(result);
     } catch (err) {
@@ -6239,7 +6092,7 @@ function getJsonFlag4(cmd) {
 async function readStdinOrFile(source) {
   if (source === "-") {
     const chunks = [];
-    for await (const chunk2 of process.stdin) chunks.push(chunk2);
+    for await (const chunk of process.stdin) chunks.push(chunk);
     return Buffer.concat(chunks).toString("utf8").trim();
   }
   return readFileSync4(source, "utf8").trim();
@@ -6311,13 +6164,13 @@ K\xF6vetkez\u0151 l\xE9p\xE9s:
     try {
       const rawText = await readStdinOrFile(source);
       const body = parseJson(rawText, source);
-      const dryRun2 = !!opts.dryRun || !opts.yes;
-      const result = await client2.booking.applySetup(body, dryRun2);
+      const dryRun = !!opts.dryRun || !opts.yes;
+      const result = await client2.booking.applySetup(body, dryRun);
       if (getJsonFlag4(cmd)) {
         printJson3(result);
         return;
       }
-      if (dryRun2) {
+      if (dryRun) {
         process.stdout.write("Dry-run \u2014 v\xE1ltoz\xE1sok (nem lett mentve):\n");
       } else {
         process.stdout.write("Alkalmazva. V\xE1ltoz\xE1sok:\n");
@@ -6330,7 +6183,7 @@ K\xF6vetkez\u0151 l\xE9p\xE9s:
 `);
         }
       }
-      if (dryRun2) {
+      if (dryRun) {
         process.stdout.write("\nAz alkalmaz\xE1shoz add meg a --yes kapcsol\xF3t.\n");
       }
     } catch (err) {
@@ -6430,8 +6283,8 @@ ${fmtService(result)}
   );
   service.command("update <id>").description("Megl\xE9v\u0151 szolg\xE1ltat\xE1s m\xF3dos\xEDt\xE1sa").option("--name <n\xE9v>", "\xDAj neve").option("--duration <perc>", "\xDAj id\u0151tartam percben").option("--price <Ft>", "\xDAj \xE1r (brutt\xF3 Ft)").option("--description <sz\xF6veg>", "Le\xEDr\xE1s").option("--active", "Aktiv\xE1l\xE1s").option("--no-active", "Deaktiv\xE1l\xE1s").action(
     async (idStr, opts, cmd) => {
-      const id2 = parseInt(idStr, 10);
-      if (isNaN(id2)) {
+      const id = parseInt(idStr, 10);
+      if (isNaN(id)) {
         writeCliError("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", { code: "invalid_input" });
         process.exitCode = 2;
         return;
@@ -6456,12 +6309,12 @@ ${fmtService(result)}
         return;
       }
       try {
-        const result = await client2.booking.updateService(id2, body);
+        const result = await client2.booking.updateService(id, body);
         if (getJsonFlag4(cmd)) {
           printJson3(result);
           return;
         }
-        process.stdout.write(`Szolg\xE1ltat\xE1s #${id2} friss\xEDtve:
+        process.stdout.write(`Szolg\xE1ltat\xE1s #${id} friss\xEDtve:
 ${fmtService(result)}
 `);
       } catch (err) {
@@ -6470,19 +6323,19 @@ ${fmtService(result)}
     }
   );
   service.command("remove <id>").description("Szolg\xE1ltat\xE1s t\xF6rl\xE9se (soft-delete)").action(async (idStr, _opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       writeCliError("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", { code: "invalid_input" });
       process.exitCode = 2;
       return;
     }
     try {
-      const result = await client2.booking.deleteService(id2);
+      const result = await client2.booking.deleteService(id);
       if (getJsonFlag4(cmd)) {
         printJson3(result);
         return;
       }
-      process.stdout.write(`Szolg\xE1ltat\xE1s #${id2} t\xF6r\xF6lve.
+      process.stdout.write(`Szolg\xE1ltat\xE1s #${id} t\xF6r\xF6lve.
 `);
     } catch (err) {
       handleError2(err);
@@ -6527,8 +6380,8 @@ ${fmtResource(result)}
   );
   resource.command("update <id>").description("Megl\xE9v\u0151 er\u0151forr\xE1s m\xF3dos\xEDt\xE1sa").option("--name <n\xE9v>", "\xDAj neve").option("--description <sz\xF6veg>", "Le\xEDr\xE1s").option("--active", "Aktiv\xE1l\xE1s").option("--no-active", "Deaktiv\xE1l\xE1s").action(
     async (idStr, opts, cmd) => {
-      const id2 = parseInt(idStr, 10);
-      if (isNaN(id2)) {
+      const id = parseInt(idStr, 10);
+      if (isNaN(id)) {
         writeCliError("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", { code: "invalid_input" });
         process.exitCode = 2;
         return;
@@ -6543,12 +6396,12 @@ ${fmtResource(result)}
         return;
       }
       try {
-        const result = await client2.booking.updateResource(id2, body);
+        const result = await client2.booking.updateResource(id, body);
         if (getJsonFlag4(cmd)) {
           printJson3(result);
           return;
         }
-        process.stdout.write(`Er\u0151forr\xE1s #${id2} friss\xEDtve:
+        process.stdout.write(`Er\u0151forr\xE1s #${id} friss\xEDtve:
 ${fmtResource(result)}
 `);
       } catch (err) {
@@ -6557,19 +6410,19 @@ ${fmtResource(result)}
     }
   );
   resource.command("remove <id>").description("Er\u0151forr\xE1s t\xF6rl\xE9se (soft-delete)").action(async (idStr, _opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       writeCliError("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", { code: "invalid_input" });
       process.exitCode = 2;
       return;
     }
     try {
-      const result = await client2.booking.deleteResource(id2);
+      const result = await client2.booking.deleteResource(id);
       if (getJsonFlag4(cmd)) {
         printJson3(result);
         return;
       }
-      process.stdout.write(`Er\u0151forr\xE1s #${id2} t\xF6r\xF6lve.
+      process.stdout.write(`Er\u0151forr\xE1s #${id} t\xF6r\xF6lve.
 `);
     } catch (err) {
       handleError2(err);
@@ -6634,19 +6487,19 @@ ${fmtResource(result)}
     }
   );
   closure.command("remove <id>").description("Z\xE1r\xE1s / kiv\xE9tel t\xF6rl\xE9se").action(async (idStr, _opts, cmd) => {
-    const id2 = parseInt(idStr, 10);
-    if (isNaN(id2)) {
+    const id = parseInt(idStr, 10);
+    if (isNaN(id)) {
       writeCliError("\xC9rv\xE9nytelen azonos\xEDt\xF3.\n", { code: "invalid_input" });
       process.exitCode = 2;
       return;
     }
     try {
-      const result = await client2.booking.removeClosure(id2);
+      const result = await client2.booking.removeClosure(id);
       if (getJsonFlag4(cmd)) {
         printJson3(result);
         return;
       }
-      process.stdout.write(`Z\xE1r\xE1s/kiv\xE9tel #${id2} t\xF6r\xF6lve.
+      process.stdout.write(`Z\xE1r\xE1s/kiv\xE9tel #${id} t\xF6r\xF6lve.
 `);
     } catch (err) {
       handleError2(err);
@@ -6736,11 +6589,11 @@ function git(args, cwd = process.cwd()) {
     throw new Error("A Git-m\xF3dos\xEDt\xE1sok beolvas\xE1sa sikertelen. Futtasd a parancsot egy HEAD committal rendelkez\u0151 Git-munkaf\xE1ban.");
   }
 }
-function rejectExecutable(path4) {
-  throw new Error(`\xDAj futtathat\xF3 f\xE1jl nem k\xFCldhet\u0151 a --from-git kapcsol\xF3val: ${path4}`);
+function rejectExecutable(path2) {
+  throw new Error(`\xDAj futtathat\xF3 f\xE1jl nem k\xFCldhet\u0151 a --from-git kapcsol\xF3val: ${path2}`);
 }
-function rejectModeChange(path4, oldMode, newMode) {
-  throw new Error(`F\xE1jlm\xF3d-v\xE1ltoz\xE1s nem k\xFCldhet\u0151 a --from-git kapcsol\xF3val: ${path4} (${oldMode} \u2192 ${newMode})`);
+function rejectModeChange(path2, oldMode, newMode) {
+  throw new Error(`F\xE1jlm\xF3d-v\xE1ltoz\xE1s nem k\xFCldhet\u0151 a --from-git kapcsol\xF3val: ${path2} (${oldMode} \u2192 ${newMode})`);
 }
 function sourcesFromGit() {
   const root = realpathSync(git(["rev-parse", "--show-toplevel"]).replace(/\r?\n$/, ""));
@@ -6761,21 +6614,21 @@ function sourcesFromGit() {
   const files = /* @__PURE__ */ new Map();
   const stagedAdds = [];
   for (let i = 0; i + 1 < diff.length; i += 2) {
-    const [metadata, path4] = [diff[i], diff[i + 1]];
+    const [metadata, path2] = [diff[i], diff[i + 1]];
     const [oldMode, newMode, , , status] = metadata.slice(1).split(" ");
     if (status === "A") {
-      if (newMode === "100755") rejectExecutable(path4);
-      stagedAdds.push(path4);
-      files.set(path4, { path: path4, localPath: join2(root, path4), compareMode: oldMode });
+      if (newMode === "100755") rejectExecutable(path2);
+      stagedAdds.push(path2);
+      files.set(path2, { path: path2, localPath: join2(root, path2), compareMode: oldMode });
     } else if (status === "D") {
-      files.set(path4, { path: path4, compareMode: oldMode });
+      files.set(path2, { path: path2, compareMode: oldMode });
     } else {
-      if (oldMode !== newMode) rejectModeChange(path4, oldMode, newMode);
-      files.set(path4, { path: path4, localPath: join2(root, path4) });
+      if (oldMode !== newMode) rejectModeChange(path2, oldMode, newMode);
+      files.set(path2, { path: path2, localPath: join2(root, path2) });
     }
   }
-  for (const path4 of git(["ls-files", "--others", "--exclude-standard", "-z"], root).split("\0").filter(Boolean)) {
-    files.set(path4, { path: path4, localPath: join2(root, path4), compareMode: files.get(path4)?.compareMode ?? "000000" });
+  for (const path2 of git(["ls-files", "--others", "--exclude-standard", "-z"], root).split("\0").filter(Boolean)) {
+    files.set(path2, { path: path2, localPath: join2(root, path2), compareMode: files.get(path2)?.compareMode ?? "000000" });
   }
   if (stagedAdds.length > 0 && files.size <= maxFiles) {
     const entries = git(["--literal-pathspecs", "ls-files", "--stage", "-z", "--", ...stagedAdds], root).split("\0");
@@ -6788,28 +6641,28 @@ function sourcesFromGit() {
 function explicitSource(spec) {
   const separator = spec.indexOf(":", /^[A-Za-z]:[\\/]/.test(spec) ? 2 : 0);
   const localPath = separator < 0 ? spec : spec.slice(0, separator);
-  const path4 = separator < 0 ? relative(process.cwd(), resolve(localPath)).split(sep).join("/") : spec.slice(separator + 1);
+  const path2 = separator < 0 ? relative(process.cwd(), resolve(localPath)).split(sep).join("/") : spec.slice(separator + 1);
   if (!localPath) throw new Error("A --file kapcsol\xF3hoz adj meg egy helyi f\xE1jl\xFAtvonalat.");
-  return { path: path4, localPath };
+  return { path: path2, localPath };
 }
-function assertWritablePath(path4) {
-  if (path4.length > 400 || path4 !== path4.trim() || /[\\\0]/.test(path4) || path4.split("/").some((part) => part === "" || part === "." || part === "..")) {
-    throw new Error(`\xC9rv\xE9nytelen rep\xF3\xFAtvonal: ${path4}. Ha sz\xFCks\xE9ges, add meg a c\xE9l\xFAtvonalat a --file kapcsol\xF3n\xE1l.`);
+function assertWritablePath(path2) {
+  if (path2.length > 400 || path2 !== path2.trim() || /[\\\0]/.test(path2) || path2.split("/").some((part) => part === "" || part === "." || part === "..")) {
+    throw new Error(`\xC9rv\xE9nytelen rep\xF3\xFAtvonal: ${path2}. Ha sz\xFCks\xE9ges, add meg a c\xE9l\xFAtvonalat a --file kapcsol\xF3n\xE1l.`);
   }
-  if (/^\.git(?:\/|$)|^\.github\/workflows\/|(^|\/)\.env[^/]*$/.test(path4)) {
-    throw new Error(`Ezt a f\xE1jlt az agent nem m\xF3dos\xEDthatja: ${path4}`);
+  if (/^\.git(?:\/|$)|^\.github\/workflows\/|(^|\/)\.env[^/]*$/.test(path2)) {
+    throw new Error(`Ezt a f\xE1jlt az agent nem m\xF3dos\xEDthatja: ${path2}`);
   }
 }
-function readContent2(localPath, fromGit, { path: path4, compareMode }) {
+function readContent2(localPath, fromGit, { path: path2, compareMode }) {
   const stat = lstatSync(localPath);
   if (!stat.isFile() || fromGit && realpathSync(localPath) !== localPath) {
     throw new Error(`Csak k\xF6z\xF6ns\xE9ges f\xE1jl k\xFCldhet\u0151: ${localPath}`);
   }
   if (compareMode === "000000") {
-    if (stat.mode & 73) rejectExecutable(path4);
+    if (stat.mode & 73) rejectExecutable(path2);
   } else if (compareMode !== void 0) {
     const mode = stat.mode & 64 ? "100755" : "100644";
-    if (mode !== compareMode) rejectModeChange(path4, compareMode, mode);
+    if (mode !== compareMode) rejectModeChange(path2, compareMode, mode);
   }
   if (stat.size > maxRepoFileBytes) throw new Error(`A f\xE1jl m\xE9rete meghaladja az 1 MB-ot: ${localPath}`);
   return readFileSync5(localPath);
@@ -6821,7 +6674,7 @@ function collectFiles(options2) {
     }
     const sources = options2.fromGit ? sourcesFromGit() : [
       ...(options2.file ?? []).map(explicitSource),
-      ...(options2.delete ?? []).map((path4) => ({ path: path4 }))
+      ...(options2.delete ?? []).map((path2) => ({ path: path2 }))
     ];
     if (sources.length === 0) throw new Error("Adj meg legal\xE1bb egy m\xF3dos\xEDt\xE1st a --file, a --delete vagy a --from-git kapcsol\xF3val.");
     if (sources.length > maxFiles) throw new Error("Legfeljebb 50 f\xE1jl m\xF3dos\xEDthat\xF3 egyszerre.");
@@ -6830,9 +6683,9 @@ function collectFiles(options2) {
     }
     let totalBytes = 0;
     const files = sources.map((source) => {
-      const { path: path4, localPath } = source;
-      assertWritablePath(path4);
-      if (localPath === void 0) return { path: path4, delete: true };
+      const { path: path2, localPath } = source;
+      assertWritablePath(path2);
+      if (localPath === void 0) return { path: path2, delete: true };
       const bytes = readContent2(localPath, options2.fromGit === true, source);
       if (bytes.length > maxRepoFileBytes) throw new Error(`A f\xE1jl m\xE9rete meghaladja az 1 MB-ot: ${localPath}`);
       totalBytes += bytes.length;
@@ -6844,7 +6697,7 @@ function collectFiles(options2) {
         throw new Error(`A f\xE1jlnak UTF-8 sz\xF6vegnek kell lennie: ${localPath}`);
       }
       if (content.includes("\0")) throw new Error(`A f\xE1jlnak UTF-8 sz\xF6vegnek kell lennie: ${localPath}`);
-      return { path: path4, content };
+      return { path: path2, content };
     });
     if (options2.fromGit) {
       process.stderr.write("Figyelem: a --from-git a helyi HEAD-hez k\xE9pest m\xF3dosult f\xE1jlok teljes f\xE1jltartalm\xE1t t\xF6lti fel. Futtasd a git fetch parancsot, \xE9s a c\xE9l\xE1g legfrissebb \xE1llapot\xE1b\xF3l indulj ki.\n");
@@ -6861,9 +6714,9 @@ function withFiles(command) {
   return command.option("--file <helyiF\xE1jl[:rep\xF3\xFAtvonal]>", "F\xE1jl hozz\xE1ad\xE1sa vagy friss\xEDt\xE9se (ism\xE9telhet\u0151, alapb\xF3l az aktu\xE1lis mapp\xE1hoz viszony\xEDtott \xFAtvonallal)", append).option("--delete <rep\xF3\xFAtvonal>", "F\xE1jl t\xF6rl\xE9se (ism\xE9telhet\u0151)", append).option("--from-git", "A HEAD-hez k\xE9pest m\xF3dosult, t\xF6r\xF6lt \xE9s \xFAj f\xE1jlok a Git-munkaf\xE1b\xF3l (a rep\xF3 gy\xF6ker\xE9hez viszony\xEDtva)");
 }
 function parseId2(value, label) {
-  const id2 = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id2) || id2 < 1) failCli(`\xC9rv\xE9nytelen ${label}.`, 2);
-  return id2;
+  const id = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) failCli(`\xC9rv\xE9nytelen ${label}.`, 2);
+  return id;
 }
 var repoId = (value) => parseId2(value, "rep\xF3azonos\xEDt\xF3");
 var changeId = (value) => parseId2(value, "m\xF3dos\xEDt\xE1sazonos\xEDt\xF3");
@@ -6892,15 +6745,15 @@ function registerRepoCommands(program2, client2) {
     const listing = result.githubConnected ? rows(result.repos.map((r) => `#${r.id}  ${r.fullName}  ${r.defaultBranch}${r.mergeDeploys ? "  (egyes\xEDt\xE9skor \xE9les\xEDt)" : ""}`), "Nincs kapcsolt rep\xF3.") : "A GitHub-fi\xF3k nincs csatlakoztatva.\n";
     return listing + result.policy + "\n";
   }));
-  repo.command("tree <repoId>").description("F\xE1jlok \xE9s mapp\xE1k list\xE1ja").option("--ref <\xE1g-vagy-commit>", "\xC1g, c\xEDmke vagy commit").option("--path <\xFAtvonal>", "Mappa el\xE9r\xE9si \xFAtja a rep\xF3ban").action((id2, options2, cmd) => show(cmd, client2.repo.tree(repoId(id2), options2), (result) => rows(result.entries.map((entry) => entry.type === "dir" ? entry.path + "/" : entry.path), "Nincs tal\xE1lat.") + (result.truncated ? "A f\xE1jllista csonkolva van.\n" : "")));
-  repo.command("cat <repoId> <path>").description("F\xE1jl tartalm\xE1nak ki\xEDr\xE1sa").option("--ref <\xE1g-vagy-commit>", "\xC1g, c\xEDmke vagy commit").action((id2, path4, options2, cmd) => show(cmd, client2.repo.file(repoId(id2), path4, options2.ref), (result) => {
+  repo.command("tree <repoId>").description("F\xE1jlok \xE9s mapp\xE1k list\xE1ja").option("--ref <\xE1g-vagy-commit>", "\xC1g, c\xEDmke vagy commit").option("--path <\xFAtvonal>", "Mappa el\xE9r\xE9si \xFAtja a rep\xF3ban").action((id, options2, cmd) => show(cmd, client2.repo.tree(repoId(id), options2), (result) => rows(result.entries.map((entry) => entry.type === "dir" ? entry.path + "/" : entry.path), "Nincs tal\xE1lat.") + (result.truncated ? "A f\xE1jllista csonkolva van.\n" : "")));
+  repo.command("cat <repoId> <path>").description("F\xE1jl tartalm\xE1nak ki\xEDr\xE1sa").option("--ref <\xE1g-vagy-commit>", "\xC1g, c\xEDmke vagy commit").action((id, path2, options2, cmd) => show(cmd, client2.repo.file(repoId(id), path2, options2.ref), (result) => {
     if (result.truncated) process.stderr.write("A f\xE1jl tartalma csonkolva van.\n");
     return result.content;
   }));
-  repo.command("search <repoId> <query>").description("Keres\xE9s a rep\xF3 k\xF3dj\xE1ban").action((id2, query, _options, cmd) => show(cmd, client2.repo.search(repoId(id2), query), (result) => rows(result.items.map((item) => `${item.path}  ${item.htmlUrl}`), "Nincs tal\xE1lat.")));
-  repo.command("runs <repoId>").description("GitHub Actions-fut\xE1sok list\xE1ja").action((id2, _options, cmd) => show(cmd, client2.repo.runs(repoId(id2)), (result) => rows(result.runs.map((run2) => `#${run2.id}  ${run2.name}  ${run2.branch}  ${run2.conclusion ?? run2.status}  ${run2.htmlUrl}`), "Nincs fut\xE1s.")));
-  repo.command("changes <repoId>").description("Az agent m\xF3dos\xEDt\xE1sainak list\xE1ja").action((id2, _options, cmd) => show(cmd, client2.repo.changes(repoId(id2)), (result) => result.changes.map(formatChange).join("") || "Nincs m\xF3dos\xEDt\xE1s.\n"));
-  repo.command("change <repoId> <changeId>").description("M\xF3dos\xEDt\xE1s r\xE9szletei, ellen\u0151rz\xE9sei, f\xE1jljai \xE9s hozz\xE1sz\xF3l\xE1sai").action((id2, change, _options, cmd) => show(cmd, client2.repo.change(repoId(id2), changeId(change)), (result) => [
+  repo.command("search <repoId> <query>").description("Keres\xE9s a rep\xF3 k\xF3dj\xE1ban").action((id, query, _options, cmd) => show(cmd, client2.repo.search(repoId(id), query), (result) => rows(result.items.map((item) => `${item.path}  ${item.htmlUrl}`), "Nincs tal\xE1lat.")));
+  repo.command("runs <repoId>").description("GitHub Actions-fut\xE1sok list\xE1ja").action((id, _options, cmd) => show(cmd, client2.repo.runs(repoId(id)), (result) => rows(result.runs.map((run2) => `#${run2.id}  ${run2.name}  ${run2.branch}  ${run2.conclusion ?? run2.status}  ${run2.htmlUrl}`), "Nincs fut\xE1s.")));
+  repo.command("changes <repoId>").description("Az agent m\xF3dos\xEDt\xE1sainak list\xE1ja").action((id, _options, cmd) => show(cmd, client2.repo.changes(repoId(id)), (result) => result.changes.map(formatChange).join("") || "Nincs m\xF3dos\xEDt\xE1s.\n"));
+  repo.command("change <repoId> <changeId>").description("M\xF3dos\xEDt\xE1s r\xE9szletei, ellen\u0151rz\xE9sei, f\xE1jljai \xE9s hozz\xE1sz\xF3l\xE1sai").action((id, change, _options, cmd) => show(cmd, client2.repo.change(repoId(id), changeId(change)), (result) => [
     formatChange(result),
     "\nEllen\u0151rz\xE9sek\n",
     result.checksUnavailable ? "  Az ellen\u0151rz\xE9sek nem \xE9rhet\u0151k el (a tokennek nincs Checks: olvas\xE1s joga)\n" : rows(result.checks.map((check) => `  ${check.name}  ${check.conclusion ?? check.status}`), "  Nincs ellen\u0151rz\xE9s."),
@@ -6910,7 +6763,7 @@ function registerRepoCommands(program2, client2) {
     rows(result.comments.map((comment) => `  ${comment.author} (${comment.createdAt})
   ${comment.body}`), "  Nincs hozz\xE1sz\xF3l\xE1s.")
   ].join("")));
-  withFiles(repo.command("propose <repoId>").description("\xDAj pull request nyit\xE1sa haszno/ el\u0151tag\xFA \xE1gon").requiredOption("--title <c\xEDm>", "A pull request c\xEDme").option("--body <le\xEDr\xE1s>", "A pull request le\xEDr\xE1sa", "").option("--branch <ut\xF3tag>", "Az \xFAj \xE1g nev\xE9nek ut\xF3tagja (az el\u0151tagot az API adja hozz\xE1)").option("--base <\xE1g>", "C\xE9l\xE1g (alapb\xF3l a rep\xF3 alap\xE9rtelmezett \xE1ga)").option("--draft", "V\xE1zlatk\xE9nt nyitja meg a pull requestet", false)).action((id2, options2, cmd) => show(cmd, client2.repo.propose(repoId(id2), {
+  withFiles(repo.command("propose <repoId>").description("\xDAj pull request nyit\xE1sa haszno/ el\u0151tag\xFA \xE1gon").requiredOption("--title <c\xEDm>", "A pull request c\xEDme").option("--body <le\xEDr\xE1s>", "A pull request le\xEDr\xE1sa", "").option("--branch <ut\xF3tag>", "Az \xFAj \xE1g nev\xE9nek ut\xF3tagja (az el\u0151tagot az API adja hozz\xE1)").option("--base <\xE1g>", "C\xE9l\xE1g (alapb\xF3l a rep\xF3 alap\xE9rtelmezett \xE1ga)").option("--draft", "V\xE1zlatk\xE9nt nyitja meg a pull requestet", false)).action((id, options2, cmd) => show(cmd, client2.repo.propose(repoId(id), {
     title: options2.title,
     body: options2.body,
     branch: options2.branch,
@@ -6918,11 +6771,11 @@ function registerRepoCommands(program2, client2) {
     draft: options2.draft,
     files: collectFiles(options2)
   }), formatChange));
-  withFiles(repo.command("commit <repoId> <changeId>").description("\xDAj commit hozz\xE1ad\xE1sa a m\xF3dos\xEDt\xE1s haszno/ el\u0151tag\xFA \xE1g\xE1hoz").requiredOption("--message <\xFCzenet>", "A commit \xFCzenete")).action((id2, change, options2, cmd) => show(cmd, client2.repo.commit(repoId(id2), changeId(change), {
+  withFiles(repo.command("commit <repoId> <changeId>").description("\xDAj commit hozz\xE1ad\xE1sa a m\xF3dos\xEDt\xE1s haszno/ el\u0151tag\xFA \xE1g\xE1hoz").requiredOption("--message <\xFCzenet>", "A commit \xFCzenete")).action((id, change, options2, cmd) => show(cmd, client2.repo.commit(repoId(id), changeId(change), {
     message: options2.message,
     files: collectFiles(options2)
   }), formatChange));
-  repo.command("comment <repoId> <changeId>").description("Hozz\xE1sz\xF3l\xE1s a m\xF3dos\xEDt\xE1s pull requestj\xE9hez").requiredOption("--body <sz\xF6veg>", "A hozz\xE1sz\xF3l\xE1s sz\xF6vege").action((id2, change, options2, cmd) => show(cmd, client2.repo.comment(repoId(id2), changeId(change), { body: options2.body }), () => "Hozz\xE1sz\xF3l\xE1s elk\xFCldve.\n"));
+  repo.command("comment <repoId> <changeId>").description("Hozz\xE1sz\xF3l\xE1s a m\xF3dos\xEDt\xE1s pull requestj\xE9hez").requiredOption("--body <sz\xF6veg>", "A hozz\xE1sz\xF3l\xE1s sz\xF6vege").action((id, change, options2, cmd) => show(cmd, client2.repo.comment(repoId(id), changeId(change), { body: options2.body }), () => "Hozz\xE1sz\xF3l\xE1s elk\xFCldve.\n"));
 }
 
 // src/commands/restaurant.ts
@@ -6993,9 +6846,9 @@ function printProfile(p) {
 }
 function registerOneletrajzCommands(program2, opts) {
   const cmd = program2.command("oneletrajz").alias("jobseeker").description("\xD6n\xE9letrajzom \u2014 az \xE1ll\xE1skeres\u0151 profilod kit\xF6lt\xE9se \xE9s olvas\xE1sa (haszno.com/shop/oneletrajzom)");
-  const isJson3 = (c) => c.optsWithGlobals().json === true;
+  const isJson2 = (c) => c.optsWithGlobals().json === true;
   cmd.command("show").description("A t\xE1rolt profil").action(async (_o, c) => {
-    const json = isJson3(c);
+    const json = isJson2(c);
     try {
       const r = await get("/api/shop/jobs/profile", opts);
       if (json) process.stdout.write(JSON.stringify(r) + "\n");
@@ -7006,7 +6859,7 @@ function registerOneletrajzCommands(program2, opts) {
     }
   });
   cmd.command("set").description("Mez\u0151k kit\xF6lt\xE9se \u2014 csak a megadottak v\xE1ltoznak").option("--name <n\xE9v>", "Teljes n\xE9v (2\u2013120 karakter)").option("--email <c\xEDm>", "E-mail c\xEDm").option("--phone <sz\xE1m>", 'Telefonsz\xE1m ("" t\xF6rli)').option("--headline <sz\xF6veg>", "R\xF6vid bemutatkoz\xE1s (\u2264160 karakter)").option("--about <sz\xF6veg>", "Bemutatkoz\xF3 sz\xF6veg (\u22642000 karakter)").option("--skills <lista>", "K\xE9szs\xE9gek vessz\u0151vel elv\xE1lasztva \u2014 lecser\xE9li a list\xE1t (\u226430)").option("--add-skills <lista>", "K\xE9szs\xE9gek hozz\xE1ad\xE1sa a megl\xE9v\u0151kh\xF6z").option("--sectors <lista>", "\xC9rdekl\u0151d\xE9si k\xF6r\xF6k vessz\u0151vel (\xE9rt\xE9kek: haszno oneletrajz sectors) \u2014 lecser\xE9li a list\xE1t").action(async (o, c) => {
-    const json = isJson3(c);
+    const json = isJson2(c);
     try {
       const current = o.addSkills !== void 0 ? (await get("/api/shop/jobs/profile", opts)).profile : null;
       const body = buildPatch(o, current);
@@ -7023,7 +6876,7 @@ function registerOneletrajzCommands(program2, opts) {
     }
   });
   cmd.command("sectors").description("A --sectors \xE9rv\xE9nyes \xE9rt\xE9kei").action(async (_o, c) => {
-    const json = isJson3(c);
+    const json = isJson2(c);
     try {
       const r = await get("/api/shop/jobs/profile/sectors", opts);
       if (json) process.stdout.write(JSON.stringify(r) + "\n");
@@ -7102,10 +6955,10 @@ var AcpConnection = class {
   closed = false;
   request(method, params) {
     if (this.closed) return Promise.reject({ code: -32099, message: "Az adapter le\xE1llt." });
-    const id2 = this.nextId++;
-    return new Promise((resolve4, reject) => {
-      this.pending.set(id2, { resolve: resolve4, reject });
-      this.transport.write(JSON.stringify({ jsonrpc: "2.0", id: id2, method, params }));
+    const id = this.nextId++;
+    return new Promise((resolve2, reject) => {
+      this.pending.set(id, { resolve: resolve2, reject });
+      this.transport.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
     });
   }
   notify(method, params) {
@@ -7135,16 +6988,16 @@ var AcpConnection = class {
       this.onNotification(msg.method, msg.params);
       return;
     }
-    const id2 = msg.id;
+    const id = msg.id;
     this.onRequest(msg.method, msg.params).then(
-      (result) => this.transport.write(JSON.stringify({ jsonrpc: "2.0", id: id2, result: result ?? null })),
+      (result) => this.transport.write(JSON.stringify({ jsonrpc: "2.0", id, result: result ?? null })),
       (err) => {
         const e = err;
         const error = {
           code: typeof e?.code === "number" ? e.code : -32603,
           message: typeof e?.message === "string" ? e.message : "Internal error"
         };
-        this.transport.write(JSON.stringify({ jsonrpc: "2.0", id: id2, error }));
+        this.transport.write(JSON.stringify({ jsonrpc: "2.0", id, error }));
       }
     );
   }
@@ -7353,20 +7206,20 @@ var VaszonAgent = class {
     this.conn.notify("session/cancel", { sessionId: this.sessionId });
   }
   /** The user's answer to a permission prompt. Returns false for an unknown / already answered id. */
-  decide(id2, decision) {
-    const pending = this.permissions.get(id2);
+  decide(id, decision) {
+    const pending = this.permissions.get(id);
     if (!pending) return false;
-    this.permissions.delete(id2);
+    this.permissions.delete(id);
     const kind = decision === "approve" ? "allow_once" : "reject_once";
     const option = pending.options.find((o) => o.kind === kind);
     pending.resolve(option ? { outcome: { outcome: "selected", optionId: option.optionId } } : { outcome: { outcome: "cancelled" } });
-    this.emit({ type: "permission_resolved", id: id2, decision: option ? decision : "reject" });
+    this.emit({ type: "permission_resolved", id, decision: option ? decision : "reject" });
     return true;
   }
   failPendingPermissions() {
-    for (const [id2, pending] of this.permissions) {
+    for (const [id, pending] of this.permissions) {
       pending.resolve({ outcome: { outcome: "cancelled" } });
-      this.emit({ type: "permission_resolved", id: id2, decision: "reject" });
+      this.emit({ type: "permission_resolved", id, decision: "reject" });
     }
     this.permissions.clear();
   }
@@ -7387,8 +7240,8 @@ var VaszonAgent = class {
     }
     const input = isRecord(call["rawInput"]) ? call["rawInput"] : {};
     this.upsertTool(toolId, rawName, { input });
-    return new Promise((resolve4) => {
-      this.permissions.set(toolId, { options: options2, resolve: resolve4 });
+    return new Promise((resolve2) => {
+      this.permissions.set(toolId, { options: options2, resolve: resolve2 });
       this.emit({ type: "permission", id: toolId, toolId, tool: displayToolName(rawName), input });
     });
   }
@@ -7426,8 +7279,8 @@ var VaszonAgent = class {
       this.upsertTool(toolId, rawName, patch2);
     }
   }
-  upsertTool(id2, rawName, patch2) {
-    const prev = this.tools.get(id2);
+  upsertTool(id, rawName, patch2) {
+    const prev = this.tools.get(id);
     const next = {
       tool: prev?.tool || displayToolName(rawName),
       input: patch2.input && Object.keys(patch2.input).length > 0 ? patch2.input : prev?.input ?? {},
@@ -7435,8 +7288,8 @@ var VaszonAgent = class {
       resultPreview: patch2.resultPreview !== void 0 ? patch2.resultPreview : prev?.resultPreview ?? null
     };
     if (prev && prev.status === next.status && prev.resultPreview === next.resultPreview && JSON.stringify(prev.input) === JSON.stringify(next.input)) return;
-    this.tools.set(id2, next);
-    this.emit({ type: "tool", id: id2, ...next });
+    this.tools.set(id, next);
+    this.emit({ type: "tool", id, ...next });
   }
 };
 
@@ -7455,28 +7308,28 @@ function isLoopbackHost(host, port) {
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 function readJson(req) {
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     const chunks = [];
     let size = 0;
-    req.on("data", (chunk2) => {
-      size += chunk2.length;
+    req.on("data", (chunk) => {
+      size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        resolve4(null);
+        resolve2(null);
         req.destroy();
         return;
       }
-      chunks.push(chunk2);
+      chunks.push(chunk);
     });
     req.on("end", () => {
-      if (size === 0) return resolve4({});
+      if (size === 0) return resolve2({});
       try {
         const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        resolve4(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null);
+        resolve2(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null);
       } catch {
-        resolve4(null);
+        resolve2(null);
       }
     });
-    req.on("error", () => resolve4(null));
+    req.on("error", () => resolve2(null));
   });
 }
 function createBridgeServer(opts) {
@@ -7516,8 +7369,8 @@ function createBridgeServer(opts) {
         "Cache-Control": "no-store",
         Connection: "keep-alive"
       });
-      const send = (event, data, id2) => {
-        res.write(`${id2 !== void 0 ? `id: ${id2}
+      const send = (event, data, id) => {
+        res.write(`${id !== void 0 ? `id: ${id}
 ` : ""}event: ${event}
 data: ${JSON.stringify(data)}
 
@@ -7623,18 +7476,18 @@ function allowedOriginsFor(baseUrl, extra = []) {
   for (const o of extra) add(o);
   return [...out];
 }
-function loadOrCreatePairingToken(path4 = PAIRING_PATH) {
+function loadOrCreatePairingToken(path2 = PAIRING_PATH) {
   try {
-    if (existsSync(path4)) {
-      const parsed = JSON.parse(readFileSync6(path4, "utf8"));
+    if (existsSync(path2)) {
+      const parsed = JSON.parse(readFileSync6(path2, "utf8"));
       const token2 = parsed?.token;
       if (typeof token2 === "string" && /^[a-f0-9]{48}$/.test(token2)) return token2;
     }
   } catch {
   }
   const token = randomBytes2(24).toString("hex");
-  mkdirSync2(join3(path4, ".."), { recursive: true });
-  writeFileSync2(path4, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
+  mkdirSync2(join3(path2, ".."), { recursive: true });
+  writeFileSync2(path2, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
   return token;
 }
 function pairingLink(baseUrl, port, token) {
@@ -7702,11 +7555,11 @@ function registerVaszonCommands(program2, sharedOpts2, version) {
 `);
     });
     try {
-      await new Promise((resolve4, reject) => {
+      await new Promise((resolve2, reject) => {
         server.once("error", reject);
         server.listen(port, "127.0.0.1", () => {
           server.removeListener("error", reject);
-          resolve4();
+          resolve2();
         });
       });
     } catch (err) {
@@ -7828,9 +7681,9 @@ function wrap(text, width) {
   for (const paragraph of sanitize(text, true).split("\n")) {
     let line = "";
     for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-      const sep3 = line ? " " : "";
-      if (visibleWidth(line + sep3 + word) <= width) {
-        line += sep3 + word;
+      const sep2 = line ? " " : "";
+      if (visibleWidth(line + sep2 + word) <= width) {
+        line += sep2 + word;
         continue;
       }
       if (line) lines.push(line);
@@ -7962,11 +7815,11 @@ function render(state, cols, rows2, opts = {}) {
     out.push(showLeft ? `${left[row]}${c.dim}\u2502${c.reset}${right[row]}` : right[row] ?? "");
   }
   const promptWidth = Math.max(1, cols - 3);
-  const chars2 = [...state.input];
-  while (chars2.length > 0 && visibleWidth(chars2.join("")) > promptWidth) chars2.shift();
+  const chars = [...state.input];
+  while (chars.length > 0 && visibleWidth(chars.join("")) > promptWidth) chars.shift();
   const cursor = state.focus === "input" ? `${c.inverse} ${c.reset}` : "";
   const mark = state.focus === "input" ? `${c.teal}${c.bold}\u203A${c.reset}` : `${c.dim}\u203A${c.reset}`;
-  out.push(fit(`${mark} ${chars2.join("")}${cursor}`, cols));
+  out.push(fit(`${mark} ${chars.join("")}${cursor}`, cols));
   out.push(`${c.dim}${fit(footerText(state, cols), cols)}${c.reset}`);
   return out;
 }
@@ -8656,11 +8509,11 @@ function deriveRisk(method, op) {
 }
 function specEntries(spec) {
   const entries = [];
-  for (const [path4, item] of Object.entries(spec.paths ?? {})) {
+  for (const [path2, item] of Object.entries(spec.paths ?? {})) {
     for (const method of HTTP_METHODS) {
       const op = item[method];
       if (op) {
-        entries.push({ method: method.toUpperCase(), path: path4, operation: op, risk: deriveRisk(method, op) });
+        entries.push({ method: method.toUpperCase(), path: path2, operation: op, risk: deriveRisk(method, op) });
       }
     }
   }
@@ -8688,16 +8541,16 @@ function matchPathTemplate(template, literal) {
   }
   return params;
 }
-function findEntry(entries, method, path4) {
+function findEntry(entries, method, path2) {
   const upper = method.toUpperCase();
   for (const e of entries) {
-    if (e.method === upper && e.path === path4) {
+    if (e.method === upper && e.path === path2) {
       return { entry: e, pathParams: {} };
     }
   }
   for (const e of entries) {
     if (e.method === upper) {
-      const params = matchPathTemplate(e.path, path4);
+      const params = matchPathTemplate(e.path, path2);
       if (params !== null) return { entry: e, pathParams: params };
     }
   }
@@ -8716,10 +8569,10 @@ function isJsonMode12(cmd) {
 }
 async function askConfirm6(question) {
   const rl = readline3.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve4(answer.trim().toLowerCase() === "y");
+      resolve2(answer.trim().toLowerCase() === "y");
     });
   });
 }
@@ -8760,12 +8613,12 @@ async function cmdApiLs(query, opts) {
     );
   }
 }
-async function cmdApiDescribe(method, path4, opts) {
+async function cmdApiDescribe(method, path2, opts) {
   const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig });
   const entries = specEntries(spec);
-  const match = findEntry(entries, method, path4);
+  const match = findEntry(entries, method, path2);
   if (!match) {
-    const message = `Ismeretlen v\xE9gpont: ${method.toUpperCase()} ${path4}`;
+    const message = `Ismeretlen v\xE9gpont: ${method.toUpperCase()} ${path2}`;
     failCli(message, 1, { json: opts.json, code: "not_found", human: message });
   }
   const { entry } = match;
@@ -8794,7 +8647,7 @@ ${entry.operation.description}`);
     if (types.length) console.log(`Content-Type: ${types.join(", ")}`);
   }
 }
-async function cmdApiCall(method, path4, opts) {
+async function cmdApiCall(method, path2, opts) {
   const isTtyFn = opts._isTTY ?? isTTY;
   const askFn = opts._askConfirm ?? askConfirm6;
   let entry = null;
@@ -8805,7 +8658,7 @@ async function cmdApiCall(method, path4, opts) {
     const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig });
     serverPrefix = extractServerPrefix(spec);
     const entries = specEntries(spec);
-    const match = findEntry(entries, method, path4);
+    const match = findEntry(entries, method, path2);
     if (match) {
       entry = match.entry;
       pathParams = match.pathParams;
@@ -8830,13 +8683,13 @@ async function cmdApiCall(method, path4, opts) {
         { json: opts.json, code: "confirmation_required" }
       );
     } else {
-      const ok = await askFn(`Meger\u0151s\xEDted a k\xF6vetkez\u0151 h\xEDv\xE1st: ${method.toUpperCase()} ${path4}?`);
+      const ok = await askFn(`Meger\u0151s\xEDted a k\xF6vetkez\u0151 h\xEDv\xE1st: ${method.toUpperCase()} ${path2}?`);
       if (!ok) {
         failCli("Megszak\xEDtva.", 1, { json: opts.json, code: "cancelled" });
       }
     }
   }
-  const templatePath = entry ? entry.path : path4;
+  const templatePath = entry ? entry.path : path2;
   const filledPath = fillPathParams(templatePath, pathParams);
   const resolvedPath = serverPrefix && !filledPath.startsWith(serverPrefix) ? serverPrefix + filledPath : filledPath;
   let queryString = "";
@@ -8894,14 +8747,14 @@ function registerApiCommands(program2, clientOpts) {
   api.command("ls [query]").description("List\xE1zza az el\xE9rhet\u0151 API v\xE9gpontokat (forr\xE1s: /api/openapi.json)").option("--tag <tag>", "sz\u0171r\xE9s tag alapj\xE1n").option("--risk <szint>", "sz\u0171r\xE9s kock\xE1zati szint alapj\xE1n: read|write|confirm|blocked").option("--refresh", "gyors\xEDt\xF3t\xE1r megker\xFCl\xE9se, friss let\xF6lt\xE9s").action(async (query, opts, cmd) => {
     await cmdApiLs(query, { ...opts, json: isJsonMode12(cmd), ...clientOpts });
   });
-  api.command("describe <METHOD> <path>").description("Egy v\xE9gpont param\xE9tereinek \xE9s t\xF6rzss\xE9m\xE1j\xE1nak le\xEDr\xE1sa").action(async (method, path4, _opts, cmd) => {
-    await cmdApiDescribe(method, path4, { json: isJsonMode12(cmd), ...clientOpts });
+  api.command("describe <METHOD> <path>").description("Egy v\xE9gpont param\xE9tereinek \xE9s t\xF6rzss\xE9m\xE1j\xE1nak le\xEDr\xE1sa").action(async (method, path2, _opts, cmd) => {
+    await cmdApiDescribe(method, path2, { json: isJsonMode12(cmd), ...clientOpts });
   });
   const HTTP_METHOD_NAMES = ["GET", "POST", "PUT", "PATCH", "DELETE"];
   for (const method of HTTP_METHOD_NAMES) {
     const lc = method.toLowerCase();
-    const methodCmd = api.command(`${lc} <path>`).alias(method).description(`HTTP ${method} k\xE9r\xE9s v\xE9grehajt\xE1sa (pl. haszno api ${lc} /health)`).option("--query <k=v>", "query param\xE9ter (ism\xE9telhet\u0151)", (val, prev) => [...prev, val], []).option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt, vagy @f\xE1jl.json").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (confirm v\xE9gpontokn\xE1l)").action(async (path4, opts, cmd) => {
-      await cmdApiCall(method, path4, { ...opts, json: isJsonMode12(cmd), ...clientOpts });
+    const methodCmd = api.command(`${lc} <path>`).alias(method).description(`HTTP ${method} k\xE9r\xE9s v\xE9grehajt\xE1sa (pl. haszno api ${lc} /health)`).option("--query <k=v>", "query param\xE9ter (ism\xE9telhet\u0151)", (val, prev) => [...prev, val], []).option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt, vagy @f\xE1jl.json").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (confirm v\xE9gpontokn\xE1l)").action(async (path2, opts, cmd) => {
+      await cmdApiCall(method, path2, { ...opts, json: isJsonMode12(cmd), ...clientOpts });
     });
     void methodCmd;
   }
@@ -8922,9 +8775,9 @@ function maskAdminToken(token) {
   if (token.length <= 8) return token.slice(0, 4) + "\u2026";
   return `${ADMIN_TOKEN_PREFIX}\u2026${token.slice(-4)}`;
 }
-function readConfigObject2(path4 = CONFIG_PATH2, forWrite = false) {
+function readConfigObject2(path2 = CONFIG_PATH2, forWrite = false) {
   try {
-    const parsed = JSON.parse(readFileSync9(path4, "utf-8"));
+    const parsed = JSON.parse(readFileSync9(path2, "utf-8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return parsed;
     }
@@ -8936,50 +8789,50 @@ function readConfigObject2(path4 = CONFIG_PATH2, forWrite = false) {
   }
   return {};
 }
-function writeConfigObject(path4, obj) {
-  mkdirSync5(dirname2(path4), { recursive: true, mode: 448 });
-  writeFileSync4(path4, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
-  chmodSync(path4, 384);
+function writeConfigObject(path2, obj) {
+  mkdirSync5(dirname2(path2), { recursive: true, mode: 448 });
+  writeFileSync4(path2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
+  chmodSync(path2, 384);
 }
 function resolveAdminConnection(opts = {}) {
   const env = opts.env ?? process.env;
-  const readConfig2 = opts.readConfig ?? readConfigObject2;
+  const readConfig = opts.readConfig ?? readConfigObject2;
   let adminToken = opts.adminToken;
   if (!adminToken) adminToken = env["HASZNO_ADMIN_TOKEN"];
   if (!adminToken) {
-    const cfg = readConfig2();
+    const cfg = readConfig();
     if (typeof cfg["adminToken"] === "string") adminToken = cfg["adminToken"];
   }
   if (!adminToken) return null;
   let baseUrl = opts.baseUrl ?? env["HASZNO_API_URL"] ?? env["ARFUTAR_API_URL"];
   if (!baseUrl) {
-    const cfg = readConfig2();
+    const cfg = readConfig();
     if (typeof cfg["apiUrl"] === "string") baseUrl = cfg["apiUrl"];
   }
   baseUrl = (baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   return { baseUrl, adminToken };
 }
-function saveAdminToken(token, path4 = CONFIG_PATH2) {
-  const obj = readConfigObject2(path4, true);
+function saveAdminToken(token, path2 = CONFIG_PATH2) {
+  const obj = readConfigObject2(path2, true);
   obj["adminToken"] = token;
-  writeConfigObject(path4, obj);
+  writeConfigObject(path2, obj);
 }
-function removeAdminToken(path4 = CONFIG_PATH2) {
-  const obj = readConfigObject2(path4, true);
+function removeAdminToken(path2 = CONFIG_PATH2) {
+  const obj = readConfigObject2(path2, true);
   if (!("adminToken" in obj)) return false;
   delete obj["adminToken"];
-  writeConfigObject(path4, obj);
+  writeConfigObject(path2, obj);
   return true;
 }
 
 // src/commands/admin.ts
-function resolvePath(path4) {
-  if (path4.startsWith("/api/")) return path4;
-  return ADMIN_API_BASE + (path4.startsWith("/") ? path4 : "/" + path4);
+function resolvePath(path2) {
+  if (path2.startsWith("/api/")) return path2;
+  return ADMIN_API_BASE + (path2.startsWith("/") ? path2 : "/" + path2);
 }
-async function adminFetch(method, path4, body, conn, opts = {}) {
+async function adminFetch(method, path2, body, conn, opts = {}) {
   const fetchFn = opts._fetch ?? globalThis.fetch;
-  const url = conn.baseUrl + resolvePath(path4);
+  const url = conn.baseUrl + resolvePath(path2);
   let res;
   try {
     res = await fetchFn(url, {
@@ -9015,11 +8868,11 @@ function requireAdminConn(opts, json = false) {
   }
   return conn;
 }
-function assertOk(r, method, path4) {
+function assertOk(r, method, path2) {
   if (r.status >= 200 && r.status < 300) return;
   const apiMsg = r.json && typeof r.json === "object" && r.json !== null ? r.json["error"] ?? r.json["message"] : void 0;
   const detail = typeof apiMsg === "string" ? apiMsg : r.text.slice(0, 300);
-  const prefix = `${method} ${path4} \u2192 ${r.status}`;
+  const prefix = `${method} ${path2} \u2192 ${r.status}`;
   if (r.status === 401 || r.status === 403) {
     failCli(`${prefix}: ${detail}
 Ellen\u0151rizd az admin tokent: haszno admin whoami`, 2, { code: "unauthenticated" });
@@ -9073,13 +8926,13 @@ function render2(value, depth = 0, title = "", rowLimit = 15) {
   }
   return out.join("\n");
 }
-function pickSection(value, path4) {
-  if (!path4) return value;
+function pickSection(value, path2) {
+  if (!path2) return value;
   let v = value;
-  for (const key of path4.split(".")) {
+  for (const key of path2.split(".")) {
     if (v == null || typeof v !== "object" || !(key in v)) {
       const avail = v && typeof v === "object" ? Object.keys(v).join(", ") : "(nem objektum)";
-      failCli(`--section ${path4}: nincs "${key}" kulcs; el\xE9rhet\u0151: ${avail}`, 1);
+      failCli(`--section ${path2}: nincs "${key}" kulcs; el\xE9rhet\u0151: ${avail}`, 1);
     }
     v = v[key];
   }
@@ -9102,10 +8955,10 @@ function isJsonMode13(cmd) {
 }
 async function askConfirm7(question) {
   const rl = readline4.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     rl.question(`${question} [y/N] `, (answer) => {
       rl.close();
-      resolve4(answer.trim().toLowerCase() === "y");
+      resolve2(answer.trim().toLowerCase() === "y");
     });
   });
 }
@@ -9157,15 +9010,15 @@ async function cmdAdminTokens(opts, json) {
   assertOk(r, "GET", "/tokens");
   printResult(r.json, json, "Admin tokenek");
 }
-async function cmdAdminTokenRevoke(id2, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm7) {
+async function cmdAdminTokenRevoke(id, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm7) {
   const conn = requireAdminConn(opts, json);
-  await requireYes(`token t\xF6rl\xE9se: ${id2}`, yes, json, _isTTY, _ask);
-  const r = await adminFetch("DELETE", `/tokens/${encodeURIComponent(id2)}`, void 0, conn, opts);
-  assertOk(r, "DELETE", `/tokens/${id2}`);
+  await requireYes(`token t\xF6rl\xE9se: ${id}`, yes, json, _isTTY, _ask);
+  const r = await adminFetch("DELETE", `/tokens/${encodeURIComponent(id)}`, void 0, conn, opts);
+  assertOk(r, "DELETE", `/tokens/${id}`);
   if (json) {
-    printResult({ ok: true, id: id2 }, true);
+    printResult({ ok: true, id }, true);
   } else {
-    process.stdout.write(`Token t\xF6r\xF6lve: ${id2}
+    process.stdout.write(`Token t\xF6r\xF6lve: ${id}
 `);
   }
 }
@@ -9257,17 +9110,17 @@ async function cmdAdminConversations(opts, json) {
   assertOk(r, "GET", "/conversations");
   printResult(r.json, json, "Besz\xE9lget\xE9sek");
 }
-async function cmdAdminConversation(id2, opts, json) {
+async function cmdAdminConversation(id, opts, json) {
   const conn = requireAdminConn(opts, json);
-  const r = await adminFetch("GET", `/conversations/${encodeURIComponent(id2)}`, void 0, conn, opts);
-  assertOk(r, "GET", `/conversations/${id2}`);
+  const r = await adminFetch("GET", `/conversations/${encodeURIComponent(id)}`, void 0, conn, opts);
+  assertOk(r, "GET", `/conversations/${id}`);
   printResult(r.json, json, "Besz\xE9lget\xE9s");
 }
-async function cmdAdminGet(path4, opts, json) {
+async function cmdAdminGet(path2, opts, json) {
   const conn = requireAdminConn(opts, json);
-  const r = await adminFetch("GET", path4, void 0, conn, opts);
-  assertOk(r, "GET", path4);
-  printResult(pickSection(r.json, opts.section), json, opts.section ?? path4);
+  const r = await adminFetch("GET", path2, void 0, conn, opts);
+  assertOk(r, "GET", path2);
+  printResult(pickSection(r.json, opts.section), json, opts.section ?? path2);
 }
 async function cmdAdminJobs(opts, json) {
   const conn = requireAdminConn(opts, json);
@@ -9296,11 +9149,11 @@ async function cmdAdminDeploy(opts, json, yes, _isTTY = isTTY2, _ask = askConfir
   assertOk(r, "POST", "/deploy");
   printResult(r.json, json, "Release-k\xE9r\xE9s r\xF6gz\xEDtve");
 }
-async function cmdAdminRequest(method, path4, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm7) {
+async function cmdAdminRequest(method, path2, opts, json, yes, _isTTY = isTTY2, _ask = askConfirm7) {
   const conn = requireAdminConn(opts, json);
   const isWrite = method.toUpperCase() !== "GET";
   if (isWrite) {
-    await requireYes(`${method.toUpperCase()} ${path4}`, yes, json, _isTTY, _ask);
+    await requireYes(`${method.toUpperCase()} ${path2}`, yes, json, _isTTY, _ask);
   }
   let body;
   if (opts.data) {
@@ -9310,8 +9163,8 @@ async function cmdAdminRequest(method, path4, opts, json, yes, _isTTY = isTTY2, 
       failCli("\xC9rv\xE9nytelen JSON-t\xF6rzs (--data).", 2, { json, code: "invalid_input" });
     }
   }
-  const r = await adminFetch(method.toUpperCase(), path4, body, conn, opts);
-  assertOk(r, method.toUpperCase(), path4);
+  const r = await adminFetch(method.toUpperCase(), path2, body, conn, opts);
+  assertOk(r, method.toUpperCase(), path2);
   printResult(r.json, json);
 }
 function registerAdminCommands(program2, clientOpts) {
@@ -9332,8 +9185,8 @@ function registerAdminCommands(program2, clientOpts) {
     await cmdAdminTokens({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
   });
   const tokenCmd = admin.command("token").description("Admin token m\u0171veletek");
-  tokenCmd.command("revoke <id>").description("Admin token visszavon\xE1sa (--yes sz\xFCks\xE9ges)").option("--admin-token <token>", "admin token").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").action(async (id2, opts, cmd) => {
-    await cmdAdminTokenRevoke(id2, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd), !!opts.yes);
+  tokenCmd.command("revoke <id>").description("Admin token visszavon\xE1sa (--yes sz\xFCks\xE9ges)").option("--admin-token <token>", "admin token").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se").action(async (id, opts, cmd) => {
+    await cmdAdminTokenRevoke(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd), !!opts.yes);
   });
   tokenCmd.command("create").description("Token l\xE9trehoz\xE1s csak a konzolban lehets\xE9ges: sign in at admin.haszno.com or `pnpm admin token create` in the repo.").action(() => {
     process.stdout.write(
@@ -9361,11 +9214,11 @@ function registerAdminCommands(program2, clientOpts) {
   admin.command("conversations").description("T\xE1mogat\xE1si levelez\u0151 lista").option("--status <\xE1llapot>", "sz\u0171r\xE9s \xE1llapot alapj\xE1n: open|closed|\u2026").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminConversations({ ...clientOpts, adminToken: opts.adminToken, status: opts.status }, isJsonMode13(cmd));
   });
-  admin.command("conversation <id>").description("Egy besz\xE9lget\xE9s \xE9s \xFCzenetei").option("--admin-token <token>", "admin token").action(async (id2, opts, cmd) => {
-    await cmdAdminConversation(id2, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
+  admin.command("conversation <id>").description("Egy besz\xE9lget\xE9s \xE9s \xFCzenetei").option("--admin-token <token>", "admin token").action(async (id, opts, cmd) => {
+    await cmdAdminConversation(id, { ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
   });
-  admin.command("get <path>").description("Generikus GET a /api/support/admin/* alatt (vagy /api/\u2026 teljes \xFAtvonal)").option("--section <a.b>", "csak ez a szakasz").option("--admin-token <token>", "admin token").action(async (path4, opts, cmd) => {
-    await cmdAdminGet(path4, { ...clientOpts, adminToken: opts.adminToken, section: opts.section }, isJsonMode13(cmd));
+  admin.command("get <path>").description("Generikus GET a /api/support/admin/* alatt (vagy /api/\u2026 teljes \xFAtvonal)").option("--section <a.b>", "csak ez a szakasz").option("--admin-token <token>", "admin token").action(async (path2, opts, cmd) => {
+    await cmdAdminGet(path2, { ...clientOpts, adminToken: opts.adminToken, section: opts.section }, isJsonMode13(cmd));
   });
   admin.command("jobs").description("\xDCtemezett feladatok list\xE1ja").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminJobs({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
@@ -9380,8 +9233,8 @@ function registerAdminCommands(program2, clientOpts) {
   deployCmd.command("status").description("\xC9l\u0151 verzi\xF3, legut\xF3bbi deployok \xE9s release-k\xE9r\xE9sek").option("--admin-token <token>", "admin token").action(async (opts, cmd) => {
     await cmdAdminDeployStatus({ ...clientOpts, adminToken: opts.adminToken }, isJsonMode13(cmd));
   });
-  admin.command("request <METHOD> <path>").description("Generikus admin API h\xEDv\xE1s (nem-GET eset\xE9n --yes sz\xFCks\xE9ges)").option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (write m\u0171veletekn\xE9l)").option("--admin-token <token>", "admin token").action(async (method, path4, opts, cmd) => {
-    await cmdAdminRequest(method, path4, { ...clientOpts, adminToken: opts.adminToken, data: opts.data }, isJsonMode13(cmd), !!opts.yes);
+  admin.command("request <METHOD> <path>").description("Generikus admin API h\xEDv\xE1s (nem-GET eset\xE9n --yes sz\xFCks\xE9ges)").option("--data <json>", "k\xE9r\xE9s t\xF6rzse JSON-k\xE9nt").option("--yes", "meger\u0151s\xEDt\xE9s megker\xFCl\xE9se (write m\u0171veletekn\xE9l)").option("--admin-token <token>", "admin token").action(async (method, path2, opts, cmd) => {
+    await cmdAdminRequest(method, path2, { ...clientOpts, adminToken: opts.adminToken, data: opts.data }, isJsonMode13(cmd), !!opts.yes);
   });
 }
 
@@ -9432,9 +9285,9 @@ function newerStableVersion(current, latest) {
   const firstChange = candidate.findIndex((part, i) => part !== installed[i]);
   return firstChange !== -1 && candidate[firstChange] > installed[firstChange];
 }
-function argument(path4) {
-  if (!isAbsolute(path4) || /[\x00-\x1f\x7f]/.test(path4)) throw new Error("\xC9rv\xE9nytelen program\xFAtvonal.");
-  return '"' + path4.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%") + '"';
+function argument(path2) {
+  if (!isAbsolute(path2) || /[\x00-\x1f\x7f]/.test(path2)) throw new Error("\xC9rv\xE9nytelen program\xFAtvonal.");
+  return '"' + path2.replace(/[\\"]/g, "\\$&").replace(/%/g, "%%") + '"';
 }
 function updateUnitFiles(node, cli) {
   return {
@@ -9626,11 +9479,11 @@ function localUrl(host, port) {
   return `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
 }
 function portAnswers(host, port) {
-  return new Promise((resolve4) => {
+  return new Promise((resolve2) => {
     const socket = connect({ host: host.replace(/^\[|\]$/g, ""), port });
     const done = (ok) => {
       socket.destroy();
-      resolve4(ok);
+      resolve2(ok);
     };
     socket.setTimeout(2e3, () => done(false));
     socket.once("connect", () => done(true));
@@ -9644,9 +9497,9 @@ function readPackageJson() {
     return void 0;
   }
 }
-function executable(path4) {
+function executable(path2) {
   try {
-    accessSync2(path4, constants2.X_OK);
+    accessSync2(path2, constants2.X_OK);
     return true;
   } catch {
     return false;
@@ -9662,14 +9515,14 @@ async function download(asset, target2, dir) {
     let received = 0;
     let shown = -1;
     const progress = new Transform({
-      transform(chunk2, _encoding, callback) {
-        received += chunk2.length;
+      transform(chunk, _encoding, callback) {
+        received += chunk.length;
         const percent = total ? Math.floor(received / total * 100) : 0;
         if (process.stderr.isTTY && percent !== shown) {
           shown = percent;
           process.stderr.write(`\rcloudflared let\xF6lt\xE9se\u2026 ${total ? `${percent}%` : ""}`);
         }
-        callback(null, chunk2);
+        callback(null, chunk);
       }
     });
     process.stderr.write("cloudflared let\xF6lt\xE9se\u2026");
@@ -9701,7 +9554,7 @@ async function findCloudflared() {
 }
 var MAX_MISSES = 3;
 function runTunnel({ binary, host, port, hours, json }) {
-  return new Promise((resolve4, reject) => {
+  return new Promise((resolve2, reject) => {
     const child = spawn3(binary, ["tunnel", "--url", localUrl(host, port), "--http-host-header", `${host}:${port}`, "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
     const expiresAt = Date.now() + hours * 36e5;
     let misses = 0;
@@ -9741,9 +9594,9 @@ ${log.trim().slice(-1e3)}`));
       for (const signal of signals) process.off(signal, onSignal);
       process.off("exit", onExit);
     };
-    child.stderr.on("data", (chunk2) => {
+    child.stderr.on("data", (chunk) => {
       if (url || stopping) return;
-      log = (log + chunk2.toString()).slice(-8e3);
+      log = (log + chunk.toString()).slice(-8e3);
       url = parseTunnelUrl(log);
       if (!url) return;
       clearTimeout(urlTimeout);
@@ -9776,7 +9629,7 @@ ${log.trim().slice(-1e3)}`));
       cleanup();
       if (failure) reject(failure);
       else if (stopping && !url) reject(new Error("Az el\u0151n\xE9zet le\xE1llt, miel\u0151tt link k\xE9sz\xFClt volna."));
-      else if (stopping) resolve4();
+      else if (stopping) resolve2();
       else reject(new Error(`A cloudflared v\xE1ratlanul le\xE1llt (kil\xE9p\xE9si k\xF3d: ${code ?? "ismeretlen"}).
 ${log.trim().slice(-1e3)}`));
     });
@@ -9819,1863 +9672,12 @@ function registerPreviewCommands(program2) {
   });
 }
 
-// src/commands/ads.ts
-import { Command as Command3 } from "commander";
-import { execFile } from "child_process";
-import * as fs2 from "fs";
-import * as os from "os";
-import * as path2 from "path";
-import * as readline5 from "readline";
-
-// src/commands/ads-mcp.ts
-import { Command as Command2 } from "commander";
-import * as fs from "fs";
-import * as path from "path";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { z } from "zod";
-var QUERY_ROW_CAP = 1e3;
-var ToolError = class extends Error {
-  constructor(code, message, extra = {}) {
-    super(message);
-    this.code = code;
-    this.extra = extra;
-  }
-  code;
-  extra;
-};
-var scrubSecrets = (text) => {
-  let out = text;
-  for (const s of [process.env["GOOGLE_ADS_TOKEN"], process.env["GOOGLE_ADS_DEVELOPER_TOKEN"]]) {
-    if (s && s.length >= 4) out = out.split(s).join("***");
-  }
-  return out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer ***");
-};
-var textResult = (data, isError = false) => ({
-  content: [{ type: "text", text: redactSecrets(scrubSecrets(JSON.stringify(data))) }],
-  ...isError && { isError: true }
-});
-function errorResult(e) {
-  if (e instanceof ToolError) return textResult({ error: e.code, message: e.message, ...e.extra }, true);
-  if (e instanceof CliCapturedError) return textResult({ error: e.code, message: e.message, ...e.hint && { hint: e.hint } }, true);
-  if (e instanceof AdsCallError) return textResult({ error: e.code, message: e.message }, true);
-  if (e instanceof HasznoApiError) return textResult({ error: typeof e.code === "string" && e.code || "haszno_api_error", message: e.message, status: e.status }, true);
-  return textResult({ error: "command_failed", message: e instanceof Error ? e.message : String(e) }, true);
-}
-async function guarded(fn) {
-  try {
-    const out = await captureCliErrors(fn);
-    if (out && typeof out === "object" && "content" in out && Array.isArray(out.content)) return out;
-    return textResult(out);
-  } catch (e) {
-    return errorResult(e);
-  }
-}
-var id = (v) => String(v).trim();
-var mcpCustomer;
-var mcpCtx = () => resolveCtx(mcpCustomer ? { customer: mcpCustomer } : {}, true);
-function refuseGuard(g) {
-  if (g.violations.length > 0) {
-    throw new ToolError("budget_guard", `K\xF6lts\xE9gkeret-v\xE9delem: ${g.violations.map((v) => v.message).join("; ")}. MCP-n kereszt\xFCl nem \xEDrhat\xF3 fel\xFCl \u2014 emberi j\xF3v\xE1hagy\xE1s kell (CLI: --force-budget).`, { guard: g, violations: g.violations });
-  }
-  return g;
-}
-function dryRun(ctx, plan, apiPath, body, guard) {
-  return { dryRun: true, plan, request: buildDryRunPreview(ctx, apiPath, body, guard) };
-}
-var days = (def) => z.number().int().min(1).max(3650).default(def).describe("Number of days (1\u20133650)");
-var idField = (label) => z.union([z.string(), z.number()]).describe(label);
-var execute = z.boolean().default(false).describe("false (default): return the dry-run plan and send nothing. true: perform the write.");
-var dateStr = (label) => z.string().describe(label);
-var READ = { readOnlyHint: true };
-var WRITE = { readOnlyHint: false, destructiveHint: true };
-function createAdsMcpServer(client2, version) {
-  const server = new McpServer({ name: "haszno-ads", version });
-  server.registerTool("ads_status", { description: "Google Ads config, whether a Google token is available (yes/no) and which Claude skills are installed. Never returns tokens.", inputSchema: {}, annotations: READ }, () => guarded(async () => {
-    const cfg = readConfig();
-    const token = await getAccessToken();
-    const dir = path.resolve(defaultSkillsDir());
-    return {
-      configPath: adsConfigPath(),
-      customerId: normalizeCustomerId(mcpCustomer) ?? process.env["GOOGLE_ADS_CUSTOMER_ID"] ?? cfg.customerId ?? null,
-      loginCustomerId: process.env["GOOGLE_ADS_LOGIN_CUSTOMER_ID"] ?? cfg.loginCustomerId ?? null,
-      projectId: process.env["GOOGLE_CLOUD_PROJECT"] || cfg.projectId || null,
-      tokenAvailable: Boolean(token),
-      skillsDir: dir,
-      installedSkills: ADS_SKILLS.filter((s) => fs.existsSync(path.join(dir, s.name))).map((s) => s.name)
-    };
-  }));
-  server.registerTool("ads_account", { description: "Google Ads account details (id, name, currency, time zone, manager/test flags).", inputSchema: {}, annotations: READ }, () => guarded(async () => {
-    const ctx = mcpCtx();
-    const rows2 = await gaqlRows(ctx, "SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager, customer.test_account FROM customer", true);
-    return rows2[0]?.customer ?? {};
-  }));
-  server.registerTool("ads_report", { description: "Per-campaign cost, clicks, conversions, ROAS, CPA with wasteful campaigns flagged (cost > 0, no conversions), plus whether conversion tracking is present (yes/no).", inputSchema: { days: days(30) }, annotations: READ }, ({ days: d }) => guarded(async () => {
-    const ctx = mcpCtx();
-    const rows2 = await fetchPerf(ctx, String(d), true);
-    const cur = await customerCurrency(ctx, true);
-    const actions = await gaqlRows(ctx, "SELECT conversion_action.id FROM conversion_action WHERE conversion_action.status = 'ENABLED'", true);
-    return {
-      currency: cur,
-      days: d,
-      totals: reportTotals(rows2),
-      campaigns: rows2,
-      conversionTracking: { present: actions.length > 0, enabledActions: actions.length }
-    };
-  }));
-  server.registerTool("ads_campaigns_list", { description: "List campaigns with budget id and daily budget.", inputSchema: {}, annotations: READ }, () => guarded(async () => {
-    const ctx = mcpCtx();
-    return shapeCampaignList(await gaqlRows(ctx, CAMPAIGN_LIST_GAQL, true));
-  }));
-  server.registerTool("ads_campaigns_performance", { description: "Campaign performance (impressions, clicks, cost, conversions, ROAS, CPA) for the last N days.", inputSchema: { days: days(30) }, annotations: READ }, ({ days: d }) => guarded(async () => {
-    const ctx = mcpCtx();
-    const rows2 = await fetchPerf(ctx, String(d), true);
-    return { currency: await customerCurrency(ctx, true), campaigns: rows2 };
-  }));
-  server.registerTool("ads_keywords_performance", { description: "Keyword performance for the last N days (by clicks).", inputSchema: { days: days(30), limit: z.number().int().min(1).max(1e4).default(50).describe("Max rows") }, annotations: READ }, ({ days: d, limit }) => guarded(async () => {
-    const ctx = mcpCtx();
-    const rows2 = await gaqlRows(ctx, keywordPerformanceGaql(dateFilter(String(d), true), limit), true);
-    return { currency: await customerCurrency(ctx, true), keywords: shapeKeywords(rows2) };
-  }));
-  server.registerTool("ads_query", { description: `Run a read-only GAQL query. Only SELECT statements are accepted; at most ${QUERY_ROW_CAP} rows are returned.`, inputSchema: { gaql: z.string().describe("GAQL SELECT query") }, annotations: READ }, ({ gaql }) => guarded(async () => {
-    if (!/^\s*select\b/i.test(gaql)) throw new ToolError("invalid_input", "Csak SELECT GAQL lek\xE9rdez\xE9s enged\xE9lyezett.");
-    const ctx = mcpCtx();
-    const trimmed = gaql.trim().replace(/;\s*$/, "");
-    const params = trimmed.match(/\s+parameters\b[\s\S]*$/i)?.[0] ?? "";
-    const head = params ? trimmed.slice(0, -params.length) : trimmed;
-    const limited = /\blimit\s+\d+\s*$/i.test(head) ? head.replace(/\blimit\s+(\d+)\s*$/i, (m, n) => Number(n) > QUERY_ROW_CAP + 1 ? `LIMIT ${QUERY_ROW_CAP + 1}` : m) : `${head} LIMIT ${QUERY_ROW_CAP + 1}`;
-    const q = limited + params;
-    const rows2 = await gaqlRows(ctx, q, true);
-    return { rows: rows2.slice(0, QUERY_ROW_CAP), returned: Math.min(rows2.length, QUERY_ROW_CAP), truncated: rows2.length > QUERY_ROW_CAP };
-  }));
-  server.registerTool("ads_context_preview", { description: "Preview of the product-marketing.md context (margin, breakeven/target ROAS) built from the shop products. Dry-run: nothing is written to disk.", inputSchema: {}, annotations: READ }, () => guarded(async () => {
-    const customer = normalizeCustomerId(mcpCustomer) ?? normalizeCustomerId(process.env["GOOGLE_ADS_CUSTOMER_ID"]) ?? readConfig().customerId;
-    const products = await client2.products.list();
-    const stats = computeContextStats(products, "gross");
-    const content = renderProductMarketing(stats, { vatBasis: "gross", monthlyBudget: customer ? monthlyBudgetFor(customer) : void 0, date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) });
-    return { _dry_run: true, path: path.resolve(DEFAULT_CONTEXT_PATH), stats, content };
-  }));
-  for (const [name, status, verb] of [["ads_campaign_pause", "PAUSED", "pause"], ["ads_campaign_enable", "ENABLED", "enable"]]) {
-    server.registerTool(name, { description: `${verb === "pause" ? "Pause" : "Enable"} a campaign. execute=false returns the dry-run plan.${status === "ENABLED" ? " Spend guard applies (3\xD7 rule, daily cap, shared budget); no override over MCP." : ""}`, inputSchema: { campaignId: idField("Campaign id"), execute }, annotations: WRITE }, ({ campaignId, execute: run2 }) => guarded(async () => {
-      const cid = requireId(id(campaignId), "a kamp\xE1nyazonos\xEDt\xF3", true);
-      const ctx = mcpCtx();
-      const guard = status === "ENABLED" ? refuseGuard(await campaignEnableGuard(ctx, cid, true)) : void 0;
-      const apiPath = `/customers/${ctx.customerId}/campaigns:mutate`;
-      const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaigns/${cid}`, status }, updateMask: "status" }] };
-      if (!run2) return dryRun(ctx, { action: verb, campaignId: cid, status, ...guard && { budget: guardLabel(guard) } }, apiPath, body, guard);
-      const out = await adsSend(ctx, "POST", apiPath, body, true, true);
-      return guard ? { ...out, guard } : out;
-    }));
-  }
-  server.registerTool("ads_budget_update", { description: "Update a campaign budget's daily amount (account currency). Spend guard applies (3\xD7 rule, daily cap, shared budget); no override over MCP. execute=false returns the dry-run plan with old \u2192 new.", inputSchema: { budgetId: idField("Budget id (see ads_campaigns_list)"), amount: z.union([z.string(), z.number()]).describe("New daily budget, e.g. 5000 or 12.5"), execute }, annotations: WRITE }, ({ budgetId, amount, execute: run2 }) => guarded(async () => {
-    const bid = requireId(id(budgetId), "a k\xF6lts\xE9gkeret-azonos\xEDt\xF3", true);
-    const micros = toMicros(String(amount));
-    if (micros === null || BigInt(micros) <= 0n) throw new ToolError("invalid_input", "Az amount pozit\xEDv, tizedesponttal \xEDrt sz\xE1m legyen (max 6 tizedes).");
-    const ctx = mcpCtx();
-    const current = await readBudget(ctx, bid, true);
-    const guard = refuseGuard(evaluateBudgetGuard({
-      oldMicros: current.amountMicros,
-      newMicros: micros,
-      shared: current.shared,
-      sharedCampaigns: current.campaigns,
-      maxDaily: resolveMaxDaily(true, monthlyBudgetFor(ctx.customerId))
-    }));
-    const apiPath = `/customers/${ctx.customerId}/campaignBudgets:mutate`;
-    const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaignBudgets/${bid}`, amountMicros: micros }, updateMask: "amount_micros" }] };
-    if (!run2) return dryRun(ctx, { action: "budget_update", budgetId: bid, old: guard.old, new: guard.new, multiplier: guard.multiplier, summary: guardLabel(guard) }, apiPath, body, guard);
-    const out = await adsSend(ctx, "POST", apiPath, body, true, true);
-    return { ...out, guard };
-  }));
-  server.registerTool("ads_negative_keywords_add", { description: "Add negative keywords to a campaign (idempotent: keywords already excluded are skipped). execute=false returns the dry-run plan.", inputSchema: { campaignId: idField("Campaign id"), keywords: z.array(z.string()).min(1).describe("Negative keywords"), match: z.enum(["phrase", "exact", "broad"]).default("phrase"), execute }, annotations: WRITE }, ({ campaignId, keywords, match: m, execute: run2 }) => guarded(async () => {
-    const cid = requireId(id(campaignId), "a kamp\xE1nyazonos\xEDt\xF3", true);
-    if (keywords.some((k) => k.includes(","))) throw new ToolError("invalid_input", "Egy kulcssz\xF3 nem tartalmazhat vessz\u0151t \u2014 add meg k\xFCl\xF6n elemk\xE9nt.");
-    const list = parseKeywordList(keywords.join(","), true);
-    if (list.length === 0) throw new ToolError("invalid_input", "Legal\xE1bb egy kiz\xE1r\xF3 kulcssz\xF3 sz\xFCks\xE9ges.");
-    const match = parseMatch(m, true);
-    const ctx = mcpCtx();
-    const present = await gaqlRows(ctx, `SELECT campaign_criterion.keyword.text, campaign_criterion.keyword.match_type FROM campaign_criterion WHERE campaign.id = ${cid} AND campaign_criterion.negative = TRUE AND campaign_criterion.type = KEYWORD`, true);
-    const have = new Set(present.map((r) => `${String(r.campaignCriterion?.keyword?.text ?? "").toLowerCase()}|${String(r.campaignCriterion?.keyword?.matchType ?? "")}`));
-    const toAdd = list.filter((k) => !have.has(`${k.toLowerCase()}|${match}`));
-    const preExisting = list.length - toAdd.length;
-    if (toAdd.length === 0) return { added: 0, existing: preExisting, failed: 0, errors: [] };
-    const apiPath = `/customers/${ctx.customerId}/campaignCriteria:mutate`;
-    const body = { operations: toAdd.map((text) => ({ create: { campaign: `customers/${ctx.customerId}/campaigns/${cid}`, negative: true, keyword: { text, matchType: match } } })), partialFailure: true };
-    if (!run2) return dryRun(ctx, { action: "negative_keywords_add", campaignId: cid, match, toAdd, alreadyPresent: preExisting }, apiPath, body);
-    const out = await adsSend(ctx, "POST", apiPath, body, true, true);
-    const p = classifyPartialFailure(out, "operations", toAdd.length);
-    const result = { added: p.added, existing: preExisting + p.existing, failed: p.failed, errors: p.messages, response: out };
-    if (p.failed > 0) throw new ToolError("partial_failure", `${p.failed} kiz\xE1r\xF3 kulcssz\xF3 nem ker\xFClt be.`, result);
-    return result;
-  }));
-  server.registerTool("ads_sync_spend", { description: "Sync per-product Google Shopping spend into Haszno (HUF accounts only). execute=false returns the dry-run plan and sends nothing.", inputSchema: { days: days(7), execute }, annotations: WRITE }, ({ days: d, execute: run2 }) => guarded(async () => {
-    const { from, to } = lastDaysRange(String(d), true);
-    const ctx = mcpCtx();
-    const rows2 = await loadSpendRows(ctx, client2, from, to, true);
-    if (rows2.length === 0) return { periodFrom: from, periodTo: to, rows: 0, inserted: 0, updated: 0, unknownSkus: [] };
-    const batches = chunk(rows2, SPEND_BATCH_SIZE);
-    if (!run2) {
-      return {
-        dryRun: true,
-        plan: { action: "sync_spend", periodFrom: from, periodTo: to, rows: rows2.length, batches: batches.length },
-        request: { method: "POST", url: "/api/ads/spend", batches: batches.length, rowsPreview: rows2.slice(0, 20) }
-      };
-    }
-    let inserted = 0;
-    let updated = 0;
-    const unknown = /* @__PURE__ */ new Set();
-    for (const b of batches) {
-      const res = await client2.ads.pushSpend(b);
-      inserted += res.inserted ?? 0;
-      updated += res.updated ?? 0;
-      for (const u of res.unknownSkus ?? []) unknown.add(u);
-    }
-    return { periodFrom: from, periodTo: to, rows: rows2.length, inserted, updated, unknownSkus: [...unknown] };
-  }));
-  const conversionInput = {
-    action: idField("Conversion action id (see `haszno ads conversions setup`)"),
-    since: dateStr("From date, YYYY-MM-DD (max 90 day window)"),
-    until: dateStr("To date, YYYY-MM-DD").optional(),
-    execute,
-    validateOnly: z.boolean().default(false).describe("Google validateOnly: validate without changing anything (still needs execute=true to call Google)")
-  };
-  server.registerTool("ads_conversions_upload", { description: "Upload Haszno order profit as offline conversions to Google Ads (click ids, batches of 2000). execute=false returns the dry-run plan and sends nothing.", inputSchema: conversionInput, annotations: WRITE }, ({ action, since, until, execute: run2, validateOnly }) => guarded(async () => {
-    const actionId = requireId(id(action), "a konverzi\xF3s m\u0171velet azonos\xEDt\xF3ja", true);
-    validateWindow({ since, until }, true);
-    const ctx = mcpCtx();
-    const res = await client2.ads.listConversions({ since, until });
-    const { conversions, skipped: localSkipped } = buildClickConversions(ctx.customerId, actionId, res.conversions ?? []);
-    const skipped = Object.assign({ noProfit: 0, cancelled: 0 }, res.skipped ?? {}, localSkipped);
-    if (conversions.length === 0) return { uploaded: 0, failed: 0, skipped, validateOnly };
-    const apiPath = `/customers/${ctx.customerId}:uploadClickConversions`;
-    const batches = chunk(conversions, CONVERSION_BATCH_SIZE);
-    if (!run2) {
-      const sample = { conversions: batches[0].slice(0, 3), partialFailure: true, ...validateOnly && { validateOnly: true } };
-      return dryRun(ctx, { action: "conversions_upload", conversionAction: actionId, since, until: until ?? null, conversions: conversions.length, batches: batches.length, skipped, validateOnly }, apiPath, sample);
-    }
-    let uploaded = 0, failed = 0, alreadyUploaded = 0, recorded = 0;
-    let aborted = null;
-    const messages = [];
-    const ledgerErrors = [];
-    let first = true;
-    for (const batch of batches) {
-      let out;
-      try {
-        out = await adsSend(ctx, "POST", apiPath, { conversions: batch, partialFailure: true, ...validateOnly && { validateOnly: true } }, true, true);
-      } catch (e) {
-        if (!(e instanceof AdsCallError) || first) throw e;
-        aborted = e.message;
-        break;
-      }
-      first = false;
-      const p = parsePartialFailure(out, batch.length);
-      uploaded += p.uploaded;
-      failed += p.failed;
-      alreadyUploaded += p.alreadyUploaded;
-      messages.push(...p.messages);
-      if (!validateOnly) {
-        const cl = classifyPartialFailure(out, "conversions", batch.length);
-        if (cl.okIndex === null) ledgerErrors.push("a Google nem jel\xF6lte meg a hib\xE1s elemeket \u2014 a k\xF6teg nem ker\xFClt a Haszno nyilv\xE1ntart\xE1s\xE1ba");
-        else if (cl.okIndex.length > 0) {
-          const items = cl.okIndex.map((i) => ({ orderId: Number(batch[i]["orderId"]), valueHuf: Number(batch[i]["conversionValue"]) }));
-          try {
-            recorded += (await client2.ads.recordUploaded(items)).recorded ?? items.length;
-          } catch (err) {
-            ledgerErrors.push(`Haszno nyilv\xE1ntart\xE1s: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-      }
-    }
-    const result = { validateOnly, uploaded, alreadyUploaded, failed, skipped, recorded, errors: [...new Set(messages)].slice(0, 20), ...ledgerErrors.length && { ledgerErrors }, ...aborted !== null && { aborted: true, abortReason: aborted } };
-    if (failed > 0 || aborted !== null || ledgerErrors.length > 0) throw new ToolError("partial_failure", "A felt\xF6lt\xE9s nem teljes \u2014 l\xE1sd a r\xE9szleteket.", result);
-    return result;
-  }));
-  server.registerTool("ads_conversions_adjust", { description: "Retract / restate already-uploaded conversions (cancelled, returned, changed profit). execute=false returns the dry-run plan and sends nothing.", inputSchema: conversionInput, annotations: WRITE }, ({ action, since, until, execute: run2, validateOnly }) => guarded(async () => {
-    const actionId = requireId(id(action), "a konverzi\xF3s m\u0171velet azonos\xEDt\xF3ja", true);
-    validateWindow({ since, until }, true);
-    const ctx = mcpCtx();
-    const res = await client2.ads.listAdjustments({ since, until });
-    const { adjustments, kept, skipped } = buildConversionAdjustments(ctx.customerId, actionId, res.adjustments ?? []);
-    const retractions = kept.filter((a) => a.type === "RETRACTION").length;
-    const restatements = kept.length - retractions;
-    const skippedTotal = Object.values(skipped).reduce((a, n) => a + n, 0);
-    if (adjustments.length === 0) {
-      const empty = { adjusted: 0, alreadyAdjusted: 0, failed: 0, retractions: 0, restatements: 0, skipped, validateOnly };
-      if (skippedTotal > 0) throw new ToolError("partial_failure", `Nincs k\xFCldhet\u0151 m\xF3dos\xEDt\xE1s, de ${skippedTotal} kimaradt \u2014 ezek nem jutottak el a Google-h\xF6z.`, empty);
-      return empty;
-    }
-    const apiPath = `/customers/${ctx.customerId}:uploadConversionAdjustments`;
-    const batches = chunk(adjustments, CONVERSION_BATCH_SIZE);
-    if (!run2) {
-      const sample = { conversionAdjustments: batches[0].slice(0, 3), partialFailure: true, ...validateOnly && { validateOnly: true } };
-      return dryRun(ctx, { action: "conversions_adjust", conversionAction: actionId, since, until: until ?? null, adjustments: adjustments.length, retractions, restatements, batches: batches.length, skipped, validateOnly }, apiPath, sample);
-    }
-    let adjusted = 0, alreadyAdjusted = 0, failed = 0, recorded = 0;
-    let aborted = null;
-    const messages = [];
-    const ledgerErrors = [];
-    let first = true;
-    let offset = 0;
-    for (const batch of batches) {
-      const batchItems = kept.slice(offset, offset + batch.length);
-      offset += batch.length;
-      let out;
-      try {
-        out = await adsSend(ctx, "POST", apiPath, { conversionAdjustments: batch, partialFailure: true, ...validateOnly && { validateOnly: true } }, true, true);
-      } catch (e) {
-        if (!(e instanceof AdsCallError) || first) throw e;
-        aborted = e.message;
-        break;
-      }
-      first = false;
-      const cl = classifyPartialFailure(out, "conversionAdjustments", batch.length);
-      adjusted += cl.added;
-      alreadyAdjusted += cl.existing;
-      failed += cl.failed;
-      messages.push(...cl.messages);
-      if (!validateOnly) {
-        if (cl.okIndex === null) ledgerErrors.push("a Google nem jel\xF6lte meg a hib\xE1s elemeket \u2014 a k\xF6teg nem ker\xFClt a Haszno nyilv\xE1ntart\xE1s\xE1ba");
-        else if (cl.okIndex.length > 0) {
-          const items = cl.okIndex.map((i) => {
-            const a = batchItems[i];
-            return a.type === "RESTATEMENT" ? { orderId: a.orderId, type: a.type, valueHuf: a.valueHuf } : { orderId: a.orderId, type: a.type };
-          });
-          try {
-            recorded += (await client2.ads.recordAdjusted(items)).recorded ?? items.length;
-          } catch (err) {
-            ledgerErrors.push(`Haszno nyilv\xE1ntart\xE1s: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-      }
-    }
-    const result = { validateOnly, adjusted, alreadyAdjusted, failed, retractions, restatements, skipped, recorded, errors: [...new Set(messages)].slice(0, 20), ...ledgerErrors.length && { ledgerErrors }, ...aborted !== null && { aborted: true, abortReason: aborted } };
-    if (failed > 0 || aborted !== null || ledgerErrors.length > 0 || skippedTotal > 0) throw new ToolError("partial_failure", "A m\xF3dos\xEDt\xE1s nem teljes \u2014 l\xE1sd a r\xE9szleteket.", result);
-    return result;
-  }));
-  return server;
-}
-async function runAdsMcp(client2, version) {
-  console.log = (...a) => console.error(...a);
-  const server = createAdsMcpServer(client2, version);
-  await server.connect(new StdioServerTransport());
-  console.error(`haszno-ads MCP ${version} ready (stdio)`);
-}
-function buildMcp(client2, version) {
-  return new Command2("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    mcpCustomer = cmd.optsWithGlobals().customer;
-    await runAdsMcp(client2, version);
-  });
-}
-
-// src/commands/ads.ts
-var ADS_API_BASE = "https://googleads.googleapis.com/v24";
-var GCLOUD_LOGIN_CMD = "gcloud auth application-default login --scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform";
-var PINNED_SKILL_COMMITS = {
-  "coreyhaines31/marketingskills": "0e8a5183e8c9837db26a5645cdb536912c548ceb",
-  "google/skills": "479529bf7ccdd2cab8e953c1f1faaf6c4bd96bb6"
-};
-var ADS_SKILLS = [
-  ...["ads", "ad-creative", "conversion-tracking", "attribution", "analytics", "cro", "copywriting", "ab-testing"].map((name) => ({ name, repo: "coreyhaines31/marketingskills", path: `skills/${name}` })),
-  ...["google-ads-api-quickstart", "google-ads-api-mcp-setup", "google-ads-api-account-diagnostics"].map((name) => ({ name, repo: "google/skills", path: `skills/ads/${name}` }))
-];
-function githubHeaders() {
-  const h = { "User-Agent": "haszno-cli", Accept: "application/vnd.github+json" };
-  const t = process.env["GITHUB_TOKEN"];
-  if (t) h["Authorization"] = `Bearer ${t}`;
-  return h;
-}
-function isSafeRelPath(p) {
-  if (!p || p.startsWith("/") || p.includes("\\") || p.includes("\0") || /^[A-Za-z]:/.test(p)) return false;
-  return p.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
-}
-function defaultSkillsDir() {
-  return path2.join(os.homedir(), ".claude", "skills");
-}
-async function installSkills(opts) {
-  const selected = opts.only ? ADS_SKILLS.filter((s) => opts.only.includes(s.name)) : ADS_SKILLS;
-  const trees = /* @__PURE__ */ new Map();
-  const loadTree = (repo) => {
-    if (!trees.has(repo)) {
-      trees.set(repo, (async () => {
-        let sha = opts.latest ? "" : PINNED_SKILL_COMMITS[repo] ?? "";
-        if (opts.latest) {
-          const c = await fetch(`https://api.github.com/repos/${repo}/commits/HEAD`, { headers: githubHeaders() });
-          if (!c.ok) throw new Error(`GitHub commit-lek\xE9rdez\xE9si hiba (${repo}): HTTP ${c.status}`);
-          sha = (await c.json()).sha ?? "";
-        }
-        if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`\xC9rv\xE9nytelen commit SHA (${repo})`);
-        const res = await fetch(`https://api.github.com/repos/${repo}/git/trees/${sha}?recursive=1`, { headers: githubHeaders() });
-        if (!res.ok) throw new Error(`GitHub f\xE1jllista hiba (${repo}): HTTP ${res.status}`);
-        const data = await res.json();
-        if (data.truncated) throw new Error(`A GitHub f\xE1jllista csonkolt (${repo}) \u2014 pr\xF3b\xE1ld GITHUB_TOKEN-nel vagy k\xE9s\u0151bb.`);
-        return { sha, tree: data.tree ?? [] };
-      })());
-    }
-    return trees.get(repo);
-  };
-  const root = path2.resolve(opts.dir);
-  const results = [];
-  for (const skill of selected) {
-    const target2 = path2.join(root, skill.name);
-    if (fs2.existsSync(target2) && !opts.force) {
-      results.push({ name: skill.name, status: "skipped", error: "m\xE1r l\xE9tezik (--force fel\xFCl\xEDrja)" });
-      continue;
-    }
-    try {
-      const { sha, tree } = await loadTree(skill.repo);
-      const prefix = skill.path + "/";
-      const blobs = tree.filter((e) => e.type === "blob" && e.path.startsWith(prefix));
-      if (blobs.length === 0) throw new Error(`nem tal\xE1lhat\xF3 a ${skill.repo}/${skill.path} \xFAtvonal`);
-      const files = blobs.map((b) => ({ src: b.path, rel: b.path.slice(prefix.length) }));
-      for (const f of files) {
-        if (!isSafeRelPath(f.rel) || !isSafeRelPath(f.src)) throw new Error(`vesz\xE9lyes \xFAtvonal elutas\xEDtva: ${f.src}`);
-        const abs = path2.resolve(target2, f.rel);
-        if (abs !== target2 && !abs.startsWith(target2 + path2.sep)) throw new Error(`vesz\xE9lyes \xFAtvonal elutas\xEDtva: ${f.src}`);
-      }
-      const downloaded = [];
-      for (const f of files) {
-        const url = `https://raw.githubusercontent.com/${skill.repo}/${sha}/${f.src.split("/").map(encodeURIComponent).join("/")}`;
-        const res = await fetch(url, { headers: githubHeaders() });
-        if (!res.ok) throw new Error(`let\xF6lt\xE9si hiba (${f.src}): HTTP ${res.status}`);
-        downloaded.push({ abs: path2.resolve(target2, f.rel), data: Buffer.from(await res.arrayBuffer()) });
-      }
-      downloaded.push({ abs: path2.join(target2, ".haszno-source.json"), data: Buffer.from(JSON.stringify({ repo: skill.repo, path: skill.path, commit: sha }, null, 2) + "\n") });
-      if (opts.force) fs2.rmSync(target2, { recursive: true, force: true });
-      for (const d of downloaded) {
-        fs2.mkdirSync(path2.dirname(d.abs), { recursive: true });
-        fs2.writeFileSync(d.abs, d.data);
-      }
-      results.push({ name: skill.name, status: "installed", files: downloaded.length });
-    } catch (err) {
-      results.push({ name: skill.name, status: "failed", error: err instanceof Error ? err.message : String(err) });
-    }
-  }
-  return results;
-}
-function adsConfigPath() {
-  const base = process.env["XDG_CONFIG_HOME"] || path2.join(os.homedir(), ".config");
-  return path2.join(base, "haszno", "google-ads.json");
-}
-function normalizeCustomerId(raw) {
-  if (typeof raw !== "string") return null;
-  const id2 = raw.trim().replace(/-/g, "");
-  return /^\d{10}$/.test(id2) ? id2 : null;
-}
-function readConfig() {
-  try {
-    const parsed = JSON.parse(fs2.readFileSync(adsConfigPath(), "utf8"));
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-function writeConfig(cfg) {
-  const file = adsConfigPath();
-  fs2.mkdirSync(path2.dirname(file), { recursive: true, mode: 448 });
-  fs2.writeFileSync(file, JSON.stringify(cfg, null, 2) + "\n", { mode: 384 });
-  fs2.chmodSync(file, 384);
-}
-function gcloudToken() {
-  return new Promise((resolve4) => {
-    try {
-      execFile("gcloud", ["auth", "application-default", "print-access-token"], { timeout: 3e4, shell: process.platform === "win32" }, (err, stdout) => {
-        const t = err ? "" : String(stdout ?? "").trim();
-        resolve4(t || null);
-      });
-    } catch {
-      resolve4(null);
-    }
-  });
-}
-async function getAccessToken() {
-  const env = process.env["GOOGLE_ADS_TOKEN"]?.trim();
-  if (env) return env;
-  return gcloudToken();
-}
-var NO_TOKEN_MSG = `Nincs Google hozz\xE1f\xE9r\xE9si token. Jelentkezz be: ${GCLOUD_LOGIN_CMD}
-  (vagy \xE1ll\xEDtsd be a GOOGLE_ADS_TOKEN k\xF6rnyezeti v\xE1ltoz\xF3t)`;
-function resolveCtx(opts, json) {
-  const cfg = readConfig();
-  const rawCustomer = opts.customer ?? process.env["GOOGLE_ADS_CUSTOMER_ID"] ?? cfg.customerId;
-  if (!rawCustomer) {
-    failCli("Nincs megadva \xFCgyf\xE9lazonos\xEDt\xF3. Futtasd: haszno ads setup --customer 123-456-7890 (vagy --customer <id>).", 2, { json });
-  }
-  const customerId = normalizeCustomerId(rawCustomer);
-  if (!customerId) failCli("Hib\xE1s \xFCgyf\xE9lazonos\xEDt\xF3: 10 sz\xE1mjegy kell (k\xF6t\u0151jellel is megadhat\xF3).", 2, { json });
-  const login = process.env["GOOGLE_ADS_LOGIN_CUSTOMER_ID"] ?? cfg.loginCustomerId;
-  const loginCustomerId = login ? normalizeCustomerId(login) ?? void 0 : void 0;
-  const projectId = process.env["GOOGLE_CLOUD_PROJECT"] || cfg.projectId || void 0;
-  return { customerId, loginCustomerId, projectId };
-}
-function buildHeaders(ctx, token) {
-  const h = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-  if (ctx.projectId) h["x-goog-user-project"] = ctx.projectId;
-  if (ctx.loginCustomerId) h["login-customer-id"] = ctx.loginCustomerId;
-  const dev = process.env["GOOGLE_ADS_DEVELOPER_TOKEN"];
-  if (dev) h["developer-token"] = dev;
-  return h;
-}
-function maskHeaders(h) {
-  const out = { ...h, Authorization: "Bearer ***" };
-  if (out["developer-token"]) out["developer-token"] = "***";
-  return out;
-}
-function scrub(text, token) {
-  let out = text;
-  for (const s of [token, process.env["GOOGLE_ADS_TOKEN"], process.env["GOOGLE_ADS_DEVELOPER_TOKEN"]]) {
-    if (s && s.length >= 4) out = out.split(s).join("***");
-  }
-  return out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/g, "Bearer ***");
-}
-var AdsCallError = class extends Error {
-  constructor(message, code) {
-    super(message);
-    this.code = code;
-  }
-  code;
-};
-async function adsSend(ctx, method, apiPath, body, json, throws = false) {
-  const failCli2 = (msg, exitCode, o) => {
-    if (throws) throw new AdsCallError(String(msg), o.code);
-    return failCli(msg, exitCode, o);
-  };
-  const token = await getAccessToken();
-  if (!token) failCli2(NO_TOKEN_MSG, 1, { json, code: "no_token" });
-  let res;
-  let text;
-  try {
-    res = await fetch(`${ADS_API_BASE}${apiPath}`, {
-      method,
-      headers: buildHeaders(ctx, token),
-      body: body === void 0 ? void 0 : JSON.stringify(body),
-      signal: AbortSignal.timeout(12e4)
-    });
-    text = await res.text();
-  } catch (err) {
-    failCli2(scrub(err instanceof Error ? err.message : String(err), token), 1, { json, code: "network_error" });
-  }
-  let parsed;
-  try {
-    parsed = text ? JSON.parse(text) : {};
-  } catch {
-    parsed = { body: text };
-  }
-  if (!res.ok) {
-    const e = (Array.isArray(parsed) ? parsed[0] : parsed)?.error;
-    const details = (e?.details ?? []).flatMap((d) => d.errors ?? []).map((x) => x.message).filter(Boolean);
-    const msg = [e?.message ?? text.slice(0, 300), ...details].join(" \u2014 ");
-    failCli2(`Google Ads API hiba (HTTP ${res.status}): ${scrub(msg, token)}`, 1, { json, code: "google_ads_error" });
-  }
-  return parsed;
-}
-async function gaqlRows(ctx, query, json) {
-  const out = await adsSend(ctx, "POST", `/customers/${ctx.customerId}/googleAds:searchStream`, { query }, json);
-  const batches = Array.isArray(out) ? out : [out];
-  return batches.flatMap((b) => b.results ?? []);
-}
-async function customerCurrency(ctx, json) {
-  const rows2 = await gaqlRows(ctx, "SELECT customer.currency_code FROM customer", json);
-  return rows2[0]?.customer?.currencyCode ?? "";
-}
-function isJson2(cmd) {
-  return cmd.optsWithGlobals().json === true;
-}
-function confirm2(question) {
-  return new Promise((resolve4) => {
-    const rl = readline5.createInterface({ input: process.stdin, output: process.stderr });
-    rl.question(`${question} [y/N] `, (answer) => {
-      rl.close();
-      const a = answer.trim().toLowerCase();
-      resolve4(a === "y" || a === "igen");
-    });
-  });
-}
-function printTable4(headers, rows2) {
-  const widths = headers.map((h, i) => Math.max([...h].length, ...rows2.map((r) => [...r[i] ?? ""].length)));
-  const line = (cols) => cols.map((c, i) => c + " ".repeat(Math.max(0, (widths[i] ?? 0) - [...c].length))).join("  ");
-  console.log(line(headers));
-  console.log(widths.map((w) => "-".repeat(w)).join("  "));
-  for (const r of rows2) console.log(line(r));
-}
-function toMicros(raw) {
-  const m = typeof raw === "string" && raw.trim().match(/^(\d*)(?:\.(\d{0,6}))?$/);
-  if (!m || !/\d/.test(m[1] + (m[2] ?? ""))) return null;
-  return String(BigInt(m[1] || "0") * 1000000n + BigInt((m[2] ?? "").padEnd(6, "0")));
-}
-var fromMicros = (v) => Number(v ?? 0) / 1e6;
-var num = (v) => Number(v ?? 0);
-function money(n, currency) {
-  return `${n.toLocaleString("hu-HU", { maximumFractionDigits: 2 })}${currency ? " " + currency : ""}`;
-}
-function dateFilter(daysRaw, json) {
-  const raw = daysRaw ?? "30";
-  const d = Number(raw);
-  if (!/^\d+$/.test(raw) || !Number.isInteger(d) || d < 1 || d > 3650) failCli("Hiba: --days 1 \xE9s 3650 k\xF6z\xF6tti eg\xE9sz sz\xE1m legyen.", 2, { json });
-  if ([7, 14, 30].includes(d)) return `segments.date DURING LAST_${d}_DAYS`;
-  const pad = (n) => String(n).padStart(2, "0");
-  const fmt4 = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
-  const end = /* @__PURE__ */ new Date();
-  end.setDate(end.getDate() - 1);
-  const start = new Date(end);
-  start.setDate(start.getDate() - (d - 1));
-  return `segments.date BETWEEN '${fmt4(start)}' AND '${fmt4(end)}'`;
-}
-function requireId(value, label, json) {
-  if (!/^\d+$/.test(value)) failCli(`Hiba: ${label} csak sz\xE1mjegyekb\u0151l \xE1llhat.`, 2, { json });
-  return value;
-}
-function collect2(v, prev = []) {
-  return [...prev, v];
-}
-function parseKeywordList(raw, json) {
-  if (!raw) return [];
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  for (const k of raw.split(",").map((x) => x.trim()).filter(Boolean)) {
-    if ([...k].length > 80) failCli(`Hiba: a kulcssz\xF3 t\xFAl hossz\xFA (max 80 karakter): "${k}"`, 2, { json });
-    if (/[!@%^()={};~`<>?\\|]/.test(k)) failCli(`Hiba: a kulcssz\xF3 tiltott karaktert tartalmaz: "${k}"`, 2, { json });
-    if (!seen.has(k.toLowerCase())) {
-      seen.add(k.toLowerCase());
-      out.push(k);
-    }
-  }
-  return out;
-}
-function parseMatch(raw, json) {
-  const m = (raw ?? "phrase").toLowerCase();
-  if (m !== "phrase" && m !== "exact" && m !== "broad") failCli("Hiba: --match \xE9rt\xE9ke phrase, exact vagy broad lehet.", 2, { json });
-  return m.toUpperCase();
-}
-function addExample(cmd, example) {
-  return cmd.addHelpText("after", `
-P\xE9lda:
-  ${example}
-`);
-}
-async function confirmWrite(json, opts, question) {
-  const interactive = !json && process.stdin.isTTY === true;
-  const ok = opts.yes ? true : interactive ? await confirm2(question) : false;
-  if (!ok) {
-    const msg = "Megszak\xEDtva: \xEDr\xE1si m\u0171velethez --yes kapcsol\xF3 (vagy interakt\xEDv igen) sz\xFCks\xE9ges.";
-    if (json) writeCliError(msg, { json: true, code: "confirmation_required" });
-    else if (interactive) console.log(msg);
-    else writeCliError(msg, { json: false, code: "confirmation_required" });
-    exitCli(interactive ? 0 : 2);
-  }
-}
-function buildDryRunPreview(ctx, apiPath, body, guard) {
-  return {
-    _dry_run: true,
-    method: "POST",
-    url: `${ADS_API_BASE}${apiPath}`,
-    headers: maskHeaders(buildHeaders(ctx, "***")),
-    body,
-    ...guard !== void 0 && { guard }
-  };
-}
-async function doWrite(o) {
-  if (o.opts.dryRun) {
-    console.log(JSON.stringify(buildDryRunPreview(o.ctx, o.apiPath, o.body, o.guard), null, o.json ? void 0 : 2));
-    return void 0;
-  }
-  if (!o.skipConfirm) await confirmWrite(o.json, o.opts, o.question);
-  return adsSend(o.ctx, "POST", o.apiPath, o.body, o.json, o.throws === true);
-}
-function emit(json, data, human) {
-  if (json) console.log(JSON.stringify(data));
-  else human();
-}
-var BUDGET_MULTIPLIER_LIMIT = 3;
-var DAYS_PER_MONTH = 30.4;
-function monthlyBudgetFor(customerId) {
-  const cfg = readConfig();
-  return cfg.customerId === customerId ? cfg.monthlyBudget : void 0;
-}
-function resolveMaxDaily(json, cfgMonthly) {
-  const env = process.env["HASZNO_ADS_MAX_DAILY_BUDGET"]?.trim();
-  if (env) {
-    const m = toMicros(env);
-    if (m === null || BigInt(m) <= 0n) failCli("Hiba: a HASZNO_ADS_MAX_DAILY_BUDGET pozit\xEDv sz\xE1m legyen.", 2, { json });
-    return { micros: BigInt(m), source: "env" };
-  }
-  if (typeof cfgMonthly === "number" && Number.isFinite(cfgMonthly) && cfgMonthly > 0) {
-    return { micros: BigInt(Math.round(cfgMonthly / DAYS_PER_MONTH * 1e6)), source: "monthlyBudget" };
-  }
-  return null;
-}
-function evaluateBudgetGuard(i) {
-  const oldMicros = i.oldMicros ?? null;
-  const neu = BigInt(i.newMicros);
-  const old = oldMicros === null ? null : BigInt(oldMicros);
-  const multiplier = old !== null && old > 0n ? Number(neu) / Number(old) : null;
-  const violations = [];
-  const fmt4 = (m) => (Number(m) / 1e6).toLocaleString("hu-HU", { maximumFractionDigits: 2 });
-  if (old !== null && old > 0n && neu > old * BigInt(BUDGET_MULTIPLIER_LIMIT)) {
-    violations.push({ code: "multiplier", message: `a napi keret t\xF6bb mint ${BUDGET_MULTIPLIER_LIMIT}-szoros\xE1ra n\u0151ne (${fmt4(old)} \u2192 ${fmt4(neu)}, \xD7${multiplier.toFixed(2)})` });
-  }
-  if (i.maxDaily && neu > i.maxDaily.micros) {
-    violations.push({ code: "max_daily", message: `a napi keret (${fmt4(neu)}) meghaladja a napi fels\u0151 korl\xE1tot (${fmt4(i.maxDaily.micros)}; forr\xE1s: ${i.maxDaily.source === "env" ? "HASZNO_ADS_MAX_DAILY_BUDGET" : "havi keret / 30,4"})` });
-  }
-  const sharedCampaigns = i.sharedCampaigns ?? [];
-  if (i.shared) {
-    violations.push({ code: "shared", message: `megosztott k\xF6lts\xE9gkeret${sharedCampaigns.length ? `, t\xF6bb kamp\xE1ny haszn\xE1lja: ${sharedCampaigns.join(", ")}` : ""}` });
-  }
-  return {
-    oldMicros,
-    newMicros: i.newMicros,
-    old: old === null ? null : Number(old) / 1e6,
-    new: Number(neu) / 1e6,
-    multiplier,
-    maxDaily: i.maxDaily ? Number(i.maxDaily.micros) / 1e6 : null,
-    maxDailySource: i.maxDaily?.source ?? null,
-    shared: i.shared === true,
-    sharedCampaigns,
-    violations,
-    forced: false
-  };
-}
-function guardLabel(g) {
-  const f = (n) => n.toLocaleString("hu-HU", { maximumFractionDigits: 2 });
-  if (g.old === null) return `napi keret: ${f(g.new)}`;
-  const mult = g.multiplier === null ? "" : ` (\xD7${g.multiplier.toLocaleString("hu-HU", { maximumFractionDigits: 2 })})`;
-  return `napi keret: ${f(g.old)} \u2192 ${f(g.new)}${mult}`;
-}
-function enforceBudgetGuard(json, g, force) {
-  if (g.violations.length === 0) return g;
-  if (!force) {
-    failCli(`K\xF6lts\xE9gkeret-v\xE9delem: ${g.violations.map((v) => v.message).join("; ")}. Sz\xE1nd\xE9kos m\xF3dos\xEDt\xE1shoz add meg: --force-budget`, 2, { json, code: "budget_guard", hint: "\xDAjrafuttat\xE1s: --force-budget" });
-  }
-  if (!json) process.stderr.write(`Figyelem (--force-budget): ${g.violations.map((v) => v.message).join("; ")}
-`);
-  return { ...g, forced: true };
-}
-async function readBudget(ctx, budgetId, json) {
-  const rows2 = await gaqlRows(ctx, `SELECT campaign_budget.id, campaign_budget.amount_micros, campaign_budget.explicitly_shared FROM campaign_budget WHERE campaign_budget.id = ${budgetId}`, json);
-  const b = rows2[0]?.campaignBudget;
-  if (!b) failCli(`Hiba: a(z) ${budgetId} k\xF6lts\xE9gkeret nem tal\xE1lhat\xF3.`, 1, { json, code: "budget_not_found" });
-  const shared = b.explicitlyShared === true;
-  let campaigns = [];
-  if (shared) {
-    const cr = await gaqlRows(ctx, `SELECT campaign.id, campaign.name FROM campaign WHERE campaign_budget.id = ${budgetId} AND campaign.status != 'REMOVED'`, json);
-    campaigns = cr.map((r) => `${r.campaign?.name ?? ""} (#${r.campaign?.id ?? "?"})`);
-  }
-  return { budgetId, amountMicros: String(b.amountMicros ?? "0"), shared, campaigns };
-}
-function buildCreateBody(customerId, p, validateOnly = false) {
-  const c = `customers/${customerId}`;
-  const budget = `${c}/campaignBudgets/-1`;
-  const campaign = `${c}/campaigns/-2`;
-  const adGroup = `${c}/adGroups/-3`;
-  const ops = [
-    { campaignBudgetOperation: { create: {
-      resourceName: budget,
-      name: `${p.name} k\xF6lts\xE9gkeret`,
-      amountMicros: p.dailyBudgetMicros,
-      deliveryMethod: "STANDARD",
-      explicitlyShared: false
-    } } },
-    { campaignOperation: { create: {
-      resourceName: campaign,
-      name: p.name,
-      advertisingChannelType: "SEARCH",
-      status: p.enable ? "ENABLED" : "PAUSED",
-      campaignBudget: budget,
-      targetSpend: p.maxCpcMicros ? { cpcBidCeilingMicros: p.maxCpcMicros } : {},
-      networkSettings: { targetGoogleSearch: true, targetSearchNetwork: false, targetContentNetwork: false, targetPartnerSearchNetwork: false },
-      containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
-    } } },
-    { campaignCriterionOperation: { create: { campaign, location: { geoTargetConstant: `geoTargetConstants/${p.locationId}` } } } },
-    { campaignCriterionOperation: { create: { campaign, language: { languageConstant: `languageConstants/${p.languageId}` } } } },
-    { adGroupOperation: { create: {
-      resourceName: adGroup,
-      name: `${p.name} hirdet\xE9scsoport`,
-      campaign,
-      status: "ENABLED",
-      type: "SEARCH_STANDARD"
-    } } },
-    { adGroupAdOperation: { create: {
-      adGroup,
-      status: "ENABLED",
-      ad: { finalUrls: [p.finalUrl], responsiveSearchAd: {
-        headlines: p.headlines.map((text) => ({ text })),
-        descriptions: p.descriptions.map((text) => ({ text }))
-      } }
-    } } },
-    ...p.keywords.map((text) => ({ adGroupCriterionOperation: { create: {
-      adGroup,
-      status: "ENABLED",
-      keyword: { text, matchType: p.match }
-    } } }))
-  ];
-  const body = { mutateOperations: ops };
-  if (validateOnly) body["validateOnly"] = true;
-  return body;
-}
-var chars = (s) => [...s].length;
-function trimTo(text, max) {
-  const s = text.replace(/\s+/g, " ").trim();
-  if (chars(s) <= max) return s;
-  let cut2 = [...s].slice(0, max).join("");
-  const sp = cut2.lastIndexOf(" ");
-  if (sp >= Math.floor(max / 2)) cut2 = cut2.slice(0, sp);
-  return cut2.replace(/[\s,\-–—:;/(&+.]+$/u, "");
-}
-var FILLER_HEADLINES = ["Gyors sz\xE1ll\xEDt\xE1s", "Kedvez\u0151 \xE1rak", "Rendelj m\xE9g ma", "K\xE9szletr\u0151l azonnal", "Megb\xEDzhat\xF3 webshop"];
-function deriveFromProducts(products, top, minMargin) {
-  const eligible = products.filter((p) => p.listed && p.stock > 0 && (minMargin === void 0 || p.current.marginPct >= minMargin)).sort((a, b) => b.current.marginPct - a.current.marginPct).slice(0, top);
-  const keywords = [];
-  const headlines = [];
-  const addUnique = (list, v) => {
-    if (v && !list.some((x) => x.toLowerCase() === v.toLowerCase())) list.push(v);
-  };
-  for (const p of eligible) {
-    const kw = trimTo(p.name.toLowerCase().replace(/[!@%^()={};~`<>?\\|,]/g, " "), 80);
-    if (kw.split(" ").length <= 10) addUnique(keywords, kw);
-    addUnique(headlines, trimTo(p.name, 30));
-  }
-  for (const f of FILLER_HEADLINES) addUnique(headlines, f);
-  const top1 = eligible[0]?.name ?? "";
-  const descriptions = [
-    "Kedvez\u0151 \xE1rak, gyors sz\xE1ll\xEDt\xE1s, megb\xEDzhat\xF3 \xFCgyf\xE9lszolg\xE1lat. N\xE9zd meg k\xEDn\xE1latunkat!",
-    trimTo(`${top1}${eligible.length > 1 ? ` \xE9s m\xE9g ${eligible.length - 1} term\xE9k` : ""} k\xE9szletr\u0151l \u2014 rendelj most!`, 90)
-  ];
-  return { products: eligible, keywords, headlines: headlines.slice(0, 15), descriptions };
-}
-function buildSetup() {
-  return addExample(new Command3("setup").description("Google Ads \xFCgyf\xE9l be\xE1ll\xEDt\xE1sa \xE9s ellen\u0151rz\xE9se (a --customer a csoport kapcsol\xF3ja)").option("--login-customer <id>", "manager (MCC) \xFCgyf\xE9lazonos\xEDt\xF3").option("--project <gcpProject>", "Google Cloud projekt (x-goog-user-project)").option("--monthly-budget <n>", "havi hirdet\xE9si keret a fi\xF3k p\xE9nznem\xE9ben (a napi keret fels\u0151 korl\xE1tja: keret/30,4)").option("--no-check", "ne h\xEDvja meg a Google Ads API-t ellen\u0151rz\xE9sre").action(async (opts, cmd) => {
-    const o = cmd.optsWithGlobals();
-    const json = o.json === true;
-    if (!o.customer) failCli("Hiba: --customer <id> megad\xE1sa k\xF6telez\u0151 (10 sz\xE1mjegy).", 2, { json });
-    const customerId = normalizeCustomerId(o.customer);
-    if (!customerId) failCli("Hiba: az \xFCgyf\xE9lazonos\xEDt\xF3 10 sz\xE1mjegy legyen (k\xF6t\u0151jellel is j\xF3).", 2, { json });
-    let loginCustomerId;
-    if (o.loginCustomer) {
-      loginCustomerId = normalizeCustomerId(o.loginCustomer) ?? void 0;
-      if (!loginCustomerId) failCli("Hiba: a --login-customer 10 sz\xE1mjegy legyen.", 2, { json });
-    }
-    const prevCfg = readConfig();
-    let monthlyBudget = prevCfg.customerId === customerId ? prevCfg.monthlyBudget : void 0;
-    if (o.monthlyBudget !== void 0) {
-      monthlyBudget = Number(o.monthlyBudget);
-      if (o.monthlyBudget.trim() === "" || !Number.isFinite(monthlyBudget) || monthlyBudget <= 0) failCli("Hiba: --monthly-budget pozit\xEDv sz\xE1m legyen.", 2, { json });
-    }
-    const cfg = { customerId, ...loginCustomerId && { loginCustomerId }, ...o.project && { projectId: o.project }, ...typeof monthlyBudget === "number" && monthlyBudget > 0 && { monthlyBudget } };
-    writeConfig(cfg);
-    let accessible = null;
-    if (o.check !== false) {
-      const ctx = { customerId, loginCustomerId, projectId: process.env["GOOGLE_CLOUD_PROJECT"] || o.project };
-      if (!json) console.error(`Be\xE1ll\xEDt\xE1s mentve: ${adsConfigPath()} \u2014 ellen\u0151rz\xE9s\u2026`);
-      const rows2 = await gaqlRows(ctx, "SELECT customer.id FROM customer LIMIT 1", json);
-      accessible = rows2.length > 0;
-    }
-    emit(json, { configPath: adsConfigPath(), config: cfg, accessible }, () => {
-      console.log(`Be\xE1ll\xEDt\xE1s mentve: ${adsConfigPath()}`);
-      console.log(`\xDCgyf\xE9l: ${customerId}${loginCustomerId ? `  (manager: ${loginCustomerId})` : ""}${o.project ? `  projekt: ${o.project}` : ""}`);
-      if (accessible === true) console.log("Ellen\u0151rz\xE9s: az \xFCgyf\xE9l el\xE9rhet\u0151 \u2713");
-      else if (accessible === false) console.log("Ellen\u0151rz\xE9s: ez az \xFCgyf\xE9l NEM szerepel az el\xE9rhet\u0151 fi\xF3kok k\xF6z\xF6tt \u2014 n\xE9zd meg a --login-customer / jogosults\xE1gokat.");
-      else console.log("Ellen\u0151rz\xE9s kihagyva (--no-check).");
-    });
-    if (accessible === false) exitCli(1);
-  }), "haszno ads setup --customer 123-456-7890 --project my-gcp-project");
-}
-function buildStatus() {
-  return addExample(new Command3("status").description("Be\xE1ll\xEDt\xE1sok, token-el\xE9rhet\u0151s\xE9g \xE9s telep\xEDtett skillek").option("--dir <path>", "skill k\xF6nyvt\xE1r (alap\xE9rt.: ~/.claude/skills)").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    const cfg = readConfig();
-    const token = await getAccessToken();
-    const dir = path2.resolve(opts.dir ?? defaultSkillsDir());
-    const installed = ADS_SKILLS.filter((s) => fs2.existsSync(path2.join(dir, s.name))).map((s) => s.name);
-    const data = {
-      configPath: adsConfigPath(),
-      customerId: process.env["GOOGLE_ADS_CUSTOMER_ID"] ?? cfg.customerId ?? null,
-      loginCustomerId: process.env["GOOGLE_ADS_LOGIN_CUSTOMER_ID"] ?? cfg.loginCustomerId ?? null,
-      projectId: process.env["GOOGLE_CLOUD_PROJECT"] || cfg.projectId || null,
-      tokenAvailable: Boolean(token),
-      skillsDir: dir,
-      installedSkills: installed
-    };
-    emit(json, data, () => {
-      console.log(`Konfig:        ${data.configPath}`);
-      console.log(`\xDCgyf\xE9l:        ${data.customerId ?? "\u2014 (futtasd: haszno ads setup --customer <id>)"}`);
-      console.log(`Manager:       ${data.loginCustomerId ?? "\u2014"}`);
-      console.log(`GCP projekt:   ${data.projectId ?? "\u2014"}`);
-      console.log(`Token:         ${data.tokenAvailable ? "el\xE9rhet\u0151" : "NEM el\xE9rhet\u0151 \u2014 " + GCLOUD_LOGIN_CMD}`);
-      console.log(`Skillek (${dir}): ${installed.length ? installed.join(", ") : "nincs telep\xEDtve (haszno ads skills install)"}`);
-    });
-  }), "haszno ads status --json");
-}
-function buildSkills() {
-  const skills = new Command3("skills").description("Google Ads / marketing Claude skillek list\xE1z\xE1sa \xE9s telep\xEDt\xE9se");
-  skills.addCommand(addExample(new Command3("list").description("El\xE9rhet\u0151 skillek \xE9s telep\xEDt\xE9si \xE1llapotuk").option("--dir <path>", "skill k\xF6nyvt\xE1r (alap\xE9rt.: ~/.claude/skills)").action((opts, cmd) => {
-    const json = isJson2(cmd);
-    const dir = path2.resolve(opts.dir ?? defaultSkillsDir());
-    const rows2 = ADS_SKILLS.map((s) => ({ ...s, installed: fs2.existsSync(path2.join(dir, s.name)) }));
-    emit(json, { dir, skills: rows2 }, () => {
-      printTable4(["Skill", "Forr\xE1s", "Telep\xEDtve"], rows2.map((r) => [r.name, `${r.repo}/${r.path}`, r.installed ? "igen" : "nem"]));
-    });
-  }), "haszno ads skills list"));
-  skills.addCommand(addExample(new Command3("install").description("Skillek let\xF6lt\xE9se GitHubr\xF3l a skill k\xF6nyvt\xE1rba").option("--dir <path>", "c\xE9l k\xF6nyvt\xE1r (alap\xE9rt.: ~/.claude/skills)").option("--only <a,b>", "csak a felsorolt skillek").option("--force", "megl\xE9v\u0151 skill fel\xFCl\xEDr\xE1sa").option("--latest", "a r\xF6gz\xEDtett, \xE1tn\xE9zett commit helyett a forr\xE1s aktu\xE1lis HEAD-je (nem \xE1tn\xE9zett tartalom!)").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    let only;
-    if (opts.only) {
-      only = opts.only.split(",").map((s) => s.trim()).filter(Boolean);
-      const unknown = only.filter((n) => !ADS_SKILLS.some((s) => s.name === n));
-      if (unknown.length || only.length === 0) failCli(`Hiba: ismeretlen skill: ${unknown.join(", ") || "(\xFCres)"}. Lista: haszno ads skills list`, 2, { json });
-    }
-    const dir = path2.resolve(opts.dir ?? defaultSkillsDir());
-    if (opts.latest && !json) console.error("Figyelem: --latest \u2014 nem \xE1tn\xE9zett, aktu\xE1lis HEAD tartalom ker\xFCl a Claude skillek k\xF6z\xE9.");
-    const results = await installSkills({ dir, only, force: opts.force, latest: opts.latest === true });
-    emit(json, { dir, results }, () => {
-      for (const r of results) {
-        const label = r.status === "installed" ? `telep\xEDtve (${r.files} f\xE1jl)` : r.status === "skipped" ? `kihagyva \u2014 ${r.error}` : `HIBA \u2014 ${r.error}`;
-        console.log(`${r.name}: ${label}`);
-      }
-    });
-    if (results.some((r) => r.status === "failed")) exitCli(1);
-  }), "haszno ads skills install --only ads,ad-creative --force"));
-  return skills;
-}
-function buildAccount() {
-  return addExample(new Command3("account").description("Google Ads fi\xF3k adatai").action(async (_o, cmd) => {
-    const json = isJson2(cmd);
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const rows2 = await gaqlRows(ctx, "SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager, customer.test_account FROM customer", json);
-    const c = rows2[0]?.customer ?? {};
-    emit(json, c, () => {
-      console.log(`Azonos\xEDt\xF3:  ${c.id}`);
-      console.log(`N\xE9v:        ${c.descriptiveName ?? "\u2014"}`);
-      console.log(`P\xE9nznem:    ${c.currencyCode ?? "\u2014"}`);
-      console.log(`Id\u0151z\xF3na:    ${c.timeZone ?? "\u2014"}`);
-      console.log(`Manager:    ${c.manager ? "igen" : "nem"}   Teszt: ${c.testAccount ? "igen" : "nem"}`);
-    });
-  }), "haszno ads account");
-}
-function buildQuery() {
-  return addExample(new Command3("query").description("Tetsz\u0151leges GAQL lek\xE9rdez\xE9s futtat\xE1sa").argument("<gaql>", "GAQL lek\xE9rdez\xE9s").action(async (gaql, _o, cmd) => {
-    const json = isJson2(cmd);
-    if (!gaql.trim()) failCli("Hiba: a GAQL lek\xE9rdez\xE9s nem lehet \xFCres.", 2, { json });
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const rows2 = await gaqlRows(ctx, gaql, json);
-    console.log(JSON.stringify(rows2, null, json ? void 0 : 2));
-  }), `haszno ads query "SELECT campaign.id, campaign.name FROM campaign LIMIT 10"`);
-}
-async function fetchPerf(ctx, days2, json) {
-  const where = dateFilter(days2, json);
-  const rows2 = await gaqlRows(
-    ctx,
-    `SELECT campaign.id, campaign.name, campaign.status, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value FROM campaign WHERE ${where} AND campaign.status != 'REMOVED' ORDER BY metrics.cost_micros DESC`,
-    json
-  );
-  return rows2.map((r) => {
-    const m = r.metrics ?? {};
-    const cost = fromMicros(m.costMicros);
-    const conversions = num(m.conversions);
-    const conversionValue = num(m.conversionsValue);
-    return {
-      id: String(r.campaign?.id ?? ""),
-      name: String(r.campaign?.name ?? ""),
-      status: String(r.campaign?.status ?? ""),
-      impressions: num(m.impressions),
-      clicks: num(m.clicks),
-      cost,
-      conversions,
-      conversionValue,
-      roas: cost > 0 ? conversionValue / cost : null,
-      cpa: conversions > 0 ? cost / conversions : null,
-      wasteful: cost > 0 && conversions === 0
-    };
-  });
-}
-async function campaignEnableGuard(ctx, id2, json) {
-  const rows2 = await gaqlRows(ctx, `SELECT campaign.id, campaign.name, campaign_budget.id FROM campaign WHERE campaign.id = ${id2}`, json);
-  const budgetId = rows2[0]?.campaignBudget?.id;
-  if (!rows2[0]) failCli(`Hiba: a(z) #${id2} kamp\xE1ny nem tal\xE1lhat\xF3.`, 1, { json, code: "campaign_not_found" });
-  if (budgetId === void 0) failCli(`Hiba: a(z) #${id2} kamp\xE1ny k\xF6lts\xE9gkerete nem olvashat\xF3.`, 1, { json, code: "budget_not_found" });
-  const b = await readBudget(ctx, String(budgetId), json);
-  return evaluateBudgetGuard({
-    oldMicros: b.amountMicros,
-    newMicros: b.amountMicros,
-    shared: b.shared,
-    sharedCampaigns: b.campaigns,
-    maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId))
-  });
-}
-function shapeCampaignList(rows2) {
-  return rows2.map((r) => ({
-    id: String(r.campaign?.id),
-    name: r.campaign?.name,
-    status: r.campaign?.status,
-    type: r.campaign?.advertisingChannelType,
-    budgetId: String(r.campaignBudget?.id ?? ""),
-    dailyBudget: fromMicros(r.campaignBudget?.amountMicros)
-  }));
-}
-var CAMPAIGN_LIST_GAQL = "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign_budget.id, campaign_budget.amount_micros FROM campaign WHERE campaign.status != 'REMOVED' ORDER BY campaign.id";
-function keywordPerformanceGaql(where, limit) {
-  return `SELECT campaign.name, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.average_cpc FROM keyword_view WHERE ${where} ORDER BY metrics.clicks DESC LIMIT ${limit}`;
-}
-function shapeKeywords(rows2) {
-  return rows2.map((r) => ({
-    campaign: r.campaign?.name,
-    keyword: r.adGroupCriterion?.keyword?.text,
-    match: r.adGroupCriterion?.keyword?.matchType,
-    impressions: num(r.metrics?.impressions),
-    clicks: num(r.metrics?.clicks),
-    cost: fromMicros(r.metrics?.costMicros),
-    conversions: num(r.metrics?.conversions),
-    avgCpc: fromMicros(r.metrics?.averageCpc)
-  }));
-}
-function reportTotals(rows2) {
-  return rows2.reduce((t, r) => ({ cost: t.cost + r.cost, clicks: t.clicks + r.clicks, conversions: t.conversions + r.conversions, conversionValue: t.conversionValue + r.conversionValue }), { cost: 0, clicks: 0, conversions: 0, conversionValue: 0 });
-}
-function buildCampaigns(client2) {
-  const campaigns = new Command3("campaigns").description("Kamp\xE1nyok list\xE1z\xE1sa, teljes\xEDtm\xE9nye, ind\xEDt\xE1sa/le\xE1ll\xEDt\xE1sa \xE9s l\xE9trehoz\xE1sa");
-  campaigns.addCommand(addExample(new Command3("list").description("Kamp\xE1nyok list\xE1ja (k\xF6lts\xE9gkeret-azonos\xEDt\xF3val)").action(async (_o, cmd) => {
-    const json = isJson2(cmd);
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const rows2 = await gaqlRows(ctx, CAMPAIGN_LIST_GAQL, json);
-    const cur = await customerCurrency(ctx, json);
-    const data = shapeCampaignList(rows2);
-    emit(json, data, () => {
-      if (!data.length) {
-        console.log("Nincs kamp\xE1ny.");
-        return;
-      }
-      printTable4(["ID", "N\xE9v", "St\xE1tusz", "T\xEDpus", "Keret-ID", "Napi keret"], data.map((d) => [d.id, d.name, d.status, d.type ?? "", d.budgetId, money(d.dailyBudget, cur)]));
-    });
-  }), "haszno ads campaigns list"));
-  campaigns.addCommand(addExample(new Command3("performance").description("Kamp\xE1nyok teljes\xEDtm\xE9nye az utols\xF3 N napban").option("--days <n>", "napok sz\xE1ma (1\u20133650)", "30").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const rows2 = await fetchPerf(ctx, opts.days, json);
-    const cur = await customerCurrency(ctx, json);
-    emit(json, { currency: cur, campaigns: rows2 }, () => {
-      if (!rows2.length) {
-        console.log("Nincs adat.");
-        return;
-      }
-      printTable4(
-        ["ID", "N\xE9v", "Megjelen\xE9s", "Kattint\xE1s", "K\xF6lts\xE9g", "Konverzi\xF3"],
-        rows2.map((r) => [r.id, r.name, String(r.impressions), String(r.clicks), money(r.cost, cur), String(r.conversions)])
-      );
-    });
-  }), "haszno ads campaigns performance --days 14"));
-  for (const [name, status, verb] of [["pause", "PAUSED", "le\xE1ll\xEDt\xE1sa"], ["enable", "ENABLED", "elind\xEDt\xE1sa"]]) {
-    const sub = new Command3(name).description(`Kamp\xE1ny ${verb} (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)`).argument("<id>", "kamp\xE1nyazonos\xEDt\xF3").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (id2, opts, cmd) => {
-      const json = isJson2(cmd);
-      requireId(id2, "a kamp\xE1nyazonos\xEDt\xF3", json);
-      const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-      let guard;
-      if (status === "ENABLED") {
-        guard = enforceBudgetGuard(json, await campaignEnableGuard(ctx, id2, json), opts.forceBudget);
-      }
-      const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaigns/${id2}`, status }, updateMask: "status" }] };
-      const out = await doWrite({
-        ctx,
-        json,
-        opts,
-        guard,
-        question: `Kamp\xE1ny #${id2} ${verb}?${guard ? ` (${guardLabel(guard)})` : ""}`,
-        apiPath: `/customers/${ctx.customerId}/campaigns:mutate`,
-        body
-      });
-      if (out === void 0) return;
-      emit(json, guard ? { ...out, guard } : out, () => console.log(`Kamp\xE1ny #${id2}: ${status === "PAUSED" ? "le\xE1ll\xEDtva" : "elind\xEDtva"}.${guard ? ` (${guardLabel(guard)})` : ""}`));
-    });
-    if (status === "ENABLED") sub.option("--force-budget", "k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa (napi fels\u0151 korl\xE1t, megosztott keret)");
-    campaigns.addCommand(addExample(sub, `haszno ads campaigns ${name} 123456789 --yes`));
-  }
-  campaigns.addCommand(buildCreate(client2));
-  return campaigns;
-}
-function buildCreate(client2) {
-  return addExample(new Command3("create").description("Keres\u0151h\xE1l\xF3zati kamp\xE1ny l\xE9trehoz\xE1sa egyetlen atomi k\xE9r\xE9ssel (alapb\xF3l SZ\xDCNETELVE)").option("--name <name>", "kamp\xE1ny neve").option("--daily-budget <n>", "napi keret a fi\xF3k p\xE9nznem\xE9ben (pl. 5000 vagy 12.5)").option("--final-url <url>", "c\xE9l-URL (https)").option("--headline <text>", "c\xEDmsor (ism\xE9telhet\u0151, 3\u201315, max 30 karakter)", collect2).option("--description <text>", "le\xEDr\xE1s (ism\xE9telhet\u0151, 2\u20134, max 90 karakter)", collect2).option("--keywords <a,b,c>", "kulcsszavak vessz\u0151vel elv\xE1lasztva").option("--match <type>", "phrase | exact | broad", "phrase").option("--location <geoTargetId>", "f\xF6ldrajzi c\xE9l azonos\xEDt\xF3 (alap\xE9rt.: 2348 = Magyarorsz\xE1g)", "2348").option("--language <id>", "nyelv azonos\xEDt\xF3 (alap\xE9rt.: 1024 = magyar)", "1024").option("--max-cpc <n>", "maxim\xE1lis CPC a fi\xF3k p\xE9nznem\xE9ben").option("--enable", "azonnal ENABLED st\xE1tusszal indul (alapb\xF3l PAUSED)").option("--from-products", "kulcsszavak/c\xEDmsorok/le\xEDr\xE1sok sz\xE1rmaztat\xE1sa a bolt legjobb fedezet\u0171 k\xE9szleten l\xE9v\u0151 term\xE9keib\u0151l").option("--top <n>", "--from-products: ennyi term\xE9kb\u0151l (alap\xE9rt.: 10)", "10").option("--min-margin <pct>", "--from-products: minim\xE1lis fedezet % ").option("--validate-only", "Google validateOnly: csak ellen\u0151riztet, nem hoz l\xE9tre").option("--force-budget", "k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa (napi fels\u0151 korl\xE1t)").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    const fail = (m) => failCli(`Hiba: ${m}`, 2, { json });
-    const budgetMicros = opts.dailyBudget === void 0 ? null : toMicros(opts.dailyBudget);
-    if (opts.dailyBudget === void 0) fail("--daily-budget k\xF6telez\u0151.");
-    if (budgetMicros === null || BigInt(budgetMicros) <= 0n) fail("--daily-budget pozit\xEDv, tizedesponttal \xEDrt sz\xE1m legyen (max 6 tizedes), pl. 5000 vagy 12.5.");
-    let maxCpcMicros;
-    if (opts.maxCpc !== void 0) {
-      const m = toMicros(opts.maxCpc);
-      if (m === null || BigInt(m) <= 0n) fail("--max-cpc pozit\xEDv sz\xE1m legyen.");
-      maxCpcMicros = m;
-    }
-    if (!opts.finalUrl) fail("--final-url k\xF6telez\u0151 (https c\xEDm).");
-    let url;
-    try {
-      url = new URL(opts.finalUrl);
-    } catch {
-      fail("--final-url \xE9rv\xE9nytelen URL.");
-    }
-    if (url.protocol !== "https:") fail("--final-url csak https lehet.");
-    if (!/^\d+$/.test(opts.location ?? "")) fail("--location sz\xE1mjegyekb\u0151l \xE1ll\xF3 geo-c\xE9l azonos\xEDt\xF3 legyen.");
-    if (!/^\d+$/.test(opts.language ?? "")) fail("--language sz\xE1mjegyekb\u0151l \xE1ll\xF3 nyelvazonos\xEDt\xF3 legyen.");
-    const match = parseMatch(opts.match, json);
-    let keywords = parseKeywordList(opts.keywords, json);
-    let headlines = opts.headline ?? [];
-    let descriptions = opts.description ?? [];
-    let derivedPlan;
-    if (opts.fromProducts) {
-      const top = Number(opts.top ?? "10");
-      if (!/^\d+$/.test(opts.top ?? "10") || top < 1 || top > 50) fail("--top 1 \xE9s 50 k\xF6z\xF6tti eg\xE9sz sz\xE1m legyen.");
-      let minMargin;
-      if (opts.minMargin !== void 0) {
-        minMargin = Number(opts.minMargin);
-        if (opts.minMargin.trim() === "" || !Number.isFinite(minMargin)) fail("--min-margin sz\xE1m legyen (sz\xE1zal\xE9k).");
-      }
-      let products;
-      try {
-        products = await client2.products.list();
-      } catch (err) {
-        failCli(err, 1, { json });
-      }
-      derivedPlan = deriveFromProducts(products, top, minMargin);
-      if (derivedPlan.products.length === 0) failCli("Hiba: nincs a felt\xE9teleknek megfelel\u0151, k\xE9szleten l\xE9v\u0151 list\xE1zott term\xE9k.", 1, { json });
-      if (keywords.length === 0) keywords = derivedPlan.keywords;
-      if (headlines.length === 0) headlines = derivedPlan.headlines;
-      if (descriptions.length === 0) descriptions = derivedPlan.descriptions;
-    }
-    if (headlines.length < 3 || headlines.length > 15) fail("3\u201315 darab --headline sz\xFCks\xE9ges.");
-    for (const h of headlines) if (chars(h) === 0 || chars(h) > 30) fail(`a c\xEDmsor max 30 karakter lehet: "${h}" (${chars(h)})`);
-    if (descriptions.length < 2 || descriptions.length > 4) fail("2\u20134 darab --description sz\xFCks\xE9ges.");
-    for (const d of descriptions) if (chars(d) === 0 || chars(d) > 90) fail(`a le\xEDr\xE1s max 90 karakter lehet: "${d}" (${chars(d)})`);
-    if (keywords.length === 0) fail("--keywords k\xF6telez\u0151 (vessz\u0151vel elv\xE1lasztva).");
-    const plan = {
-      name: opts.name?.trim() || `Haszno keres\u0151 ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ")}`,
-      dailyBudgetMicros: budgetMicros,
-      enable: opts.enable === true,
-      locationId: opts.location,
-      languageId: opts.language,
-      finalUrl: opts.finalUrl,
-      headlines,
-      descriptions,
-      keywords,
-      match,
-      maxCpcMicros
-    };
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const body = buildCreateBody(ctx.customerId, plan, opts.validateOnly === true);
-    const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
-      newMicros: plan.dailyBudgetMicros,
-      maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId))
-    }), opts.forceBudget);
-    if (derivedPlan && !json) {
-      console.log(`Term\xE9kekb\u0151l sz\xE1rmaztatott terv (${derivedPlan.products.length} term\xE9k):`);
-      for (const p of derivedPlan.products) console.log(`  - ${p.name}  (fedezet ${p.current.marginPct.toFixed(1)}%, k\xE9szlet ${p.stock})`);
-      console.log(`Kulcsszavak (${keywords.length}): ${keywords.join(", ")}`);
-      console.log(`C\xEDmsorok (${headlines.length}): ${headlines.join(" | ")}`);
-      console.log(`Le\xEDr\xE1sok: ${descriptions.join(" | ")}`);
-      console.log(`C\xE9l-URL: ${plan.finalUrl}  \xB7  napi keret: ${opts.dailyBudget}  \xB7  st\xE1tusz: ${plan.enable ? "ENABLED" : "PAUSED"}
-`);
-    }
-    const out = await doWrite({
-      ctx,
-      json,
-      opts,
-      guard,
-      question: `L\xE9trehozzam a "${plan.name}" kamp\xE1nyt (${plan.enable ? "ENABLED" : "PAUSED"}, ${guardLabel(guard)})?`,
-      apiPath: `/customers/${ctx.customerId}/googleAds:mutate`,
-      body,
-      skipConfirm: opts.validateOnly === true
-    });
-    if (out === void 0) return;
-    const responses = out.mutateOperationResponses ?? [];
-    const campaignRn = responses.map((r) => r.campaignResult?.resourceName).find(Boolean);
-    const campaignId = campaignRn?.split("/").pop();
-    emit(json, { validateOnly: opts.validateOnly === true, guard, campaign: campaignRn ?? null, campaignId: campaignId ?? null, status: plan.enable ? "ENABLED" : "PAUSED", response: out }, () => {
-      if (opts.validateOnly) {
-        console.log("Valid\xE1l\xE1s sikeres \u2014 a kamp\xE1ny nem j\xF6tt l\xE9tre (--validate-only).");
-        return;
-      }
-      console.log(`Kamp\xE1ny l\xE9trehozva: ${campaignRn ?? "(ismeretlen er\u0151forr\xE1sn\xE9v)"}`);
-      if (!plan.enable) console.log(`A kamp\xE1ny SZ\xDCNETELVE van, am\xEDg el nem ind\xEDtod: haszno ads campaigns enable ${campaignId ?? "<id>"} --yes`);
-    });
-  }), 'haszno ads campaigns create --daily-budget 5000 --final-url https://shop.hu --headline "Gyors sz\xE1ll\xEDt\xE1s" --headline "Kedvez\u0151 \xE1rak" --headline "Rendelj m\xE9g ma" --description "Kedvez\u0151 \xE1rak, gyors sz\xE1ll\xEDt\xE1s." --description "N\xE9zd meg k\xEDn\xE1latunkat!" --keywords "ker\xE9kp\xE1r sisak,mtb sisak" --dry-run');
-}
-function buildBudgets() {
-  const budgets = new Command3("budgets").description("K\xF6lts\xE9gkeretek kezel\xE9se");
-  budgets.addCommand(addExample(new Command3("update").description("Napi k\xF6lts\xE9gkeret m\xF3dos\xEDt\xE1sa (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)").argument("<budgetId>", "k\xF6lts\xE9gkeret-azonos\xEDt\xF3 (l\xE1sd: campaigns list)").requiredOption("--amount <n>", "\xFAj napi keret a fi\xF3k p\xE9nznem\xE9ben, pl. 5000 vagy 12.5").option("--force-budget", "k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa (3\xD7 szab\xE1ly, napi fels\u0151 korl\xE1t, megosztott keret)").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (budgetId, opts, cmd) => {
-    const json = isJson2(cmd);
-    requireId(budgetId, "a k\xF6lts\xE9gkeret-azonos\xEDt\xF3", json);
-    const micros = toMicros(opts.amount);
-    if (micros === null || BigInt(micros) <= 0n) failCli("Hiba: --amount pozit\xEDv, tizedesponttal \xEDrt sz\xE1m legyen (max 6 tizedes).", 2, { json });
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const current = await readBudget(ctx, budgetId, json);
-    const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
-      oldMicros: current.amountMicros,
-      newMicros: micros,
-      shared: current.shared,
-      sharedCampaigns: current.campaigns,
-      maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId))
-    }), opts.forceBudget);
-    const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaignBudgets/${budgetId}`, amountMicros: micros }, updateMask: "amount_micros" }] };
-    const out = await doWrite({ ctx, json, opts, guard, question: `A(z) ${budgetId} k\xF6lts\xE9gkeret: ${guardLabel(guard)}?`, apiPath: `/customers/${ctx.customerId}/campaignBudgets:mutate`, body });
-    if (out === void 0) return;
-    emit(json, { ...out, guard }, () => console.log(`K\xF6lts\xE9gkeret ${budgetId}: ${guardLabel(guard)} be\xE1ll\xEDtva.`));
-  }), "haszno ads budgets update 987654321 --amount 7500 --yes"));
-  return budgets;
-}
-function buildKeywords() {
-  const kw = new Command3("keywords").description("Kulcssz\xF3-teljes\xEDtm\xE9ny \xE9s kiz\xE1r\xF3 kulcsszavak");
-  kw.addCommand(addExample(new Command3("performance").description("Kulcsszavak teljes\xEDtm\xE9nye az utols\xF3 N napban").option("--days <n>", "napok sz\xE1ma (1\u20133650)", "30").option("--limit <n>", "legfeljebb ennyi sor", "50").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    const limit = Number(opts.limit ?? "50");
-    if (!/^\d+$/.test(opts.limit ?? "50") || limit < 1 || limit > 1e4) failCli("Hiba: --limit 1 \xE9s 10000 k\xF6z\xF6tti eg\xE9sz sz\xE1m legyen.", 2, { json });
-    const where = dateFilter(opts.days, json);
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const rows2 = await gaqlRows(ctx, keywordPerformanceGaql(where, limit), json);
-    const cur = await customerCurrency(ctx, json);
-    const data = shapeKeywords(rows2);
-    emit(json, { currency: cur, keywords: data }, () => {
-      if (!data.length) {
-        console.log("Nincs adat.");
-        return;
-      }
-      printTable4(
-        ["Kulcssz\xF3", "Egyez\xE9s", "Kamp\xE1ny", "Kattint\xE1s", "K\xF6lts\xE9g", "Konv.", "\xC1tl. CPC"],
-        data.map((d) => [String(d.keyword ?? ""), String(d.match ?? ""), String(d.campaign ?? ""), String(d.clicks), money(d.cost, cur), String(d.conversions), money(d.avgCpc, cur)])
-      );
-    });
-  }), "haszno ads keywords performance --days 30"));
-  const negative = new Command3("negative").description("Kiz\xE1r\xF3 kulcsszavak");
-  negative.addCommand(addExample(new Command3("add").description("Kiz\xE1r\xF3 kulcsszavak hozz\xE1ad\xE1sa egy kamp\xE1nyhoz (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)").argument("<campaignId>", "kamp\xE1nyazonos\xEDt\xF3").requiredOption("--keywords <a,b,c>", "kiz\xE1r\xF3 kulcsszavak vessz\u0151vel elv\xE1lasztva").option("--match <type>", "phrase | exact | broad", "phrase").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (campaignId, opts, cmd) => {
-    const json = isJson2(cmd);
-    requireId(campaignId, "a kamp\xE1nyazonos\xEDt\xF3", json);
-    const keywords = parseKeywordList(opts.keywords, json);
-    if (keywords.length === 0) failCli("Hiba: legal\xE1bb egy kiz\xE1r\xF3 kulcssz\xF3 sz\xFCks\xE9ges.", 2, { json });
-    const match = parseMatch(opts.match, json);
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const campaign = `customers/${ctx.customerId}/campaigns/${campaignId}`;
-    const present = await gaqlRows(ctx, `SELECT campaign_criterion.keyword.text, campaign_criterion.keyword.match_type FROM campaign_criterion WHERE campaign.id = ${campaignId} AND campaign_criterion.negative = TRUE AND campaign_criterion.type = KEYWORD`, json);
-    const have = new Set(present.map((r) => `${String(r.campaignCriterion?.keyword?.text ?? "").toLowerCase()}|${String(r.campaignCriterion?.keyword?.matchType ?? "")}`));
-    const toAdd = keywords.filter((k) => !have.has(`${k.toLowerCase()}|${match}`));
-    const preExisting = keywords.length - toAdd.length;
-    if (toAdd.length === 0) {
-      emit(json, { added: 0, existing: preExisting, failed: 0, errors: [] }, () => console.log(`Mind a ${preExisting} kiz\xE1r\xF3 kulcssz\xF3 m\xE1r szerepel a(z) #${campaignId} kamp\xE1nyban \u2014 nincs teend\u0151.`));
-      return;
-    }
-    const body = { operations: toAdd.map((text) => ({ create: { campaign, negative: true, keyword: { text, matchType: match } } })), partialFailure: true };
-    const out = await doWrite({ ctx, json, opts, question: `${toAdd.length} kiz\xE1r\xF3 kulcssz\xF3 hozz\xE1ad\xE1sa a(z) #${campaignId} kamp\xE1nyhoz?`, apiPath: `/customers/${ctx.customerId}/campaignCriteria:mutate`, body });
-    if (out === void 0) return;
-    const p = classifyPartialFailure(out, "operations", toAdd.length);
-    const existing = preExisting + p.existing;
-    emit(json, { added: p.added, existing, failed: p.failed, errors: p.messages, response: out }, () => {
-      console.log(`Kiz\xE1r\xF3 kulcsszavak a(z) #${campaignId} kamp\xE1nyhoz: hozz\xE1adva ${p.added} \xB7 m\xE1r szerepelt ${existing} \xB7 hiba ${p.failed}`);
-      for (const m of p.messages) console.log(`  hiba: ${m}`);
-    });
-    if (p.failed > 0) exitCli(1);
-  }), 'haszno ads keywords negative add 123456789 --keywords "ingyen,haszn\xE1lt" --yes'));
-  kw.addCommand(negative);
-  return kw;
-}
-function buildReport() {
-  return addExample(new Command3("report").description("Kamp\xE1nyonk\xE9nti k\xF6lts\xE9g, kattint\xE1s, konverzi\xF3, ROAS, CPA \u2014 a pazarl\xF3 kamp\xE1nyok jel\xF6l\xE9s\xE9vel").option("--days <n>", "napok sz\xE1ma (1\u20133650)", "30").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const rows2 = await fetchPerf(ctx, opts.days, json);
-    const cur = await customerCurrency(ctx, json);
-    const totals = reportTotals(rows2);
-    emit(json, { currency: cur, days: Number(opts.days ?? 30), totals, campaigns: rows2 }, () => {
-      if (!rows2.length) {
-        console.log("Nincs adat.");
-        return;
-      }
-      printTable4(
-        ["Kamp\xE1ny", "K\xF6lts\xE9g", "Kattint\xE1s", "Konv.", "Konv. \xE9rt\xE9k", "ROAS", "CPA", ""],
-        rows2.map((r) => [
-          r.name,
-          money(r.cost, cur),
-          String(r.clicks),
-          String(r.conversions),
-          money(r.conversionValue, cur),
-          r.roas === null ? "\u2014" : r.roas.toFixed(2),
-          r.cpa === null ? "\u2014" : money(r.cpa, cur),
-          r.wasteful ? "pazarl\xF3" : ""
-        ])
-      );
-      const waste = rows2.filter((r) => r.wasteful);
-      console.log(`
-\xD6sszesen: ${money(totals.cost, cur)} k\xF6lts\xE9g, ${totals.clicks} kattint\xE1s, ${totals.conversions} konverzi\xF3.`);
-      if (waste.length) console.log(`Pazarl\xF3 kamp\xE1nyok (k\xF6lts\xE9g > 0, konverzi\xF3 0): ${waste.map((w) => w.name).join(", ")}`);
-    });
-  }), "haszno ads report --days 30");
-}
-var DEFAULT_CONTEXT_PATH = ".agents/product-marketing.md";
-var VAT_FACTOR = 1.27;
-var TARGET_ROAS_FACTOR = 1.3;
-var MISSING = "HI\xC1NYZIK \u2013 k\xE9rdezd meg";
-function computeContextStats(products, vatBasis) {
-  const listed = products.filter((p) => p.listed);
-  const margins = listed.map((p) => p.current?.marginPct).filter((m) => typeof m === "number" && Number.isFinite(m));
-  const avg = margins.length ? margins.reduce((a, b) => a + b, 0) / margins.length : null;
-  const sorted = [...margins].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const median = sorted.length ? sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2 : null;
-  const breakeven = avg !== null && avg > 0 ? 1 / (avg / 100) * (vatBasis === "gross" ? VAT_FACTOR : 1) : null;
-  const counts = /* @__PURE__ */ new Map();
-  for (const p of listed) if (p.supplierName) counts.set(p.supplierName, (counts.get(p.supplierName) ?? 0) + 1);
-  const inStock = listed.filter((p) => p.stock > 0);
-  return {
-    productCount: listed.length,
-    inStockCount: inStock.length,
-    avgMarginPct: avg,
-    medianMarginPct: median,
-    breakevenRoas: breakeven,
-    targetRoas: breakeven === null ? null : breakeven * TARGET_ROAS_FACTOR,
-    hardFloorRoas: breakeven,
-    topSuppliers: [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([name, count]) => ({ name, count })),
-    topProducts: inStock.filter((p) => typeof p.current?.marginPct === "number").sort((a, b) => b.current.marginPct - a.current.marginPct).slice(0, 10).map((p) => ({ name: p.name, marginPct: p.current.marginPct, priceGross: p.priceGross, stock: p.stock }))
-  };
-}
-var cell2 = (v) => v.replace(/\|/g, "/").replace(/\s+/g, " ").trim();
-function renderProductMarketing(stats, o) {
-  const unprofitable = stats.avgMarginPct !== null && stats.avgMarginPct <= 0;
-  const x = (n) => n === null ? unprofitable ? "NEM \xC9RTELMEZHET\u0150 \u2013 az \xE1tlagos fedezet \u2264 0%, hirdet\xE9s el\u0151tt \xE1raz \xFAjra" : "HI\xC1NYZIK" : `${n.toFixed(2)}\xD7`;
-  const pct = (n) => n === null ? "HI\xC1NYZIK" : `${n.toFixed(1)}%`;
-  const basisText = o.vatBasis === "gross" ? `brutt\xF3 (\xC1FA-s) alapon: a Google Ads konverzi\xF3s \xE9rt\xE9k \xC1FA-val egy\xFCtt \xE9rtend\u0151, ez\xE9rt a 1 / fedezet \xE9rt\xE9k ${VAT_FACTOR}-szeres\xE9vel sz\xE1molunk` : "nett\xF3 alapon: 1 / fedezet (\xC1FA n\xE9lk\xFCli konverzi\xF3s \xE9rt\xE9k eset\xE9n)";
-  const L = [];
-  L.push("# Product Marketing Context", "");
-  L.push("## Product Overview", "");
-  L.push("- Bolt: HI\xC1NYZIK \u2013 k\xE9rdezd meg");
-  L.push(`- List\xE1zott term\xE9kek: ${stats.productCount > 0 ? `${stats.productCount} (ebb\u0151l k\xE9szleten: ${stats.inStockCount})` : "HI\xC1NYZIK \u2013 nincs list\xE1zott term\xE9k"}`);
-  L.push(`- F\u0151 besz\xE1ll\xEDt\xF3k (kateg\xF3riaadat nincs, a besz\xE1ll\xEDt\xF3 szerint): ${stats.topSuppliers.length ? stats.topSuppliers.map((t) => `${t.name} (${t.count})`).join(", ") : "HI\xC1NYZIK"}`, "");
-  L.push("## Target Audience", "", "- TODO \u2013 tulajdonos t\xF6lti ki", "");
-  L.push("## Differentiation", "", "- TODO \u2013 tulajdonos t\xF6lti ki (mi tesz minket m\xE1ss\xE1, mint a versenyt\xE1rsak?)", "");
-  L.push("## Goals", "", "- TODO \u2013 tulajdonos t\xF6lti ki (pl. havi profit, \xFAj v\xE1s\xE1rl\xF3k sz\xE1ma)", "");
-  L.push("## Paid Ads (optional)", "");
-  L.push(`- \xC1tlagos brutt\xF3 fedezet: ${pct(stats.avgMarginPct)}`);
-  L.push(`- Medi\xE1n brutt\xF3 fedezet: ${pct(stats.medianMarginPct)}`);
-  L.push(`- Fedezeti ROAS (breakeven = 1 / fedezet): ${x(stats.breakevenRoas)} \u2014 ${basisText}`);
-  L.push(`- C\xE9l-ROAS (target = breakeven \xD7 ${TARGET_ROAS_FACTOR}): ${x(stats.targetRoas)}`);
-  L.push(`- Als\xF3 hat\xE1r (hard floor = breakeven): ${x(stats.hardFloorRoas)}`);
-  L.push(`- Havi k\xF6lts\xE9gkeret: ${o.monthlyBudget === void 0 ? MISSING : `${o.monthlyBudget.toLocaleString("hu-HU")} HUF`}`, "");
-  L.push("### Conversions", "", "| Konverzi\xF3 | \xC9rt\xE9k | Alap | Els\u0151dleges |", "|---|---|---|---|", "| Haszno profit (offline upload) | rendel\xE9s haszna | profit_net | igen |", "");
-  L.push(
-    "> A fenti ROAS-\xE9rt\xE9kek **bev\xE9tel** alap\xFA konverzi\xF3\xE9rt\xE9kre sz\xF3lnak. Ha az els\u0151dleges konverzi\xF3 a Haszno profit",
-    `> (offline felt\xF6lt\xE9s), az \xE9rt\xE9k m\xE1r a haszon: ott a nullszald\xF3 ROAS = 1,0\xD7, a c\xE9l ${String(TARGET_ROAS_FACTOR).replace(".", ",")}\xD7, a kem\xE9ny padl\xF3 1,0\xD7.`,
-    ""
-  );
-  L.push("### Top 10 legjobb fedezet\u0171 k\xE9szleten l\xE9v\u0151 term\xE9k", "");
-  if (stats.topProducts.length) {
-    L.push("| Term\xE9k | Fedezet | Brutt\xF3 \xE1r | K\xE9szlet |", "|---|---|---|---|");
-    for (const p of stats.topProducts) L.push(`| ${cell2(p.name)} | ${p.marginPct.toFixed(1)}% | ${p.priceGross} | ${p.stock} |`);
-  } else L.push("HI\xC1NYZIK \u2013 nincs k\xE9szleten l\xE9v\u0151, list\xE1zott term\xE9k fedezettel");
-  L.push("", "### Agent permissions", "");
-  L.push("- Agent may: read, compare, flag, draft, recommend");
-  L.push("- Agent may not (without approval): change budgets or bids, pause or launch, edit tracking, publish ads", "");
-  L.push("## Learnings", "", "| D\xE1tum | Tanuls\xE1g | Forr\xE1s |", "|---|---|---|", "");
-  L.push("## Changelog", "", `- v1 (${o.date}) \u2014 Haszno-adatokb\xF3l gener\xE1lva (haszno ads context)`, "");
-  return L.join("\n");
-}
-function aggregateSpend(rows2, periodFrom, periodTo) {
-  const acc = /* @__PURE__ */ new Map();
-  for (const r of rows2) {
-    const id2 = String(r.segments?.productItemId ?? "").trim();
-    if (!id2) continue;
-    const a = acc.get(id2) ?? { micros: 0, clicks: 0, impressions: 0 };
-    a.micros += num(r.metrics?.costMicros);
-    a.clicks += num(r.metrics?.clicks);
-    a.impressions += num(r.metrics?.impressions);
-    acc.set(id2, a);
-  }
-  return [...acc.entries()].map(([sku, a]) => ({
-    sku,
-    platform: "google",
-    periodFrom,
-    periodTo,
-    spendHuf: Math.round(a.micros / 1e6),
-    clicks: a.clicks,
-    impressions: a.impressions
-  }));
-}
-var fmtDate5 = (d) => {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-function lastDaysRange(daysRaw, json, now = /* @__PURE__ */ new Date()) {
-  const raw = daysRaw ?? "30";
-  const d = Number(raw);
-  if (!/^\d+$/.test(raw) || d < 1 || d > 3650) failCli("Hiba: --days 1 \xE9s 3650 k\xF6z\xF6tti eg\xE9sz sz\xE1m legyen.", 2, { json });
-  const end = new Date(now);
-  end.setDate(end.getDate() - 1);
-  const start = new Date(end);
-  start.setDate(start.getDate() - (d - 1));
-  return { from: fmtDate5(start), to: fmtDate5(end) };
-}
-var CONVERSION_BATCH_SIZE = 2e3;
-var SPEND_BATCH_SIZE = 5e3;
-function formatConversionDateTime(iso) {
-  const t = new Date(iso);
-  if (Number.isNaN(t.getTime())) return null;
-  return t.toISOString().slice(0, 19).replace("T", " ") + "+00:00";
-}
-function buildClickConversions(customerId, actionId, items) {
-  const conversions = [];
-  const skipped = { noClickId: 0, badDate: 0 };
-  for (const c of items) {
-    const click = c.gclid ? { gclid: c.gclid } : c.gbraid ? { gbraid: c.gbraid } : c.wbraid ? { wbraid: c.wbraid } : null;
-    if (!click) {
-      skipped.noClickId++;
-      continue;
-    }
-    const dt = formatConversionDateTime(c.conversionDateTime);
-    if (!dt) {
-      skipped.badDate++;
-      continue;
-    }
-    conversions.push({
-      ...click,
-      conversionAction: `customers/${customerId}/conversionActions/${actionId}`,
-      conversionDateTime: dt,
-      conversionValue: c.valueHuf,
-      currencyCode: "HUF",
-      orderId: String(c.orderId)
-    });
-  }
-  return { conversions, skipped };
-}
-function chunk(arr, size) {
-  const out = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
-}
-var ALREADY_THERE_CODE = /ALREADY_EXIST|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/;
-var ALREADY_THERE_MSG = /already (exist|been|retracted|restated)|duplicate/i;
-function classifyPartialFailure(resp, field, total) {
-  const r = resp ?? {};
-  const err = r.partialFailureError;
-  const all = Array.from({ length: total }, (_, i) => i);
-  if (!err) return { added: total, existing: 0, failed: 0, messages: [], okIndex: all };
-  const failSet = /* @__PURE__ */ new Set();
-  const dupSet = /* @__PURE__ */ new Set();
-  const messages = [];
-  let unindexedFail = false;
-  let unindexedDup = false;
-  for (const d of err.details ?? []) for (const e of d.errors ?? []) {
-    const el = (e.location?.fieldPathElements ?? []).find((f) => f.fieldName === field);
-    const isDup = Object.values(e.errorCode ?? {}).some((c) => ALREADY_THERE_CODE.test(String(c))) || ALREADY_THERE_MSG.test(e.message ?? "");
-    const hasIdx = el !== void 0 && typeof el.index === "number";
-    if (hasIdx) (isDup ? dupSet : failSet).add(el.index);
-    else if (isDup) unindexedDup = true;
-    else unindexedFail = true;
-    if (!isDup && e.message) messages.push(e.message);
-  }
-  for (const i of failSet) dupSet.delete(i);
-  if (!failSet.size && !dupSet.size && !unindexedDup && !unindexedFail) unindexedFail = true;
-  if (messages.length === 0 && unindexedFail && err.message) messages.push(err.message);
-  const uniq = [...new Set(messages)].slice(0, 10);
-  if (unindexedFail || unindexedDup) {
-    const ok = (r.results ?? []).filter((x) => x && typeof x === "object" && Object.keys(x).length > 0).length;
-    const failed = unindexedFail ? Math.min(total, Math.max(failSet.size, 1, total - ok - dupSet.size)) : failSet.size;
-    const existing = Math.min(total - failed, Math.max(dupSet.size, unindexedDup ? 1 : 0));
-    return { added: total - failed - existing, existing, failed, messages: uniq, okIndex: null };
-  }
-  return {
-    added: total - failSet.size - dupSet.size,
-    existing: dupSet.size,
-    failed: failSet.size,
-    messages: uniq,
-    okIndex: all.filter((i) => !failSet.has(i)),
-    dupIndex: [...dupSet]
-  };
-}
-function buildConversionAdjustments(customerId, actionId, items, now = /* @__PURE__ */ new Date()) {
-  const adjustments = [];
-  const kept = [];
-  const skipped = { badDate: 0, badValue: 0 };
-  const adjustmentDateTime = formatConversionDateTime(now.toISOString());
-  for (const a of items) {
-    const row = {
-      conversionAction: `customers/${customerId}/conversionActions/${actionId}`,
-      adjustmentType: a.type,
-      adjustmentDateTime
-    };
-    row["orderId"] = String(a.orderId);
-    if (a.type === "RESTATEMENT") {
-      if (typeof a.valueHuf !== "number" || !Number.isFinite(a.valueHuf) || a.valueHuf <= 0) {
-        skipped.badValue++;
-        continue;
-      }
-      row["restatementValue"] = { adjustedValue: a.valueHuf, currencyCode: "HUF" };
-    }
-    adjustments.push(row);
-    kept.push(a);
-  }
-  return { adjustments, kept, skipped };
-}
-var ALREADY_UPLOADED_CODES = /* @__PURE__ */ new Set(["CLICK_CONVERSION_ALREADY_EXISTS", "DUPLICATE_CLICK_CONVERSION_IN_REQUEST", "DUPLICATE_ORDER_ID"]);
-function parsePartialFailure(resp, batchLen) {
-  const r = resp ?? {};
-  const err = r.partialFailureError;
-  if (!err) return { uploaded: batchLen, failed: 0, alreadyUploaded: 0, messages: [] };
-  const idx = /* @__PURE__ */ new Set();
-  const dupIdx = /* @__PURE__ */ new Set();
-  const messages = [];
-  for (const d of err.details ?? []) for (const e of d.errors ?? []) {
-    const el = (e.location?.fieldPathElements ?? []).find((f) => f.fieldName === "conversions");
-    const isDup = Object.values(e.errorCode ?? {}).some((c) => ALREADY_UPLOADED_CODES.has(c));
-    if (el && typeof el.index === "number") (isDup ? dupIdx : idx).add(el.index);
-    if (e.message && !isDup) messages.push(e.message);
-  }
-  for (const i of idx) dupIdx.delete(i);
-  if (idx.size === 0 && dupIdx.size > 0 && messages.length === 0) {
-    return { uploaded: batchLen - dupIdx.size, failed: 0, alreadyUploaded: dupIdx.size, messages: [] };
-  }
-  if (messages.length === 0 && err.message) messages.push(err.message);
-  let failed = idx.size;
-  if (failed === 0) {
-    const ok = (r.results ?? []).filter((x) => x && typeof x === "object" && Object.keys(x).length > 0).length;
-    failed = Math.max(1, batchLen - ok);
-  }
-  failed = Math.min(failed, batchLen);
-  const alreadyUploaded = Math.min(dupIdx.size, batchLen - failed);
-  return { uploaded: batchLen - failed - alreadyUploaded, failed, alreadyUploaded, messages: [...new Set(messages)].slice(0, 10) };
-}
-var SKIP_LABEL = { noProfit: "profit n\xE9lk\xFCl / vesztes\xE9ges", cancelled: "t\xF6r\xF6lt", noClickId: "kattint\xE1sazonos\xEDt\xF3 n\xE9lk\xFCl", badDate: "hib\xE1s d\xE1tum" };
-function isRealDate(v) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
-  const d = /* @__PURE__ */ new Date(v + "T00:00:00Z");
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
-}
-function validateWindow(opts, json) {
-  if (!isRealDate(opts.since)) failCli("Hiba: --since form\xE1tuma YYYY-MM-DD legyen.", 2, { json });
-  if (opts.until !== void 0 && !isRealDate(opts.until)) failCli("Hiba: --until form\xE1tuma YYYY-MM-DD legyen.", 2, { json });
-  const untilDay = opts.until ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  if (untilDay < opts.since) failCli("Hiba: --until nem lehet kor\xE1bbi, mint --since.", 2, { json });
-  if ((Date.parse(`${untilDay}T00:00:00Z`) - Date.parse(`${opts.since}T00:00:00Z`)) / 864e5 > 90) {
-    failCli("Hiba: legfeljebb 90 napos id\u0151szak adhat\xF3 meg.", 2, { json });
-  }
-}
-function printDryRun(method, urlPath, body, json) {
-  console.log(JSON.stringify({ _dry_run: true, method, url: urlPath, body }, null, json ? void 0 : 2));
-}
-function buildContext(client2) {
-  return addExample(new Command3("context").description("A bolt term\xE9keib\u0151l .agents/product-marketing.md k\xE9sz\xEDt\xE9se a marketing skilleknek (fedezet, breakeven ROAS)").option("--out <path>", `kimeneti f\xE1jl (alap\xE9rt.: ${DEFAULT_CONTEXT_PATH})`).option("--vat-basis <basis>", "gross (brutt\xF3, alap\xE9rt.: \xD71,27) | net", "gross").option("--monthly-budget <n>", "havi hirdet\xE9si keret HUF-ban").option("--force", "megl\xE9v\u0151 f\xE1jl fel\xFCl\xEDr\xE1sa").option("--dry-run", "csak ki\xEDrja a tartalmat, nem \xEDr f\xE1jlt").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    const basis = (opts.vatBasis ?? "gross").toLowerCase();
-    if (basis !== "gross" && basis !== "net") failCli("Hiba: --vat-basis \xE9rt\xE9ke gross vagy net lehet.", 2, { json });
-    let budget;
-    if (opts.monthlyBudget !== void 0) {
-      budget = Number(opts.monthlyBudget);
-      if (opts.monthlyBudget.trim() === "" || !Number.isFinite(budget) || budget <= 0) failCli("Hiba: --monthly-budget pozit\xEDv sz\xE1m legyen.", 2, { json });
-    }
-    const target2 = path2.resolve(opts.out ?? DEFAULT_CONTEXT_PATH);
-    if (!opts.dryRun && fs2.existsSync(target2) && !opts.force) {
-      failCli(`Hiba: ${target2} m\xE1r l\xE9tezik \u2014 fel\xFCl\xEDr\xE1s: --force (vagy n\xE9zd meg el\u0151bb: --dry-run).`, 2, { json, code: "file_exists" });
-    }
-    let products;
-    try {
-      products = await client2.products.list();
-    } catch (err) {
-      failCli(err, 1, { json });
-    }
-    const stats = computeContextStats(products, basis);
-    const content = renderProductMarketing(stats, { vatBasis: basis, monthlyBudget: budget, date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) });
-    if (opts.dryRun) {
-      if (json) console.log(JSON.stringify({ _dry_run: true, path: target2, stats, content }));
-      else console.log(content);
-      return;
-    }
-    fs2.mkdirSync(path2.dirname(target2), { recursive: true });
-    fs2.writeFileSync(target2, content);
-    emit(json, { path: target2, written: true, stats }, () => {
-      console.log(`K\xE9sz: ${target2}`);
-      console.log(stats.breakevenRoas === null ? stats.avgMarginPct !== null && stats.avgMarginPct <= 0 ? "Fedezeti ROAS: nem \xE9rtelmezhet\u0151 \u2014 az \xE1tlagos fedezet \u2264 0%" : "Fedezeti ROAS: HI\xC1NYZIK (nincs fedezetadat)" : `Fedezeti ROAS: ${stats.breakevenRoas.toFixed(2)}\xD7 (${basis}) \xB7 c\xE9l-ROAS: ${stats.targetRoas.toFixed(2)}\xD7`);
-      if (budget === void 0) console.log("Havi keret nincs megadva \u2014 add meg: --monthly-budget <n>");
-    });
-  }), "haszno ads context --monthly-budget 150000 --dry-run");
-}
-async function loadSpendRows(ctx, client2, from, to, json) {
-  const cur = await customerCurrency(ctx, json);
-  if (cur !== "HUF") failCli(`Hiba: a Google Ads fi\xF3k p\xE9nzneme ${cur || "ismeretlen"}, a k\xF6lts\xE9g-szinkronhoz HUF sz\xFCks\xE9ges.`, 1, { json, code: "currency_mismatch" });
-  const gaql = await gaqlRows(
-    ctx,
-    `SELECT segments.product_item_id, metrics.cost_micros, metrics.clicks, metrics.impressions FROM shopping_performance_view WHERE segments.date BETWEEN '${from}' AND '${to}'`,
-    json
-  );
-  let skuSpelling = /* @__PURE__ */ new Map();
-  try {
-    const products = await client2.products.list();
-    skuSpelling = new Map(products.filter((p) => typeof p.sku === "string").map((p) => [String(p.sku).toLowerCase(), String(p.sku)]));
-  } catch (err) {
-    failCli(err, 1, { json });
-  }
-  return aggregateSpend(gaql, from, to).map((r) => ({ ...r, sku: skuSpelling.get(r.sku.toLowerCase()) ?? r.sku }));
-}
-function buildSyncSpend(client2) {
-  return addExample(new Command3("sync-spend").description("Google Shopping k\xF6lts\xE9g term\xE9kenk\xE9nt \u2192 Haszno (\xEDr\xE1s a Haszno API-ba \u2014 sz\xFCks\xE9ges --yes)").option("--days <n>", "napok sz\xE1ma (1\u20133650)", "30").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a Haszno-nak k\xFCldend\u0151 k\xE9r\xE9st, nem k\xFCld semmit").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    const { from, to } = lastDaysRange(opts.days, json);
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const rows2 = await loadSpendRows(ctx, client2, from, to, json);
-    if (rows2.length === 0) {
-      emit(json, { periodFrom: from, periodTo: to, rows: 0, inserted: 0, updated: 0, unknownSkus: [] }, () => console.log(`Nincs Shopping k\xF6lts\xE9gadat (${from} \u2013 ${to}).`));
-      return;
-    }
-    const batches = chunk(rows2, SPEND_BATCH_SIZE);
-    if (opts.dryRun) {
-      for (const b of batches) printDryRun("POST", "/api/ads/spend", { rows: b }, json);
-      return;
-    }
-    await confirmWrite(json, opts, `${rows2.length} term\xE9k Google-k\xF6lts\xE9g\xE9nek (${from} \u2013 ${to}) ment\xE9se a Haszno-ba?`);
-    let inserted = 0;
-    let updated = 0;
-    const unknown = /* @__PURE__ */ new Set();
-    for (const b of batches) {
-      let res;
-      try {
-        res = await client2.ads.pushSpend(b);
-      } catch (err) {
-        failCli(err, 1, { json });
-      }
-      inserted += res.inserted ?? 0;
-      updated += res.updated ?? 0;
-      for (const u of res.unknownSkus ?? []) unknown.add(u);
-      if (batches.length > 1) process.stderr.write(`K\xF6teg k\xE9sz: eddig \xFAj ${inserted}, friss\xEDtett ${updated}
-`);
-    }
-    const unknownSkus = [...unknown];
-    emit(json, { periodFrom: from, periodTo: to, rows: rows2.length, inserted, updated, unknownSkus }, () => {
-      console.log(`K\xF6lts\xE9g szinkroniz\xE1lva (${from} \u2013 ${to}): ${rows2.length} term\xE9k \u2014 \xFAj: ${inserted}, friss\xEDtve: ${updated}.`);
-      if (unknownSkus.length) console.log(`Ismeretlen SKU-k (${unknownSkus.length}): ${unknownSkus.slice(0, 20).join(", ")}${unknownSkus.length > 20 ? ", \u2026" : ""}`);
-    });
-  }), "haszno ads sync-spend --days 30 --dry-run");
-}
-function buildConversions(client2) {
-  const conv = new Command3("conversions").description("Offline konverzi\xF3k: Haszno profit felt\xF6lt\xE9se a Google Ads-be");
-  conv.addCommand(addExample(new Command3("setup").description("\u201EHaszno profit\u201D konverzi\xF3s m\u0171velet l\xE9trehoz\xE1sa (UPLOAD_CLICKS) vagy a megl\xE9v\u0151 azonos\xEDt\xF3j\xE1nak ki\xEDr\xE1sa").option("--name <name>", "a konverzi\xF3s m\u0171velet neve", "Haszno profit").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9st, nem k\xFCld semmit").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    const name = (opts.name ?? "Haszno profit").trim();
-    if (!name || chars(name) > 100 || /['"\\\n\r]/.test(name)) failCli("Hiba: --name 1\u2013100 karakter, id\xE9z\u0151jel \xE9s ford\xEDtott t\xF6rtvonal n\xE9lk\xFCl.", 2, { json });
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    const found = await gaqlRows(
-      ctx,
-      `SELECT conversion_action.id, conversion_action.name, conversion_action.status, conversion_action.type FROM conversion_action WHERE conversion_action.name = '${name}' AND conversion_action.status != 'REMOVED'`,
-      json
-    );
-    const existing = found[0]?.conversionAction;
-    if (existing?.id !== void 0) {
-      const type = existing.type;
-      if (type && type !== "UPLOAD_CLICKS") {
-        failCli(`Hiba: a \u201E${name}\u201D nev\u0171 konverzi\xF3s m\u0171velet t\xEDpusa ${type}, nem offline (UPLOAD_CLICKS). Adj meg m\xE1s --name-et.`, 1, { json, code: "conversion_action_type" });
-      }
-      const id3 = String(existing.id);
-      emit(json, { id: id3, name, created: false }, () => console.log(`M\xE1r l\xE9tezik: \u201E${name}\u201D \u2014 konverzi\xF3s m\u0171velet azonos\xEDt\xF3: ${id3}`));
-      return;
-    }
-    const body = { operations: [{ create: {
-      name,
-      type: "UPLOAD_CLICKS",
-      category: "PURCHASE",
-      status: "ENABLED",
-      valueSettings: { defaultCurrencyCode: "HUF", alwaysUseDefaultValue: false }
-    } }] };
-    const out = await doWrite({ ctx, json, opts, question: `L\xE9trehozzam a \u201E${name}\u201D konverzi\xF3s m\u0171veletet?`, apiPath: `/customers/${ctx.customerId}/conversionActions:mutate`, body });
-    if (out === void 0) return;
-    const rn = out.results?.[0]?.resourceName;
-    const id2 = rn?.split("/").pop() ?? null;
-    emit(json, { id: id2, name, created: true, resourceName: rn ?? null }, () => console.log(`Konverzi\xF3s m\u0171velet l\xE9trehozva: \u201E${name}\u201D \u2014 azonos\xEDt\xF3: ${id2 ?? "(ismeretlen)"}`));
-  }), 'haszno ads conversions setup --name "Haszno profit" --dry-run'));
-  conv.addCommand(addExample(new Command3("upload").description("Haszno-rendel\xE9sek profitj\xE1nak felt\xF6lt\xE9se offline konverzi\xF3k\xE9nt (\xEDr\xE1s a Google-be \u2014 sz\xFCks\xE9ges --yes)").requiredOption("--action <conversionActionId>", "konverzi\xF3s m\u0171velet azonos\xEDt\xF3 (l\xE1sd: conversions setup)").requiredOption("--since <YYYY-MM-DD>", "ett\u0151l a napt\xF3l (max. 90 napos tartom\xE1ny)").option("--until <YYYY-MM-DD>", "eddig a napig").option("--validate-only", "Google validateOnly: csak ellen\u0151riztet, nem t\xF6lt fel").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9seket, nem k\xFCld a Google-nek").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    requireId(opts.action, "a konverzi\xF3s m\u0171velet azonos\xEDt\xF3ja", json);
-    validateWindow(opts, json);
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    let res;
-    try {
-      res = await client2.ads.listConversions({ since: opts.since, until: opts.until });
-    } catch (err) {
-      failCli(err, 1, { json });
-    }
-    const { conversions, skipped: localSkipped } = buildClickConversions(ctx.customerId, opts.action, res.conversions ?? []);
-    const skipped = Object.assign({ noProfit: 0, cancelled: 0 }, res.skipped ?? {}, localSkipped);
-    const skippedTotal = Object.values(skipped).reduce((a, b) => a + b, 0);
-    if (conversions.length === 0) {
-      emit(json, { uploaded: 0, failed: 0, skipped, validateOnly: opts.validateOnly === true }, () => console.log(`Nincs felt\xF6lthet\u0151 konverzi\xF3 (kihagyva: ${skippedTotal}).`));
-      return;
-    }
-    let uploaded = 0;
-    let failed = 0;
-    let alreadyUploaded = 0;
-    let recorded = 0;
-    let aborted = null;
-    const messages = [];
-    const ledgerErrors = [];
-    let first = true;
-    for (const batch of chunk(conversions, CONVERSION_BATCH_SIZE)) {
-      const body = { conversions: batch, partialFailure: true };
-      if (opts.validateOnly) body["validateOnly"] = true;
-      let out;
-      try {
-        out = await doWrite({
-          ctx,
-          json,
-          opts,
-          throws: true,
-          question: `${conversions.length} offline konverzi\xF3 felt\xF6lt\xE9se a Google Ads-be (m\u0171velet: ${opts.action})?`,
-          apiPath: `/customers/${ctx.customerId}:uploadClickConversions`,
-          body,
-          skipConfirm: opts.validateOnly === true || !first
-        });
-      } catch (e) {
-        if (!(e instanceof AdsCallError)) throw e;
-        if (first) failCli(e.message, 1, { json, code: e.code });
-        aborted = e.message;
-        break;
-      }
-      first = false;
-      if (out === void 0) continue;
-      const p = parsePartialFailure(out, batch.length);
-      uploaded += p.uploaded;
-      failed += p.failed;
-      alreadyUploaded += p.alreadyUploaded;
-      messages.push(...p.messages);
-      if (!opts.validateOnly) {
-        const cl = classifyPartialFailure(out, "conversions", batch.length);
-        if (cl.okIndex === null) ledgerErrors.push("a Google nem jel\xF6lte meg a hib\xE1s elemeket \u2014 a k\xF6teg nem ker\xFClt a Haszno nyilv\xE1ntart\xE1s\xE1ba");
-        else if (cl.okIndex.length > 0) {
-          const items = cl.okIndex.map((i) => ({ orderId: Number(batch[i]["orderId"]), valueHuf: Number(batch[i]["conversionValue"]) }));
-          try {
-            recorded += (await client2.ads.recordUploaded(items)).recorded ?? items.length;
-          } catch (err) {
-            ledgerErrors.push(`Haszno nyilv\xE1ntart\xE1s: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-      }
-      if (conversions.length > CONVERSION_BATCH_SIZE) process.stderr.write(`K\xF6teg k\xE9sz: eddig felt\xF6ltve ${uploaded}, kor\xE1bban m\xE1r fent ${alreadyUploaded}, hiba ${failed}
-`);
-    }
-    if (opts.dryRun) return;
-    const validateOnly = opts.validateOnly === true;
-    const errors = [...new Set(messages)].slice(0, 20);
-    emit(json, { validateOnly, uploaded, alreadyUploaded, failed, skipped, recorded, errors, ...ledgerErrors.length && { ledgerErrors }, ...aborted !== null && { aborted: true, abortReason: aborted } }, () => {
-      const parts = Object.entries(skipped).filter(([, n]) => n > 0).map(([k, n]) => `${SKIP_LABEL[k] ?? k}: ${n}`);
-      console.log(`${validateOnly ? "Valid\xE1lva (nem t\xF6lt\u0151d\xF6tt fel)" : "Felt\xF6ltve"}: ${uploaded} \xB7 kor\xE1bban m\xE1r felt\xF6ltve: ${alreadyUploaded} \xB7 r\xE9szleges hiba: ${failed} \xB7 kihagyva: ${skippedTotal}` + (parts.length ? ` (${parts.join(", ")})` : ""));
-      for (const m of [...new Set(messages)].slice(0, 10)) console.log(`  hiba: ${m}`);
-      for (const m of ledgerErrors) console.log(`  figyelem: ${m}`);
-      if (aborted !== null) console.log(`MEGSZAKADT \u2014 a tov\xE1bbi k\xF6tegek nem mentek el: ${aborted}`);
-    });
-    if (failed > 0 || aborted !== null || ledgerErrors.length > 0) exitCli(1);
-  }), "haszno ads conversions upload --action 123456789 --since 2026-12-01 --dry-run"));
-  conv.addCommand(addExample(new Command3("adjust").description("Felt\xF6lt\xF6tt konverzi\xF3k visszavon\xE1sa / \xE9rt\xE9k\xE9nek m\xF3dos\xEDt\xE1sa (storno, visszak\xFCld\xE9s, v\xE1ltozott profit) \u2014 \xEDr\xE1s a Google-be, sz\xFCks\xE9ges --yes").requiredOption("--action <conversionActionId>", "konverzi\xF3s m\u0171velet azonos\xEDt\xF3 (l\xE1sd: conversions setup)").requiredOption("--since <YYYY-MM-DD>", "ett\u0151l a napt\xF3l felt\xF6lt\xF6tt konverzi\xF3k (max. 90 napos tartom\xE1ny)").option("--until <YYYY-MM-DD>", "eddig a napig").option("--validate-only", "Google validateOnly: csak ellen\u0151riztet, nem m\xF3dos\xEDt").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").option("--dry-run", "csak ki\xEDrja a k\xE9r\xE9seket, nem k\xFCld a Google-nek").action(async (opts, cmd) => {
-    const json = isJson2(cmd);
-    requireId(opts.action, "a konverzi\xF3s m\u0171velet azonos\xEDt\xF3ja", json);
-    validateWindow(opts, json);
-    const ctx = resolveCtx(cmd.optsWithGlobals(), json);
-    let res;
-    try {
-      res = await client2.ads.listAdjustments({ since: opts.since, until: opts.until });
-    } catch (err) {
-      failCli(err, 1, { json });
-    }
-    const { adjustments, kept, skipped } = buildConversionAdjustments(ctx.customerId, opts.action, res.adjustments ?? []);
-    const validateOnly = opts.validateOnly === true;
-    const retractions = kept.filter((a) => a.type === "RETRACTION").length;
-    const restatements = kept.length - retractions;
-    if (adjustments.length === 0) {
-      const skippedTotal = Object.values(skipped).reduce((a, n) => a + n, 0);
-      emit(json, { adjusted: 0, alreadyAdjusted: 0, failed: 0, retractions: 0, restatements: 0, skipped, validateOnly }, () => console.log(skippedTotal ? `Nincs k\xFCldhet\u0151 m\xF3dos\xEDt\xE1s \u2014 de ${skippedTotal} kimaradt (${Object.entries(skipped).filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`).join(", ")}); ezek nem jutottak el a Google-h\xF6z.` : "Nincs m\xF3dos\xEDtand\xF3 konverzi\xF3."));
-      if (skippedTotal > 0) exitCli(1);
-      return;
-    }
-    let adjusted = 0;
-    let alreadyAdjusted = 0;
-    let failed = 0;
-    let recorded = 0;
-    let aborted = null;
-    const messages = [];
-    const ledgerErrors = [];
-    let first = true;
-    let offset = 0;
-    for (const batch of chunk(adjustments, CONVERSION_BATCH_SIZE)) {
-      const batchItems = kept.slice(offset, offset + batch.length);
-      offset += batch.length;
-      const body = { conversionAdjustments: batch, partialFailure: true };
-      if (validateOnly) body["validateOnly"] = true;
-      let out;
-      try {
-        out = await doWrite({
-          ctx,
-          json,
-          opts,
-          throws: true,
-          question: `${adjustments.length} konverzi\xF3 m\xF3dos\xEDt\xE1sa a Google Ads-ben (${retractions} visszavon\xE1s, ${restatements} \xE9rt\xE9km\xF3dos\xEDt\xE1s; m\u0171velet: ${opts.action})?`,
-          apiPath: `/customers/${ctx.customerId}:uploadConversionAdjustments`,
-          body,
-          skipConfirm: validateOnly || !first
-        });
-      } catch (e) {
-        if (!(e instanceof AdsCallError)) throw e;
-        if (first) failCli(e.message, 1, { json, code: e.code });
-        aborted = e.message;
-        break;
-      }
-      first = false;
-      if (out === void 0) continue;
-      const cl = classifyPartialFailure(out, "conversionAdjustments", batch.length);
-      adjusted += cl.added;
-      alreadyAdjusted += cl.existing;
-      failed += cl.failed;
-      messages.push(...cl.messages);
-      if (!validateOnly) {
-        if (cl.okIndex === null) ledgerErrors.push("a Google nem jel\xF6lte meg a hib\xE1s elemeket \u2014 a k\xF6teg nem ker\xFClt a Haszno nyilv\xE1ntart\xE1s\xE1ba");
-        else if (cl.okIndex.length > 0) {
-          const items = cl.okIndex.map((i) => {
-            const a = batchItems[i];
-            return a.type === "RESTATEMENT" ? { orderId: a.orderId, type: a.type, valueHuf: a.valueHuf } : { orderId: a.orderId, type: a.type };
-          });
-          try {
-            recorded += (await client2.ads.recordAdjusted(items)).recorded ?? items.length;
-          } catch (err) {
-            ledgerErrors.push(`Haszno nyilv\xE1ntart\xE1s: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-      }
-      if (adjustments.length > CONVERSION_BATCH_SIZE) process.stderr.write(`K\xF6teg k\xE9sz: eddig m\xF3dos\xEDtva ${adjusted}, kor\xE1bban m\xE1r ${alreadyAdjusted}, hiba ${failed}
-`);
-    }
-    if (opts.dryRun) return;
-    const errors = [...new Set(messages)].slice(0, 20);
-    emit(json, { validateOnly, adjusted, alreadyAdjusted, failed, retractions, restatements, skipped, recorded, errors, ...ledgerErrors.length && { ledgerErrors }, ...aborted !== null && { aborted: true, abortReason: aborted } }, () => {
-      console.log(`${validateOnly ? "Valid\xE1lva (nem m\xF3dosult)" : "M\xF3dos\xEDtva"}: ${adjusted} (visszavon\xE1s ${retractions}, \xE9rt\xE9km\xF3dos\xEDt\xE1s ${restatements}) \xB7 kor\xE1bban m\xE1r: ${alreadyAdjusted} \xB7 r\xE9szleges hiba: ${failed}`);
-      const skippedParts = Object.entries(skipped).filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`);
-      if (skippedParts.length) console.log(`  kimaradt (nem jutott el a Google-h\xF6z): ${skippedParts.join(", ")}`);
-      for (const m of errors.slice(0, 10)) console.log(`  hiba: ${m}`);
-      for (const m of ledgerErrors) console.log(`  figyelem: ${m}`);
-      if (aborted !== null) console.log(`MEGSZAKADT \u2014 a tov\xE1bbi k\xF6tegek nem mentek el: ${aborted}`);
-    });
-    if (failed > 0 || aborted !== null || ledgerErrors.length > 0 || Object.values(skipped).some((n) => n > 0)) exitCli(1);
-  }), "haszno ads conversions adjust --action 123456789 --since 2026-12-01 --dry-run"));
-  return conv;
-}
-function registerAdsCommands(program2, client2, version = "0.0.0") {
-  const ads = new Command3("ads").description("Google Ads kamp\xE1nyok be\xE1ll\xEDt\xE1sa \xE9s kezel\xE9se a helyi g\xE9pr\u0151l (a Google adatok nem hagyj\xE1k el a g\xE9pet)").option("--customer <id>", "Google Ads \xFCgyf\xE9lazonos\xEDt\xF3 (fel\xFCl\xEDrja a konfigot \xE9s a GOOGLE_ADS_CUSTOMER_ID-t)");
-  addExample(ads, "haszno ads setup --customer 123-456-7890 && haszno ads report --json");
-  ads.addHelpText("after", "\nHaszno-adatok \xE9s offline konverzi\xF3k:\n  haszno ads context --monthly-budget 150000      (.agents/product-marketing.md)\n  haszno ads sync-spend --days 30 --yes           (Shopping k\xF6lts\xE9g \u2192 Haszno)\n  haszno ads conversions upload --action <id> --since 2026-12-01 --yes\n  haszno ads conversions adjust --action <id> --since 2026-12-01 --yes   (storno / v\xE1ltozott profit)\n");
-  ads.addCommand(buildSetup());
-  ads.addCommand(buildStatus());
-  ads.addCommand(buildSkills());
-  ads.addCommand(buildAccount());
-  ads.addCommand(buildQuery());
-  ads.addCommand(buildCampaigns(client2));
-  ads.addCommand(buildBudgets());
-  ads.addCommand(buildKeywords());
-  ads.addCommand(buildReport());
-  ads.addCommand(buildContext(client2));
-  ads.addCommand(buildSyncSpend(client2));
-  ads.addCommand(buildConversions(client2));
-  ads.addCommand(buildMcp(client2, version));
-  program2.addCommand(ads);
-}
-
 // src/commands/video.ts
 import { spawn as spawn4 } from "child_process";
-import * as fs3 from "fs";
-import * as os2 from "os";
-import * as path3 from "path";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import { Option as Option2 } from "commander";
-import { put as put2 } from "@vercel/blob";
 var MAX_VIDEO_BYTES = 60 * 1024 * 1024;
 var VIDEO_MODELS = { seedance: "seedance_2_5", kling: "kling3_0_turbo", veo: "veo3_1" };
 var ASPECTS = ["9:16", "16:9", "1:1"];
@@ -11684,28 +9686,28 @@ var LOGIN_HINT = "A Higgsfield CLI nincs bejelentkezve. Futtasd: higgsfield auth
 var NO_CREDITS = "A Higgsfield-fi\xF3kodban nincs kredit (0). A vide\xF3gener\xE1l\xE1shoz Higgsfield-el\u0151fizet\xE9s kell: https://higgsfield.ai";
 var MissingBinaryError = class extends Error {
 };
-function resolveWindowsHiggsfield(env, existsSync6) {
+function resolveWindowsHiggsfield(env, existsSync4) {
   const allowCmdShim = (env.PATHEXT ?? ".CMD").split(";").some((ext) => ext.trim().toLowerCase() === ".cmd");
   for (const dir of (env.PATH ?? env.Path ?? "").split(";")) {
     const value = dir.trim().replace(/^"(.*)"$/, "$1");
     if (!value) continue;
-    const prefix = path3.win32.resolve(value);
-    const shim = path3.win32.join(prefix, "higgsfield");
-    if (existsSync6(`${shim}.exe`)) return { exe: `${shim}.exe` };
-    if (!existsSync6(shim) && !(allowCmdShim && existsSync6(`${shim}.cmd`))) continue;
-    const entry = path3.win32.join(prefix, "node_modules", "@higgsfield", "cli", "bin", "higgsfield.js");
-    if (existsSync6(entry)) return { entry };
+    const prefix = path.win32.resolve(value);
+    const shim = path.win32.join(prefix, "higgsfield");
+    if (existsSync4(`${shim}.exe`)) return { exe: `${shim}.exe` };
+    if (!existsSync4(shim) && !(allowCmdShim && existsSync4(`${shim}.cmd`))) continue;
+    const entry = path.win32.join(prefix, "node_modules", "@higgsfield", "cli", "bin", "higgsfield.js");
+    if (existsSync4(entry)) return { entry };
   }
   return void 0;
 }
-function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync6 = fs3.existsSync } = {}) {
+function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync4 = fs.existsSync } = {}) {
   return async (args, opts = {}) => {
-    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync6) : void 0;
+    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync4) : void 0;
     const entry = win?.entry;
     if (platform === "win32" && !win) {
       throw new PrereqError("A Higgsfield CLI Windows-ind\xEDt\xF3f\xE1jlja (higgsfield.js) nem tal\xE1lhat\xF3. Ellen\u0151rizd a PATH be\xE1ll\xEDt\xE1s\xE1t, vagy telep\xEDtsd \xFAjra: npm i -g @higgsfield/cli");
     }
-    return new Promise((resolve4, reject) => {
+    return new Promise((resolve2, reject) => {
       const child = spawn4(entry ? process.execPath : win?.exe ?? "higgsfield", entry ? [entry, ...args] : args, { stdio: ["ignore", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
@@ -11717,7 +9719,7 @@ function createHiggsfieldRunner({ platform = process.platform, env = process.env
         if (opts.stream) process.stderr.write(d);
       });
       child.on("error", (e) => reject(!entry && e.code === "ENOENT" ? new MissingBinaryError("higgsfield") : e));
-      child.on("close", (code) => resolve4({ code: code ?? 1, stdout, stderr }));
+      child.on("close", (code) => resolve2({ code: code ?? 1, stdout, stderr }));
     });
   };
 }
@@ -11814,14 +9816,17 @@ async function downloadVideo(url, fetchFn, dest) {
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length > MAX_VIDEO_BYTES) throw new Error(`A vide\xF3 t\xFAl nagy (${Math.round(buf.length / 1048576)} MB, max 60 MB).`);
   if (buf.toString("latin1", 4, 8) !== "ftyp") throw new Error("A let\xF6lt\xF6tt f\xE1jl nem MP4-vide\xF3.");
-  fs3.writeFileSync(dest, buf);
+  fs.writeFileSync(dest, buf);
   return buf.length;
 }
 function defaultDeps(http) {
   return {
     higgsfield: spawnHiggsfield,
     callTool: (name, args) => callMcpTool(name, args, http),
-    putBlob: (pathname, data, token) => put2(pathname, data, { access: "public", token, contentType: "video/mp4", addRandomSuffix: false }),
+    putBlob: async (pathname, data, token) => {
+      const { put: put2 } = await import("@vercel/blob");
+      return put2(pathname, data, { access: "public", token, contentType: "video/mp4", addRandomSuffix: false });
+    },
     fetchFn: fetch
   };
 }
@@ -11831,7 +9836,7 @@ async function createVideo(opts, deps, log) {
   if (opts.aspect && !ASPECTS.includes(opts.aspect)) throw new PrereqError(`Ismeretlen k\xE9par\xE1ny: ${opts.aspect}. V\xE1laszthat\xF3: ${ASPECTS.join(", ")}`);
   if (opts.duration && !/^[1-9]\d{0,2}$/.test(opts.duration)) throw new PrereqError("A --duration eg\xE9sz m\xE1sodperc legyen.");
   if (opts.product && !/^[1-9]\d*$/.test(opts.product)) throw new PrereqError("A --product eg\xE9sz azonos\xEDt\xF3 legyen.");
-  if (!isUrl(opts.image) && !fs3.existsSync(opts.image)) throw new PrereqError(`A k\xE9p nem tal\xE1lhat\xF3: ${opts.image}`);
+  if (!isUrl(opts.image) && !fs.existsSync(opts.image)) throw new PrereqError(`A k\xE9p nem tal\xE1lhat\xF3: ${opts.image}`);
   await ensureHiggsfield(deps.higgsfield);
   let declared;
   try {
@@ -11852,14 +9857,14 @@ async function createVideo(opts, deps, log) {
 ${gen.stdout.slice(0, 2e3)}`);
     throw new Error("A Higgsfield v\xE1lasz\xE1b\xF3l nem olvashat\xF3 ki a vide\xF3 c\xEDme.");
   }
-  const dir = fs3.mkdtempSync(path3.join(os2.tmpdir(), "haszno-video-"));
-  const file = path3.join(dir, "video.mp4");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "haszno-video-"));
+  const file = path.join(dir, "video.mp4");
   try {
     log("Vide\xF3 let\xF6lt\xE9se\u2026");
     const size = await downloadVideo(videoUrl, deps.fetchFn, file);
     log("Felt\xF6lt\xE9s a Haszno t\xE1rhelyre\u2026");
     const up = JSON.parse(await deps.callTool("haszno_marketing_video_upload_url", { filename: "video.mp4", contentType: "video/mp4", size }));
-    const blob = await deps.putBlob(up.pathname, fs3.readFileSync(file), up.clientToken);
+    const blob = await deps.putBlob(up.pathname, fs.readFileSync(file), up.clientToken);
     const registered = await deps.callTool("haszno_marketing_video_register", {
       blobUrl: blob.url,
       prompt: opts.prompt,
@@ -11877,7 +9882,7 @@ ${gen.stdout.slice(0, 2e3)}`);
     log(`A legener\xE1lt vide\xF3 (a kredit m\xE1r levonva) itt \xE9rhet\u0151 el: ${videoUrl}`);
     throw e;
   } finally {
-    fs3.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 function registerVideoCommands(program2, http, depsOverride) {
@@ -11949,11 +9954,11 @@ function options(command) {
 }
 function registerHelpCommands(program2) {
   program2.addHelpText("before", () => "Kezd\xE9shez: haszno help\nAgenteknek: haszno help --json\n");
-  program2.command("help [command...]").description("Gyors \xFAtmutat\xF3 \xE9s parancss\xFAg\xF3; agenteknek: --json").action((path4, _opts, cmd) => {
+  program2.command("help [command...]").description("Gyors \xFAtmutat\xF3 \xE9s parancss\xFAg\xF3; agenteknek: --json").action((path2, _opts, cmd) => {
     const json = cmd.optsWithGlobals().json === true;
     const canonical = [];
     let target2 = program2;
-    for (const part of path4) {
+    for (const part of path2) {
       const next = visibleCommands(target2).find((child) => child.name() === part || child.aliases().includes(part));
       if (!next) failCli("Ismeretlen parancs a s\xFAg\xF3ban. A parancslist\xE1hoz futtasd: haszno help", 2);
       canonical.push(next.name());
@@ -12002,7 +10007,7 @@ function registerHelpCommands(program2) {
 }
 
 // src/index.ts
-var program = new Command5().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
+var program = new Command3().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
 function argvFlag(name) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -12081,9 +10086,9 @@ if (diagnostics) {
   captureParserExit(program);
 }
 program.hook("preAction", (_owner, action) => {
-  const path4 = commandPath(action);
-  target = path4.join(".");
-  setCurrentCommandPath(`cli ${path4.join(" ")}`.trimEnd());
+  const path2 = commandPath(action);
+  target = path2.join(".");
+  setCurrentCommandPath(`cli ${path2.join(" ")}`.trimEnd());
 });
 async function run() {
   let result;
