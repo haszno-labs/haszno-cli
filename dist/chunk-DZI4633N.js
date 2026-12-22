@@ -17,6 +17,8 @@ var HasznoApiError = class extends Error {
   code;
   requestId;
   docs;
+  /** The server's Retry-After in milliseconds, uncapped. */
+  retryAfterMs;
 };
 function docsUrl(value) {
   return typeof value === "string" && value.startsWith("https://docs.haszno.com/") && !/[\s\p{Cc}\p{Cf}]/u.test(value) ? value : void 0;
@@ -68,7 +70,7 @@ function retryAfterMs(response) {
   const value = response.headers.get("retry-after")?.trim();
   if (!value) return void 0;
   const ms = /^\d+$/.test(value) ? Number(value) * 1e3 : Date.parse(value) - Date.now();
-  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_RETRY_AFTER_MS) : void 0;
+  return Number.isFinite(ms) ? Math.max(ms, 0) : void 0;
 }
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -112,7 +114,8 @@ async function request(method, path, body, opts) {
       clearTimeout(timer);
     }
     if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
-      retryAfter = retryAfterMs(response);
+      const asked = retryAfterMs(response);
+      retryAfter = asked === void 0 ? void 0 : Math.min(asked, MAX_RETRY_AFTER_MS);
       lastError = new HasznoApiError(response.status, `HTTP ${response.status}`);
       continue;
     }
@@ -134,7 +137,9 @@ async function request(method, path, body, opts) {
         if (hdr) requestId = hdr;
       }
       if (!read && response.status >= 500) message = uncertainWrite(message);
-      throw new HasznoApiError(response.status, message, code, requestId, docs);
+      const error = new HasznoApiError(response.status, message, code, requestId, docs);
+      error.retryAfterMs = retryAfterMs(response);
+      throw error;
     }
     try {
       const text = await response.text();
@@ -181,4 +186,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-KBIRXC2N.js.map
+//# sourceMappingURL=chunk-DZI4633N.js.map
