@@ -210,13 +210,14 @@ export function createAdsMcpServer(client: HasznoClient, version: string): McpSe
     const current = await readBudget(ctx, bid, true)
     requireDailyBudget(current, true)
     const maxDaily = resolveMaxDaily(true, monthlyBudgetFor(ctx.customerId))
-    const guard = refuseGuard(evaluateBudgetGuard({
+    const guard = evaluateBudgetGuard({
       oldMicros: current.amountMicros, newMicros: micros, shared: current.shared, sharedCampaigns: current.campaigns, maxDaily,
-    }))
+    })
     // The 3× rule looks at one step only: without a cap, repeated calls could raise the budget without limit.
     if (!maxDaily && BigInt(micros) > BigInt(current.amountMicros)) {
       throw new ToolError('budget_cap_missing', 'Nincs beállítva felső korlát, ezért MCP-n keresztül a napi keret nem emelhető. Állítson be egyet egy ember: haszno ads setup --customer <id> --monthly-budget <n>.', { guard })
     }
+    refuseGuard(guard)
     const apiPath = `/customers/${ctx.customerId}/campaignBudgets:mutate`
     const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaignBudgets/${bid}`, amountMicros: micros }, updateMask: 'amount_micros' }] }
     if (!run) return dryRun(ctx, { action: 'budget_update', budgetId: bid, old: guard.old, new: guard.new, multiplier: guard.multiplier, summary: guardLabel(guard) }, apiPath, body, guard)

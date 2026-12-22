@@ -271,8 +271,8 @@ describe('budget guard over MCP (no force)', () => {
 
   it('without a cap refuses every increase, but allows a decrease', async () => {
     delete process.env['HASZNO_ADS_MAX_DAILY_BUDGET']
-    for (const execute of [false, true]) {
-      expect((await call('ads_budget_update', { budgetId: '55', amount: 1500, execute })).data.error).toBe('budget_cap_missing')
+    for (const execute of [false, true]) for (const amount of [1500, 5000]) {
+      expect((await call('ads_budget_update', { budgetId: '55', amount, execute })).data.error).toBe('budget_cap_missing')
     }
     expect(writeCalls()).toHaveLength(0)
     expect((await call('ads_budget_update', { budgetId: '55', amount: 800, execute: true })).isError).toBe(false)
@@ -283,6 +283,9 @@ describe('budget guard over MCP (no force)', () => {
     const on = await call('ads_campaign_enable', { campaignId: '7', execute: true })
     expect(on.data.error).toBe('budget_guard')
     expect(on.data.violations[0].code).toBe('not_daily')
+    expect((await call('ads_budget_update', { budgetId: '55', amount: 100, execute: true })).data.error).toBe('budget_not_daily')
+    budgetIsTotal = false
+    budgetMicros = '0'
     expect((await call('ads_budget_update', { budgetId: '55', amount: 100, execute: true })).data.error).toBe('budget_not_daily')
     expect(writeCalls()).toHaveLength(0)
   })

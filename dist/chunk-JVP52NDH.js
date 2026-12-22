@@ -563,7 +563,7 @@ async function readBudget(ctx, budgetId, json) {
     const cr = await gaqlRows(ctx, `SELECT campaign.id, campaign.name FROM campaign WHERE campaign_budget.id = ${budgetId} AND campaign.status != 'REMOVED'`, json);
     campaigns = cr.map((r) => `${r.campaign?.name ?? ""} (#${r.campaign?.id ?? "?"})`);
   }
-  return { budgetId, amountMicros: String(b.amountMicros ?? "0"), daily: b.amountMicros !== void 0 && b.amountMicros !== null, shared, campaigns };
+  return { budgetId, amountMicros: String(b.amountMicros ?? "0"), daily: Number(b.amountMicros ?? 0) > 0, shared, campaigns };
 }
 function requireDailyBudget(b, json) {
   if (!b.daily) failCli(`Hiba: a(z) ${b.budgetId} nem napi, hanem teljes id\u0151szakra sz\xF3l\xF3 k\xF6lts\xE9gkeret. Ezt a Google Ads fel\xFClet\xE9n m\xF3dos\xEDtsd.`, 1, { json, code: "budget_not_daily" });
@@ -1253,7 +1253,7 @@ function chunk(arr, size) {
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
   return out;
 }
-var ALREADY_THERE_CODE = /ALREADY_EXIST|ALREADY_IN_USE|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/;
+var ALREADY_THERE_CODE = /ALREADY_EXIST|ORDER_ID_ALREADY_IN_USE|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/;
 var ALREADY_THERE_MSG = /already (exist|been|retracted|restated)|duplicate/i;
 function classifyPartialFailure(resp, field, total) {
   const r = resp ?? {};
@@ -1683,7 +1683,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-IWUGNLWD.js");
+    const { runAdsMcp } = await import("./ads-mcp-N6ISSUV3.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -1748,4 +1748,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-5O62JCYV.js.map
+//# sourceMappingURL=chunk-JVP52NDH.js.map

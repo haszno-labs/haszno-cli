@@ -514,7 +514,7 @@ export async function readBudget(ctx: AdsCtx, budgetId: string, json: boolean): 
     const cr = await gaqlRows(ctx, `SELECT campaign.id, campaign.name FROM campaign WHERE campaign_budget.id = ${budgetId} AND campaign.status != 'REMOVED'`, json)
     campaigns = cr.map((r) => `${r.campaign?.name ?? ''} (#${r.campaign?.id ?? '?'})`)
   }
-  return { budgetId, amountMicros: String(b.amountMicros ?? '0'), daily: b.amountMicros !== undefined && b.amountMicros !== null, shared, campaigns }
+  return { budgetId, amountMicros: String(b.amountMicros ?? '0'), daily: Number(b.amountMicros ?? 0) > 0, shared, campaigns }
 }
 
 /** A total budget has no daily amount to change, and the guard could not compare it. */
@@ -1301,7 +1301,7 @@ export function chunk<T>(arr: T[], size: number): T[][] {
   return out
 }
 
-const ALREADY_THERE_CODE = /ALREADY_EXIST|ALREADY_IN_USE|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/
+const ALREADY_THERE_CODE = /ALREADY_EXIST|ORDER_ID_ALREADY_IN_USE|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/
 const ALREADY_THERE_MSG = /already (exist|been|retracted|restated)|duplicate/i
 
 export interface PartialOutcome {
