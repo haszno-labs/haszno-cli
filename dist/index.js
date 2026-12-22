@@ -594,7 +594,11 @@ function pickFields(data, fields) {
     const whole = paths.filter(([path2]) => !path2.length);
     for (const [, field] of whole) found.add(field);
     if (whole.length) return value2;
-    if (Array.isArray(value2)) return value2.map((entry) => project(entry, paths));
+    if (value2 === null || Array.isArray(value2) && !value2.length) {
+      for (const [, field] of paths) found.add(field);
+      return value2;
+    }
+    if (Array.isArray(value2)) return value2.map((entry) => project(entry, paths)).filter((entry) => entry !== void 0);
     if (!isRecord(value2)) return void 0;
     const result = {};
     for (const key of new Set(paths.map(([path2]) => path2[0]))) {
@@ -618,12 +622,16 @@ function pickFields(data, fields) {
     const rest = fields.filter((field) => !has(data, field));
     const lists = Object.entries(data).filter((entry) => Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isRecord) && !own.some((field) => field.split(".")[0] === entry[0]));
     const inItems = lists.filter(([, items]) => items.some((item) => rest.some((field) => has(item, field))));
-    if (inItems.length || !own.length && lists.length) {
-      const simple = Object.entries(data).filter(([, entry]) => typeof entry !== "object" || entry === null);
-      const picked = (own.length ? inItems : lists).map(([key, items]) => [key, items.map(pick)]);
-      value = { ...own.length ? pick(data) : Object.fromEntries(simple), ...Object.fromEntries(picked) };
-    } else if (!own.length && isEmptyPage(data)) value = data;
-    else value = pick(data);
+    const picked = inItems.length ? inItems : own.length ? [] : lists;
+    const page = picked.length > 0 || isEmptyPage(data);
+    if (page && !picked.length) for (const field of rest) found.add(field);
+    const result = own.length || !page ? pick(data) : {};
+    for (const [key, entry] of Object.entries(data)) {
+      if (picked.some(([name]) => name === key)) result[key] = entry.map(pick);
+      else if (Array.isArray(entry) && !entry.length && rest.length) result[key] = entry;
+      else if (page && !own.length && (typeof entry !== "object" || entry === null || inItems.length && Array.isArray(entry))) result[key] = entry;
+    }
+    value = result;
   }
   return { value, missing: records ? fields.filter((field) => !found.has(field)) : [], available: [...available] };
 }

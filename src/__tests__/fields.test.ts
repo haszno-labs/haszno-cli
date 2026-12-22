@@ -38,7 +38,19 @@ describe('pickFields', () => {
   })
   it('tells an empty page from a record with an empty list', () => {
     expect(pickFields({ items: [], total: 0 }, ['id'])).toMatchObject({ value: { items: [], total: 0 }, missing: [] })
-    expect(pickFields({ name: 'A', tags: [] }, ['nmae'])).toMatchObject({ value: {}, missing: ['nmae'] })
+    expect(pickFields({ items: [], total: 0 }, ['id', 'total'])).toMatchObject({ value: { items: [], total: 0 }, missing: [] })
+    expect(pickFields({ items: [], status: 'ok' }, ['id']).value).toEqual({ items: [] })
+    expect(pickFields({ name: 'A', tags: [] }, ['nmae']).missing).toEqual(['nmae'])
+    expect(pickFields({ name: 'A', tags: [] }, ['name'])).toMatchObject({ value: { name: 'A' }, missing: [] })
+  })
+  it('does not empty lists that have none of the names', () => {
+    const errors = [{ code: 'X', message: 'failed' }]
+    expect(pickFields({ items: [{ id: 1, a: 1 }], errors }, ['id']).value).toEqual({ items: [{ id: 1 }], errors })
+  })
+  it('treats an empty nested value as empty, not as a wrong name', () => {
+    expect(pickFields({ id: 7, items: [] }, ['id', 'items.sku'])).toMatchObject({ value: { id: 7, items: [] }, missing: [] })
+    expect(pickFields([{ current: null }], ['current.marginPct'])).toMatchObject({ value: [{ current: null }], missing: [] })
+    expect(pickFields([{ tags: ['a', 'b'] }], ['tags.x'])).toMatchObject({ value: [{ tags: [] }], missing: ['tags.x'] })
   })
   it('keeps null values and ignores inherited names', () => {
     expect(pickFields([{ id: null }], ['id']).value).toEqual([{ id: null }])

@@ -27,7 +27,12 @@ export function pickFields(data: unknown, fields: string[]): { value: unknown; m
     const whole = paths.filter(([path]) => !path.length)
     for (const [, field] of whole) found.add(field)
     if (whole.length) return value
-    if (Array.isArray(value)) return value.map((entry) => project(entry, paths))
+    if (value === null || (Array.isArray(value) && !value.length)) {
+      // Nothing in it, which does not mean that the name is wrong.
+      for (const [, field] of paths) found.add(field)
+      return value
+    }
+    if (Array.isArray(value)) return value.map((entry) => project(entry, paths)).filter((entry) => entry !== undefined)
     if (!isRecord(value)) return undefined
     const result: Json = {}
     for (const key of new Set(paths.map(([path]) => path[0]!))) {
@@ -53,12 +58,18 @@ export function pickFields(data: unknown, fields: string[]): { value: unknown; m
     const lists = Object.entries(data).filter((entry): entry is [string, Json[]] =>
       Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isRecord) && !own.some((field) => field.split('.')[0] === entry[0]))
     const inItems = lists.filter(([, items]) => items.some((item) => rest.some((field) => has(item, field))))
-    if (inItems.length || (!own.length && lists.length)) {
-      const simple = Object.entries(data).filter(([, entry]) => typeof entry !== 'object' || entry === null)
-      const picked = (own.length ? inItems : lists).map(([key, items]) => [key, items.map(pick)])
-      value = { ...(own.length ? pick(data) as Json : Object.fromEntries(simple)), ...Object.fromEntries(picked) }
-    } else if (!own.length && isEmptyPage(data)) value = data
-    else value = pick(data)
+    const picked = inItems.length ? inItems : own.length ? [] : lists
+    const page = picked.length > 0 || isEmptyPage(data)
+    if (page && !picked.length) for (const field of rest) found.add(field)
+    const result = own.length || !page ? pick(data) as Json : {}
+    for (const [key, entry] of Object.entries(data)) {
+      if (picked.some(([name]) => name === key)) result[key] = (entry as Json[]).map(pick)
+      // Scripts read `.items` of an empty page too.
+      else if (Array.isArray(entry) && !entry.length && rest.length) result[key] = entry
+      // Next to the items: simple values, and lists without any of the names, such as errors.
+      else if (page && !own.length && (typeof entry !== 'object' || entry === null || (inItems.length && Array.isArray(entry)))) result[key] = entry
+    }
+    value = result
   }
   // An empty list says nothing about which fields exist.
   return { value, missing: records ? fields.filter((field) => !found.has(field)) : [], available: [...available] }
