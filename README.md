@@ -17,10 +17,16 @@
 
 ```bash
 # Install all three haszno-labs packages at once with the shared installer:
-npx haszno-install
+curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/main/install.sh | bash
 ```
 
 ### Manual installation
+
+```bash
+npm install -g @haszno/cli
+```
+
+Or the newest source from GitHub:
 
 ```bash
 npm install -g github:haszno-labs/haszno-cli
