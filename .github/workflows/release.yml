@@ -15,7 +15,7 @@ jobs:
       archive: ${{ steps.decide.outputs.archive }}
       name: ${{ steps.decide.outputs.name }}
       ver: ${{ steps.decide.outputs.ver }}
-      published_version: ${{ steps.decide.outputs.published_version }}
+      sha512: ${{ steps.decide.outputs.sha512 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,7 +51,7 @@ jobs:
           echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
-          echo "published_version=$PUBLISHED_VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha512=$(sha512sum "$ARCHIVE" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
         env:
           BEFORE: ${{ github.event.before }}
       - uses: actions/upload-artifact@v4
@@ -93,7 +93,10 @@ jobs:
       - name: Publish packed archive to npm
         id: publish
         run: |
-          if [ "$VER" = "$PUBLISHED_VERSION" ]; then
+          # The test job ran third-party code, so make sure this is still the archive that was packed.
+          echo "$SHA512  ./$ARCHIVE" | sha512sum --check
+          # Ask npm again: when only this job is run again, an earlier attempt may have published it.
+          if npm view "$NAME@$VER" version >/dev/null 2>&1; then
             echo "$NAME@$VER is already on npm — checking its archive"
           else
             npm publish "./$ARCHIVE" --access public --ignore-scripts
@@ -114,7 +117,7 @@ jobs:
           NAME: ${{ needs.pack.outputs.name }}
           VER: ${{ needs.pack.outputs.ver }}
           ARCHIVE: ${{ needs.pack.outputs.archive }}
-          PUBLISHED_VERSION: ${{ needs.pack.outputs.published_version }}
+          SHA512: ${{ needs.pack.outputs.sha512 }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - uses: actions/upload-artifact@v4
         if: steps.publish.outputs.tag != ''
