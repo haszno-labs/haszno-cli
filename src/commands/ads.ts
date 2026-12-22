@@ -1353,7 +1353,7 @@ export function buildConversionAdjustments(
 ): { adjustments: Array<Record<string, unknown>>; kept: AdAdjustment[]; skipped: { badDate: number; badValue: number } } {
   const adjustments: Array<Record<string, unknown>> = []
   const kept: AdAdjustment[] = []
-  const skipped = { badDate: 0, badValue: 0 }
+  const skipped = { badDate: 0, badValue: 0 } // badDate stays 0; kept for readers of the JSON output
   const adjustmentDateTime = formatConversionDateTime(now.toISOString())!
   for (const a of items) {
     const row: Record<string, unknown> = {
@@ -1361,11 +1361,8 @@ export function buildConversionAdjustments(
       adjustmentType: a.type,
       adjustmentDateTime,
     }
-    if (a.gclid) {
-      const dt = formatConversionDateTime(a.conversionDateTime)
-      if (!dt) { skipped.badDate++; continue }
-      row['gclidDateTimePair'] = { gclid: a.gclid, conversionDateTime: dt }
-    }
+    // Every conversion is uploaded with an orderId, so Google needs that orderId here. gclidDateTimePair is only for
+    // conversions reported without one.
     row['orderId'] = String(a.orderId)
     if (a.type === 'RESTATEMENT') {
       if (typeof a.valueHuf !== 'number' || !Number.isFinite(a.valueHuf) || a.valueHuf <= 0) { skipped.badValue++; continue }

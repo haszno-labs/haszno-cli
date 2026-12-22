@@ -809,19 +809,20 @@ describe('ads conversions', () => {
     const adj = (o: Record<string, unknown> = {}) => ({ orderId: 1, gclid: 'G1', gbraid: null, wbraid: null, conversionDateTime: '2026-12-10T14:03:00.000Z', type: 'RESTATEMENT', valueHuf: 3900, previousValueHuf: 4250, currency: 'HUF', ...o })
     const adjArgs = ['conversions', 'adjust', '--customer', '1234567890', '--action', '55', '--since', '2026-12-01']
 
-    it('payload shape: RETRACTION has no restatementValue, gclidDateTimePair only with gclid, UTC datetime', () => {
+    it('payload shape: identified by orderId only, RETRACTION has no restatementValue, UTC datetime', () => {
       const now = new Date('2026-12-11T08:05:09.500Z')
       const { adjustments, kept } = buildConversionAdjustments('1234567890', '55', [
         adj(), adj({ orderId: 2, type: 'RETRACTION', valueHuf: undefined }), adj({ orderId: 3, gclid: null, gbraid: 'B' }),
+        adj({ orderId: 4, type: 'RETRACTION', valueHuf: undefined, conversionDateTime: 'not a date' }),
       ] as never, now)
-      expect(kept).toHaveLength(3)
+      expect(kept).toHaveLength(4) // the click date is not needed to adjust by orderId
       expect(adjustments[0]).toEqual({
         conversionAction: 'customers/1234567890/conversionActions/55', adjustmentType: 'RESTATEMENT', adjustmentDateTime: '2026-12-11 08:05:09+00:00',
-        gclidDateTimePair: { gclid: 'G1', conversionDateTime: '2026-12-10 14:03:00+00:00' }, orderId: '1', restatementValue: { adjustedValue: 3900, currencyCode: 'HUF' },
+        orderId: '1', restatementValue: { adjustedValue: 3900, currencyCode: 'HUF' },
       })
       expect(adjustments[1]).not.toHaveProperty('restatementValue')
       expect(adjustments[1]).toMatchObject({ adjustmentType: 'RETRACTION', orderId: '2' })
-      expect(adjustments[2]).not.toHaveProperty('gclidDateTimePair')
+      for (const row of adjustments) expect(row).not.toHaveProperty('gclidDateTimePair')
       expect(adjustments[2]).toMatchObject({ orderId: '3' })
     })
 
