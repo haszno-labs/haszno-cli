@@ -17,12 +17,15 @@
 
 ```bash
 # A három haszno-labs csomag egyszerre telepíthető a megosztott installer szkripttel:
-npx haszno-install
+curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/main/install.sh | bash
 ```
 
 ### Kézi telepítés
 
 ```bash
+npm install -g @haszno/cli
+
+# vagy a legfrissebb forrás:
 npm install -g github:haszno-labs/haszno-cli
 ```
 
