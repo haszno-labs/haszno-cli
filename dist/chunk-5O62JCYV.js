@@ -563,7 +563,10 @@ async function readBudget(ctx, budgetId, json) {
     const cr = await gaqlRows(ctx, `SELECT campaign.id, campaign.name FROM campaign WHERE campaign_budget.id = ${budgetId} AND campaign.status != 'REMOVED'`, json);
     campaigns = cr.map((r) => `${r.campaign?.name ?? ""} (#${r.campaign?.id ?? "?"})`);
   }
-  return { budgetId, amountMicros: String(b.amountMicros ?? "0"), shared, campaigns };
+  return { budgetId, amountMicros: String(b.amountMicros ?? "0"), daily: b.amountMicros !== void 0 && b.amountMicros !== null, shared, campaigns };
+}
+function requireDailyBudget(b, json) {
+  if (!b.daily) failCli(`Hiba: a(z) ${b.budgetId} nem napi, hanem teljes id\u0151szakra sz\xF3l\xF3 k\xF6lts\xE9gkeret. Ezt a Google Ads fel\xFClet\xE9n m\xF3dos\xEDtsd.`, 1, { json, code: "budget_not_daily" });
 }
 function buildCreateBody(customerId, p, validateOnly = false) {
   const c = `customers/${customerId}`;
@@ -652,29 +655,31 @@ function buildSetup() {
     if (!o.customer) failCli("Hiba: --customer <id> megad\xE1sa k\xF6telez\u0151 (10 sz\xE1mjegy).", 2, { json });
     const customerId = normalizeCustomerId(o.customer);
     if (!customerId) failCli("Hiba: az \xFCgyf\xE9lazonos\xEDt\xF3 10 sz\xE1mjegy legyen (k\xF6t\u0151jellel is j\xF3).", 2, { json });
-    let loginCustomerId;
+    const saved = readConfig();
+    const prevCfg = saved.customerId === customerId ? saved : {};
+    let loginCustomerId = o.loginCustomer === void 0 ? prevCfg.loginCustomerId : void 0;
     if (o.loginCustomer) {
       loginCustomerId = normalizeCustomerId(o.loginCustomer) ?? void 0;
       if (!loginCustomerId) failCli("Hiba: a --login-customer 10 sz\xE1mjegy legyen.", 2, { json });
     }
-    const prevCfg = readConfig();
-    let monthlyBudget = prevCfg.customerId === customerId ? prevCfg.monthlyBudget : void 0;
+    const projectId = o.project === void 0 ? prevCfg.projectId : o.project || void 0;
+    let monthlyBudget = prevCfg.monthlyBudget;
     if (o.monthlyBudget !== void 0) {
       monthlyBudget = Number(o.monthlyBudget);
       if (o.monthlyBudget.trim() === "" || !Number.isFinite(monthlyBudget) || monthlyBudget <= 0) failCli("Hiba: --monthly-budget pozit\xEDv sz\xE1m legyen.", 2, { json });
     }
-    const cfg = { customerId, ...loginCustomerId && { loginCustomerId }, ...o.project && { projectId: o.project }, ...typeof monthlyBudget === "number" && monthlyBudget > 0 && { monthlyBudget } };
+    const cfg = { customerId, ...loginCustomerId && { loginCustomerId }, ...projectId && { projectId }, ...typeof monthlyBudget === "number" && monthlyBudget > 0 && { monthlyBudget } };
     writeConfig(cfg);
     let accessible = null;
     if (o.check !== false) {
-      const ctx = { customerId, loginCustomerId, projectId: process.env["GOOGLE_CLOUD_PROJECT"] || o.project };
+      const ctx = { customerId, loginCustomerId, projectId: process.env["GOOGLE_CLOUD_PROJECT"] || projectId };
       if (!json) console.error(`Be\xE1ll\xEDt\xE1s mentve: ${adsConfigPath()} \u2014 ellen\u0151rz\xE9s\u2026`);
       const rows = await gaqlRows(ctx, "SELECT customer.id FROM customer LIMIT 1", json);
       accessible = rows.length > 0;
     }
     emit(json, { configPath: adsConfigPath(), config: cfg, accessible }, () => {
       console.log(`Be\xE1ll\xEDt\xE1s mentve: ${adsConfigPath()}`);
-      console.log(`\xDCgyf\xE9l: ${customerId}${loginCustomerId ? `  (manager: ${loginCustomerId})` : ""}${o.project ? `  projekt: ${o.project}` : ""}`);
+      console.log(`\xDCgyf\xE9l: ${customerId}${loginCustomerId ? `  (manager: ${loginCustomerId})` : ""}${projectId ? `  projekt: ${projectId}` : ""}`);
       if (accessible === true) console.log("Ellen\u0151rz\xE9s: az \xFCgyf\xE9l el\xE9rhet\u0151 \u2713");
       else if (accessible === false) console.log("Ellen\u0151rz\xE9s: ez az \xFCgyf\xE9l NEM szerepel az el\xE9rhet\u0151 fi\xF3kok k\xF6z\xF6tt \u2014 n\xE9zd meg a --login-customer / jogosults\xE1gokat.");
       else console.log("Ellen\u0151rz\xE9s kihagyva (--no-check).");
@@ -796,13 +801,15 @@ async function campaignEnableGuard(ctx, id, json) {
   if (!rows[0]) failCli(`Hiba: a(z) #${id} kamp\xE1ny nem tal\xE1lhat\xF3.`, 1, { json, code: "campaign_not_found" });
   if (budgetId === void 0) failCli(`Hiba: a(z) #${id} kamp\xE1ny k\xF6lts\xE9gkerete nem olvashat\xF3.`, 1, { json, code: "budget_not_found" });
   const b = await readBudget(ctx, String(budgetId), json);
-  return evaluateBudgetGuard({
+  const guard = evaluateBudgetGuard({
     oldMicros: b.amountMicros,
     newMicros: b.amountMicros,
     shared: b.shared,
     sharedCampaigns: b.campaigns,
     maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId))
   });
+  if (!b.daily) guard.violations.push({ code: "not_daily", message: "teljes id\u0151szakra sz\xF3l\xF3 k\xF6lts\xE9gkeret, ez\xE9rt a napi fels\u0151 korl\xE1t nem ellen\u0151rizhet\u0151" });
+  return guard;
 }
 function shapeCampaignList(rows) {
   return rows.map((r) => ({
@@ -1007,6 +1014,7 @@ function buildBudgets() {
     if (micros === null || BigInt(micros) <= 0n) failCli("Hiba: --amount pozit\xEDv, tizedesponttal \xEDrt sz\xE1m legyen (max 6 tizedes).", 2, { json });
     const ctx = resolveCtx(cmd.optsWithGlobals(), json);
     const current = await readBudget(ctx, budgetId, json);
+    requireDailyBudget(current, json);
     const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
       oldMicros: current.amountMicros,
       newMicros: micros,
@@ -1245,7 +1253,7 @@ function chunk(arr, size) {
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
   return out;
 }
-var ALREADY_THERE_CODE = /ALREADY_EXIST|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/;
+var ALREADY_THERE_CODE = /ALREADY_EXIST|ALREADY_IN_USE|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/;
 var ALREADY_THERE_MSG = /already (exist|been|retracted|restated)|duplicate/i;
 function classifyPartialFailure(resp, field, total) {
   const r = resp ?? {};
@@ -1309,7 +1317,7 @@ function buildConversionAdjustments(customerId, actionId, items, now = /* @__PUR
   }
   return { adjustments, kept, skipped };
 }
-var ALREADY_UPLOADED_CODES = /* @__PURE__ */ new Set(["CLICK_CONVERSION_ALREADY_EXISTS", "DUPLICATE_CLICK_CONVERSION_IN_REQUEST", "DUPLICATE_ORDER_ID"]);
+var ALREADY_UPLOADED_CODES = /* @__PURE__ */ new Set(["CLICK_CONVERSION_ALREADY_EXISTS", "ORDER_ID_ALREADY_IN_USE", "DUPLICATE_CLICK_CONVERSION_IN_REQUEST", "DUPLICATE_ORDER_ID"]);
 function parsePartialFailure(resp, batchLen) {
   const r = resp ?? {};
   const err = r.partialFailureError;
@@ -1675,7 +1683,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-NITR4RYK.js");
+    const { runAdsMcp } = await import("./ads-mcp-IWUGNLWD.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -1717,6 +1725,7 @@ export {
   evaluateBudgetGuard,
   guardLabel,
   readBudget,
+  requireDailyBudget,
   fetchPerf,
   campaignEnableGuard,
   shapeCampaignList,
@@ -1739,4 +1748,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-3AZ55XOH.js.map
+//# sourceMappingURL=chunk-5O62JCYV.js.map

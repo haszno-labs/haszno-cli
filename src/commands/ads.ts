@@ -422,7 +422,7 @@ export const BUDGET_MULTIPLIER_LIMIT = 3
 export const DAYS_PER_MONTH = 30.4
 
 export interface MaxDaily { micros: bigint; source: 'env' | 'monthlyBudget' }
-export interface BudgetGuardViolation { code: 'multiplier' | 'max_daily' | 'shared'; message: string }
+export interface BudgetGuardViolation { code: 'multiplier' | 'max_daily' | 'shared' | 'not_daily'; message: string }
 export interface BudgetGuardResult {
   oldMicros: string | null
   newMicros: string
@@ -501,7 +501,8 @@ export function enforceBudgetGuard(json: boolean, g: BudgetGuardResult, force: b
   return { ...g, forced: true }
 }
 
-export interface BudgetInfo { budgetId: string; amountMicros: string; shared: boolean; campaigns: string[] }
+/** `daily` is false for a budget with a total amount for a period: Google then sends no daily amount to check. */
+export interface BudgetInfo { budgetId: string; amountMicros: string; daily: boolean; shared: boolean; campaigns: string[] }
 
 export async function readBudget(ctx: AdsCtx, budgetId: string, json: boolean): Promise<BudgetInfo> {
   const rows = await gaqlRows(ctx, `SELECT campaign_budget.id, campaign_budget.amount_micros, campaign_budget.explicitly_shared FROM campaign_budget WHERE campaign_budget.id = ${budgetId}`, json)
@@ -513,7 +514,12 @@ export async function readBudget(ctx: AdsCtx, budgetId: string, json: boolean): 
     const cr = await gaqlRows(ctx, `SELECT campaign.id, campaign.name FROM campaign WHERE campaign_budget.id = ${budgetId} AND campaign.status != 'REMOVED'`, json)
     campaigns = cr.map((r) => `${r.campaign?.name ?? ''} (#${r.campaign?.id ?? '?'})`)
   }
-  return { budgetId, amountMicros: String(b.amountMicros ?? '0'), shared, campaigns }
+  return { budgetId, amountMicros: String(b.amountMicros ?? '0'), daily: b.amountMicros !== undefined && b.amountMicros !== null, shared, campaigns }
+}
+
+/** A total budget has no daily amount to change, and the guard could not compare it. */
+export function requireDailyBudget(b: BudgetInfo, json: boolean): void {
+  if (!b.daily) failCli(`Hiba: a(z) ${b.budgetId} nem napi, hanem teljes időszakra szóló költségkeret. Ezt a Google Ads felületén módosítsd.`, 1, { json, code: 'budget_not_daily' })
 }
 
 // ---------------------------------------------------------------------------
@@ -627,24 +633,27 @@ function buildSetup(): Command {
       if (!o.customer) failCli('Hiba: --customer <id> megadása kötelező (10 számjegy).', 2, { json })
       const customerId = normalizeCustomerId(o.customer)
       if (!customerId) failCli('Hiba: az ügyfélazonosító 10 számjegy legyen (kötőjellel is jó).', 2, { json })
-      let loginCustomerId: string | undefined
+      // Saved settings belong to one account: a new setup keeps what is not given again, switching --customer drops them.
+      // An empty value (--login-customer "") clears a setting.
+      const saved = readConfig()
+      const prevCfg: Partial<AdsConfig> = saved.customerId === customerId ? saved : {}
+      let loginCustomerId = o.loginCustomer === undefined ? prevCfg.loginCustomerId : undefined
       if (o.loginCustomer) {
         loginCustomerId = normalizeCustomerId(o.loginCustomer) ?? undefined
         if (!loginCustomerId) failCli('Hiba: a --login-customer 10 számjegy legyen.', 2, { json })
       }
-      const prevCfg = readConfig()
-      // A cap belongs to one account (and its currency): switching --customer drops it unless given again.
-      let monthlyBudget = prevCfg.customerId === customerId ? prevCfg.monthlyBudget : undefined
+      const projectId = o.project === undefined ? prevCfg.projectId : o.project || undefined
+      let monthlyBudget = prevCfg.monthlyBudget
       if (o.monthlyBudget !== undefined) {
         monthlyBudget = Number(o.monthlyBudget)
         if (o.monthlyBudget.trim() === '' || !Number.isFinite(monthlyBudget) || monthlyBudget <= 0) failCli('Hiba: --monthly-budget pozitív szám legyen.', 2, { json })
       }
-      const cfg: AdsConfig = { customerId, ...(loginCustomerId && { loginCustomerId }), ...(o.project && { projectId: o.project }), ...(typeof monthlyBudget === 'number' && monthlyBudget > 0 && { monthlyBudget }) }
+      const cfg: AdsConfig = { customerId, ...(loginCustomerId && { loginCustomerId }), ...(projectId && { projectId }), ...(typeof monthlyBudget === 'number' && monthlyBudget > 0 && { monthlyBudget }) }
       writeConfig(cfg)
 
       let accessible: boolean | null = null
       if (o.check !== false) {
-        const ctx: AdsCtx = { customerId, loginCustomerId, projectId: process.env['GOOGLE_CLOUD_PROJECT'] || o.project }
+        const ctx: AdsCtx = { customerId, loginCustomerId, projectId: process.env['GOOGLE_CLOUD_PROJECT'] || projectId }
         // A GAQL read on the customer itself also works for client accounts reached through a manager (MCC),
         // which customers:listAccessibleCustomers does not list.
         // API / token errors are reported by failCli (exit 1) with Google's message; the config is already saved.
@@ -654,7 +663,7 @@ function buildSetup(): Command {
       }
       emit(json, { configPath: adsConfigPath(), config: cfg, accessible }, () => {
         console.log(`Beállítás mentve: ${adsConfigPath()}`)
-        console.log(`Ügyfél: ${customerId}${loginCustomerId ? `  (manager: ${loginCustomerId})` : ''}${o.project ? `  projekt: ${o.project}` : ''}`)
+        console.log(`Ügyfél: ${customerId}${loginCustomerId ? `  (manager: ${loginCustomerId})` : ''}${projectId ? `  projekt: ${projectId}` : ''}`)
         if (accessible === true) console.log('Ellenőrzés: az ügyfél elérhető ✓')
         else if (accessible === false) console.log('Ellenőrzés: ez az ügyfél NEM szerepel az elérhető fiókok között — nézd meg a --login-customer / jogosultságokat.')
         else console.log('Ellenőrzés kihagyva (--no-check).')
@@ -796,10 +805,12 @@ export async function campaignEnableGuard(ctx: AdsCtx, id: string, json: boolean
   if (!rows[0]) failCli(`Hiba: a(z) #${id} kampány nem található.`, 1, { json, code: 'campaign_not_found' })
   if (budgetId === undefined) failCli(`Hiba: a(z) #${id} kampány költségkerete nem olvasható.`, 1, { json, code: 'budget_not_found' })
   const b = await readBudget(ctx, String(budgetId), json)
-  return evaluateBudgetGuard({
+  const guard = evaluateBudgetGuard({
     oldMicros: b.amountMicros, newMicros: b.amountMicros, shared: b.shared, sharedCampaigns: b.campaigns,
     maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId)),
   })
+  if (!b.daily) guard.violations.push({ code: 'not_daily', message: 'teljes időszakra szóló költségkeret, ezért a napi felső korlát nem ellenőrizhető' })
+  return guard
 }
 
 /** Campaign list rows in the shape of `campaigns list --json`. */
@@ -1021,6 +1032,7 @@ function buildBudgets(): Command {
       if (micros === null || BigInt(micros) <= 0n) failCli('Hiba: --amount pozitív, tizedesponttal írt szám legyen (max 6 tizedes).', 2, { json })
       const ctx = resolveCtx(cmd.optsWithGlobals(), json)
       const current = await readBudget(ctx, budgetId, json)
+      requireDailyBudget(current, json)
       const guard = enforceBudgetGuard(json, evaluateBudgetGuard({
         oldMicros: current.amountMicros, newMicros: micros!, shared: current.shared, sharedCampaigns: current.campaigns,
         maxDaily: resolveMaxDaily(json, monthlyBudgetFor(ctx.customerId)),
@@ -1289,7 +1301,7 @@ export function chunk<T>(arr: T[], size: number): T[][] {
   return out
 }
 
-const ALREADY_THERE_CODE = /ALREADY_EXIST|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/
+const ALREADY_THERE_CODE = /ALREADY_EXIST|ALREADY_IN_USE|ALREADY_RETRACTED|ALREADY_RESTATED|DUPLICATE/
 const ALREADY_THERE_MSG = /already (exist|been|retracted|restated)|duplicate/i
 
 export interface PartialOutcome {
@@ -1375,7 +1387,7 @@ export function buildConversionAdjustments(
 
 /** Read uploadClickConversions response: how many of the batch went in, how many failed, and Google's messages. */
 /** Google's answer for a conversion that an earlier run already uploaded: not a failure on a re-run. */
-const ALREADY_UPLOADED_CODES = new Set(['CLICK_CONVERSION_ALREADY_EXISTS', 'DUPLICATE_CLICK_CONVERSION_IN_REQUEST', 'DUPLICATE_ORDER_ID'])
+const ALREADY_UPLOADED_CODES = new Set(['CLICK_CONVERSION_ALREADY_EXISTS', 'ORDER_ID_ALREADY_IN_USE', 'DUPLICATE_CLICK_CONVERSION_IN_REQUEST', 'DUPLICATE_ORDER_ID'])
 
 export function parsePartialFailure(resp: unknown, batchLen: number): { uploaded: number; failed: number; alreadyUploaded: number; messages: string[] } {
   const r = (resp ?? {}) as { partialFailureError?: { message?: string; details?: Array<{ errors?: Array<{ message?: string; errorCode?: Record<string, string>; location?: { fieldPathElements?: Array<{ fieldName?: string; index?: number }> } }> }> }; results?: unknown[] }

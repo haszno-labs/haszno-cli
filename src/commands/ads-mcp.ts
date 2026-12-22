@@ -23,7 +23,7 @@ import {
   buildClickConversions, buildConversionAdjustments, buildDryRunPreview, campaignEnableGuard, chunk, classifyPartialFailure,
   computeContextStats, customerCurrency, dateFilter, defaultSkillsDir, evaluateBudgetGuard, fetchPerf, gaqlRows, getAccessToken,
   guardLabel, keywordPerformanceGaql, lastDaysRange, loadSpendRows, monthlyBudgetFor, parseKeywordList, parseMatch,
-  parsePartialFailure, normalizeCustomerId, readBudget, readConfig, renderProductMarketing, reportTotals, requireId, resolveCtx, resolveMaxDaily,
+  parsePartialFailure, normalizeCustomerId, readBudget, requireDailyBudget, readConfig, renderProductMarketing, reportTotals, requireId, resolveCtx, resolveMaxDaily,
   shapeCampaignList, shapeKeywords, toMicros, validateWindow, DEFAULT_CONTEXT_PATH,
 } from './ads.js'
 import type { AdsCtx, BudgetGuardResult } from './ads.js'
@@ -202,16 +202,21 @@ export function createAdsMcpServer(client: HasznoClient, version: string): McpSe
     }))
   }
 
-  server.registerTool('ads_budget_update', { description: 'Update a campaign budget\'s daily amount (account currency). Spend guard applies (3× rule, daily cap, shared budget); no override over MCP. execute=false returns the dry-run plan with old → new.', inputSchema: { budgetId: idField('Budget id (see ads_campaigns_list)'), amount: z.union([z.string(), z.number()]).describe('New daily budget, e.g. 5000 or 12.5'), execute }, annotations: WRITE }, ({ budgetId, amount, execute: run }) => guarded(async () => {
+  server.registerTool('ads_budget_update', { description: 'Update a campaign budget\'s daily amount (account currency). Spend guard applies (3× rule, daily cap, shared budget); no override over MCP. An increase needs a configured cap (haszno ads setup --monthly-budget). execute=false returns the dry-run plan with old → new.', inputSchema: { budgetId: idField('Budget id (see ads_campaigns_list)'), amount: z.union([z.string(), z.number()]).describe('New daily budget, e.g. 5000 or 12.5'), execute }, annotations: WRITE }, ({ budgetId, amount, execute: run }) => guarded(async () => {
     const bid = requireId(id(budgetId), 'a költségkeret-azonosító', true)
     const micros = toMicros(String(amount))
     if (micros === null || BigInt(micros) <= 0n) throw new ToolError('invalid_input', 'Az amount pozitív, tizedesponttal írt szám legyen (max 6 tizedes).')
     const ctx = mcpCtx()
     const current = await readBudget(ctx, bid, true)
+    requireDailyBudget(current, true)
+    const maxDaily = resolveMaxDaily(true, monthlyBudgetFor(ctx.customerId))
     const guard = refuseGuard(evaluateBudgetGuard({
-      oldMicros: current.amountMicros, newMicros: micros, shared: current.shared, sharedCampaigns: current.campaigns,
-      maxDaily: resolveMaxDaily(true, monthlyBudgetFor(ctx.customerId)),
+      oldMicros: current.amountMicros, newMicros: micros, shared: current.shared, sharedCampaigns: current.campaigns, maxDaily,
     }))
+    // The 3× rule looks at one step only: without a cap, repeated calls could raise the budget without limit.
+    if (!maxDaily && BigInt(micros) > BigInt(current.amountMicros)) {
+      throw new ToolError('budget_cap_missing', 'Nincs beállítva felső korlát, ezért MCP-n keresztül a napi keret nem emelhető. Állítson be egyet egy ember: haszno ads setup --customer <id> --monthly-budget <n>.', { guard })
+    }
     const apiPath = `/customers/${ctx.customerId}/campaignBudgets:mutate`
     const body = { operations: [{ update: { resourceName: `customers/${ctx.customerId}/campaignBudgets/${bid}`, amountMicros: micros }, updateMask: 'amount_micros' }] }
     if (!run) return dryRun(ctx, { action: 'budget_update', budgetId: bid, old: guard.old, new: guard.new, multiplier: guard.multiplier, summary: guardLabel(guard) }, apiPath, body, guard)

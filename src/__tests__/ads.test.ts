@@ -393,6 +393,21 @@ describe('spend guard', () => {
     expect(mutateCalls()).toHaveLength(1)
   })
 
+  it('a total budget: enable needs --force-budget, update is refused', async () => {
+    const total = [['FROM campaign_budget', [{ campaignBudget: { id: '9' } }]]] as Array<[string, unknown[]]>
+    mockGoogle([['FROM campaign WHERE campaign.id', [{ campaign: { id: '55', name: 'K' }, campaignBudget: { id: '9' } }]], ...total], () => jsonResponse({}))
+    expect((await run(['campaigns', 'enable', '55', '--customer', '1234567890', '--yes'])).code).toBe(2)
+    expect((await run(upd('5', ['--yes', '--force-budget']))).code).toBe(1)
+    expect(mutateCalls()).toHaveLength(0)
+    expect((await run(['campaigns', 'enable', '55', '--customer', '1234567890', '--yes', '--force-budget'])).code).toBe(0)
+  })
+
+  it('an order ID that Google already has counts as uploaded', () => {
+    const resp = { partialFailureError: { details: [{ errors: [{ message: 'in use', errorCode: { conversionUploadError: 'ORDER_ID_ALREADY_IN_USE' }, location: { fieldPathElements: [{ fieldName: 'conversions', index: 0 }] } }] }] } }
+    expect(parsePartialFailure(resp, 2)).toMatchObject({ uploaded: 1, alreadyUploaded: 1, failed: 0 })
+    expect(classifyPartialFailure(resp, 'conversions', 2)).toMatchObject({ existing: 1, failed: 0, okIndex: [0, 1] })
+  })
+
   it('campaigns create is capped by the daily max (also PAUSED); --force-budget overrides; dry-run shows the budget', async () => {
     process.env['HASZNO_ADS_MAX_DAILY_BUDGET'] = '1000'
     expect((await run([...GOOD_CREATE, '--dry-run'])).code).toBe(2)   // 5000.5 > 1000
@@ -417,6 +432,17 @@ describe('setup / auth', () => {
     expect(headers['x-goog-user-project']).toBe('my-proj')
     expect(headers['developer-token']).toBeUndefined()
     expect(everything()).not.toContain(SECRET)
+  })
+
+  it('a new setup keeps the saved manager, project and budget of the same account only', async () => {
+    const saved = () => JSON.parse(fs.readFileSync(adsConfigPath(), 'utf8'))
+    await run(['setup', '--customer', '1234567890', '--login-customer', '1112223333', '--project', 'my-proj', '--no-check'])
+    await run(['setup', '--customer', '1234567890', '--monthly-budget', '30400', '--no-check'])
+    expect(saved()).toEqual({ customerId: '1234567890', loginCustomerId: '1112223333', projectId: 'my-proj', monthlyBudget: 30400 })
+    await run(['setup', '--customer', '1234567890', '--login-customer', '', '--no-check'])
+    expect(saved()).toEqual({ customerId: '1234567890', projectId: 'my-proj', monthlyBudget: 30400 })
+    await run(['setup', '--customer', '9998887777', '--no-check'])
+    expect(saved()).toEqual({ customerId: '9998887777' })
   })
 
   it('setup rejects bad customer id with exit 2 and --no-check skips the call', async () => {
