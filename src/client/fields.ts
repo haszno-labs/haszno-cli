@@ -57,14 +57,15 @@ export function pickFields(data: unknown, fields: string[]): { value: unknown; m
   else if (isRecord(data)) {
     const has = (record: unknown, field: string) => isRecord(record) && Object.hasOwn(record, field.split('.')[0]!)
     const others = fields.filter((field) => !has(data, field))
+    const hasItems = Object.values(data).some((entry) => Array.isArray(entry) && entry.some(isRecord))
     const result = pick(data) as Json
     for (const [key, list] of others.length ? Object.entries(data) : []) {
       if (!Array.isArray(list) || Object.hasOwn(result, key)) continue
       if (!list.length) {
         // The names may belong to its items, and scripts read `.items` of an empty page too.
         result[key] = list
-        for (const field of others) { absent.delete(field); maybe.add(field) }
-      } else if (list.some((item) => others.some((field) => has(item, field)))) result[key] = list.map(pick)
+        if (!hasItems) for (const field of others) { absent.delete(field); maybe.add(field) }
+      } else if (list.some((item) => others.some((field) => has(item, field)))) result[key] = list.filter(isRecord).map(pick)
       else for (const item of list) if (isRecord(item)) for (const name of Object.keys(item)) available.add(name)
     }
     value = result

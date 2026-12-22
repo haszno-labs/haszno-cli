@@ -621,16 +621,17 @@ function pickFields(data, fields) {
   else if (isRecord(data)) {
     const has = (record, field) => isRecord(record) && Object.hasOwn(record, field.split(".")[0]);
     const others = fields.filter((field) => !has(data, field));
+    const hasItems = Object.values(data).some((entry) => Array.isArray(entry) && entry.some(isRecord));
     const result = pick(data);
     for (const [key, list] of others.length ? Object.entries(data) : []) {
       if (!Array.isArray(list) || Object.hasOwn(result, key)) continue;
       if (!list.length) {
         result[key] = list;
-        for (const field of others) {
+        if (!hasItems) for (const field of others) {
           absent.delete(field);
           maybe.add(field);
         }
-      } else if (list.some((item) => others.some((field) => has(item, field)))) result[key] = list.map(pick);
+      } else if (list.some((item) => others.some((field) => has(item, field)))) result[key] = list.filter(isRecord).map(pick);
       else for (const item of list) if (isRecord(item)) for (const name of Object.keys(item)) available.add(name);
     }
     value = result;

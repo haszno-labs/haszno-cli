@@ -22,6 +22,7 @@ describe('pickFields', () => {
     const order = { id: 7, customerName: 'X', items: [{ sku: 'x', qty: 1 }], events: [{ id: 3, note: 'y' }] }
     expect(pickFields(order, ['id']).value).toEqual({ id: 7 })
     expect(pickFields(order, ['id', 'items']).value).toEqual({ id: 7, items: order.items })
+    expect(pickFields({ items: [{ id: 1 }, 'private note'] }, ['id']).value).toEqual({ items: [{ id: 1 }] })
     for (const name of ['sku', 'items.sku']) expect(pickFields(order, [name])).toMatchObject({ value: { items: [{ sku: 'x' }] }, missing: [] })
   })
   it('reports a wrong name next to a right one', () => {
@@ -29,6 +30,9 @@ describe('pickFields', () => {
     for (const right of ['total', 'items.id', 'id']) expect(pickFields(page, [right, 'nmae']).missing).toEqual(['nmae'])
     expect(pickFields(page, ['items.nmae']).missing).toEqual(['items.nmae'])
     expect(pickFields(page, ['nmae'])).toMatchObject({ value: {}, missing: ['nmae'], available: ['items', 'total', 'id'] })
+    for (const data of [{ items: [{ id: 1 }], errors: [] }, { errors: [], items: [{ id: 1 }] }]) {
+      expect(pickFields(data, ['id', 'nmae']).missing).toEqual(['nmae'])
+    }
     expect(pickFields([{ items: [] }, { items: [{ sku: 'x' }] }], ['items.skuu']).missing).toEqual(['items.skuu'])
   })
   it('keeps the list of an empty page and does not call the names wrong', () => {
