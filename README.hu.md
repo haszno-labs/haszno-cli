@@ -24,8 +24,11 @@ curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/main/insta
 
 ```bash
 npm install -g @haszno/cli
+```
 
-# vagy a legfrissebb forrás:
+Vagy a legfrissebb forrás a GitHubról:
+
+```bash
 npm install -g github:haszno-labs/haszno-cli
 ```
 
