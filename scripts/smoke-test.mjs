@@ -57,10 +57,10 @@ function smokeEnv() {
 async function main() {
   // ── Install ──────────────────────────────────────────────────────────────
   const install = spawnSync(
-    'npm', ['install', '--ignore-scripts', absArchivePath],
+    'npm', ['install', '--prefix', tmpDir, '--ignore-scripts', absArchivePath],
     { cwd: tmpDir, env: smokeEnv(), timeout: 3 * TIMEOUT_MS, encoding: 'utf8' },
   );
-  if (install.status !== 0) fail(`npm install failed:\n${install.stderr}`);
+  if (install.status !== 0) fail(`npm install failed: ${install.error?.message ?? `exit ${install.status}`}\n${install.stderr ?? ''}`);
 
   const pkgJson = JSON.parse(
     readFileSync(
@@ -69,12 +69,12 @@ async function main() {
     ),
   );
   const expectedVersion = pkgJson.version;
-  // Use the dist entry point directly so the shebang line is irrelevant.
-  const bin = join(tmpDir, 'node_modules', '@haszno', 'cli', 'dist', 'index.js');
+  // Start it the way users do, so a wrong "bin" entry or a missing shebang fails here too.
+  const bin = join(tmpDir, 'node_modules', '.bin', 'haszno');
 
   function run(args) {
     return spawnSync(
-      process.execPath, [bin, ...args],
+      bin, args,
       { cwd: tmpDir, env: smokeEnv(), timeout: TIMEOUT_MS, encoding: 'utf8' },
     );
   }
@@ -84,8 +84,8 @@ async function main() {
     const r = run(['--version']);
     if (r.status !== 0) fail(`haszno --version exited ${r.status}: ${r.stderr}`);
     const out = r.stdout.trim();
-    if (!out.includes(expectedVersion))
-      fail(`haszno --version "${out}" does not contain expected version "${expectedVersion}"`);
+    if (out !== expectedVersion)
+      fail(`haszno --version "${out}" is not the expected version "${expectedVersion}"`);
     console.log(`✓ haszno --version: ${out}`);
   }
 
@@ -114,7 +114,7 @@ async function main() {
   // chunk file would surface here as a module-not-found error before the
   // server can answer.
   await new Promise((resolveP, rejectP) => {
-    const child = spawn(process.execPath, [bin, 'ads', 'mcp'], {
+    const child = spawn(bin, ['ads', 'mcp'], {
       cwd: tmpDir,
       env: smokeEnv(),
     });

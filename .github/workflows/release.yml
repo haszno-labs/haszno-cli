@@ -7,11 +7,15 @@ on:
 permissions:
   contents: read
 jobs:
-  publish:
+  pack:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
-      tag: ${{ steps.publish.outputs.tag }}
+      skip: ${{ steps.decide.outputs.skip }}
+      archive: ${{ steps.decide.outputs.archive }}
+      name: ${{ steps.decide.outputs.name }}
+      ver: ${{ steps.decide.outputs.ver }}
+      published_version: ${{ steps.decide.outputs.published_version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,21 +54,49 @@ jobs:
           echo "published_version=$PUBLISHED_VERSION" >> "$GITHUB_OUTPUT"
         env:
           BEFORE: ${{ github.event.before }}
-      - name: Smoke-test packed archive
+      - uses: actions/upload-artifact@v4
         if: steps.decide.outputs.skip != 'true'
-        run: node scripts/smoke-test.mjs "${{ steps.decide.outputs.archive }}"
+        with:
+          name: npm-archive
+          path: '*.tgz'
+          if-no-files-found: error
+  # Runs the package with freshly resolved dependencies, so it gets no secrets and cannot change the archive that is published.
+  smoke-test:
+    needs: pack
+    if: needs.pack.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-archive
+          path: archive
+      - run: node scripts/smoke-test.mjs archive/*.tgz
+  publish:
+    needs: [pack, smoke-test]
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-archive
       - name: Publish packed archive to npm
         id: publish
-        if: steps.decide.outputs.skip != 'true'
         run: |
-          NAME="${{ steps.decide.outputs.name }}"
-          VER="${{ steps.decide.outputs.ver }}"
-          ARCHIVE="${{ steps.decide.outputs.archive }}"
-          PUBLISHED_VERSION="${{ steps.decide.outputs.published_version }}"
           if [ "$VER" = "$PUBLISHED_VERSION" ]; then
             echo "$NAME@$VER is already on npm — checking its archive"
           else
-            npm publish "$ARCHIVE" --access public --ignore-scripts
+            npm publish "./$ARCHIVE" --access public --ignore-scripts
           fi
           EXPECTED=$(node -e 'const fs=require("node:fs");const hash=require("node:crypto").createHash("sha512"); console.log("sha512-"+hash.update(fs.readFileSync(process.argv[1])).digest("base64"));' "$ARCHIVE")
           # npm can take several minutes to process a new version. Giving up early skips the GitHub release below,
@@ -79,6 +111,10 @@ jobs:
           sha512sum "$ARCHIVE" | cut -d' ' -f1 > npm-sha512.txt
           echo "tag=v$VER" >> "$GITHUB_OUTPUT"
         env:
+          NAME: ${{ needs.pack.outputs.name }}
+          VER: ${{ needs.pack.outputs.ver }}
+          ARCHIVE: ${{ needs.pack.outputs.archive }}
+          PUBLISHED_VERSION: ${{ needs.pack.outputs.published_version }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - uses: actions/upload-artifact@v4
         if: steps.publish.outputs.tag != ''
