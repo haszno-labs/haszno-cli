@@ -39,7 +39,7 @@ import { Command as Command3, CommanderError } from "commander";
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.16.0",
+  version: "0.16.1",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -63,6 +63,8 @@ var package_default = {
   ],
   scripts: {
     build: "tsup",
+    bump: "npm version patch --no-git-tag-version && npm run build",
+    "bump:minor": "npm version minor --no-git-tag-version && npm run build",
     dev: "tsup --watch",
     typecheck: "tsc --noEmit",
     test: "vitest run --passWithNoTests"

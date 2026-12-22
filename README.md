@@ -818,3 +818,9 @@ Developer docs: [https://docs.haszno.com/en/](https://docs.haszno.com/en/)
 ## License
 
 MIT — see the [LICENSE](./LICENSE) file.
+
+## Releases (for contributors)
+
+Every merge that changes the published code publishes itself to npm. Before you open the pull request run `npm run bump` (fix)
+or `npm run bump:minor` (new command, tool or option) and commit the result; CI fails without a new version. If another pull
+request was merged first with the same version, merge `main` and bump again.
