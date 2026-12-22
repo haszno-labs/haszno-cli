@@ -48,10 +48,13 @@ jobs:
             npm publish "$ARCHIVE" --access public --ignore-scripts
           fi
           EXPECTED=$(node -e 'const fs=require("node:fs");const hash=require("node:crypto").createHash("sha512"); console.log("sha512-"+hash.update(fs.readFileSync(process.argv[1])).digest("base64"));' "$ARCHIVE")
-          for _ in $(seq 1 30); do
+          # npm can take several minutes to process a new version. Giving up early skips the GitHub release below,
+          # and `haszno update` needs the checksum from that release.
+          DEADLINE=$((SECONDS + 600))
+          while :; do
             PUBLISHED=$(npm view "$NAME@$VER" dist.integrity --prefer-online --fetch-retries=0 || true)
-            [ "$PUBLISHED" = "$EXPECTED" ] && break
-            sleep 3
+            if [ -n "$PUBLISHED" ] || [ "$SECONDS" -ge "$DEADLINE" ]; then break; fi
+            sleep 5
           done
           test "$PUBLISHED" = "$EXPECTED"
           sha512sum "$ARCHIVE" | cut -d' ' -f1 > npm-sha512.txt
