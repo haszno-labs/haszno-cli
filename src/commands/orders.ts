@@ -163,6 +163,10 @@ async function watchOrders(client: HasznoClient, intervalMs: number, json: boole
           seen = new Set(list.map((o) => o.id))
           process.stderr.write(`Figyelés ${intervalMs / 1000} másodpercenként (${seen.size} meglévő rendelés). Leállítás: Ctrl-C\n`)
         } else {
+          // Only the newest orders are returned, so a list without a known one may have a gap before it.
+          if (seen.size && list.length && !list.some((o) => seen!.has(o.id))) {
+            process.stderr.write('Figyelem: sok új rendelés jött egyszerre, a régebbiek kimaradhattak. Teljes lista: az admin Rendelések oldala.\n')
+          }
           for (const order of [...list].sort((a, b) => a.id - b.id)) {
             if (seen.has(order.id)) continue
             seen.add(order.id)

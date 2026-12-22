@@ -7,8 +7,9 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Command } from 'commander'
-import { type AgentEnv, detectAgents, inspectEntry, mcpUrl, previewEntry, safeMcpUrl, writeEntry } from '../client/agents.js'
+import { type AgentEnv, describePath, detectAgents, inspectEntry, mcpUrl, previewEntry, safeMcpUrl, writeEntry } from '../client/agents.js'
 import { failCli, redactSecrets } from '../client/cli-error.js'
+import { checkDoctor } from '../client/doctor.js'
 import { CONFIG_PATH, readConfigFile, resolveConnection } from '../client/config.js'
 import { type HttpOptions, isShopToken } from '../client/http.js'
 import { askConfirm, printJson, signIn } from './account.js'
@@ -21,7 +22,11 @@ export interface InitOptions extends AgentEnv {
   confirm?: (question: string) => Promise<boolean>
   isTTY?: () => boolean
   installSkill?: (json: boolean) => Promise<void>
+  /** Whether the server accepts the configured token. */
+  verifyToken?: (opts: HttpOptions) => Promise<boolean>
 }
+
+const tokenAccepted = async (opts: HttpOptions) => (await checkDoctor(opts)).auth.status === 'ok'
 
 /** The fixed installer command; in --json mode its output goes to stderr. */
 function runSkillInstaller(json: boolean): Promise<void> {
@@ -39,6 +44,7 @@ export function registerInitCommand(program: Command, options: InitOptions = {})
   const {
     configPath = CONFIG_PATH, httpOpts = {}, home = homedir(), env = process.env,
     confirm = askConfirm, isTTY = () => Boolean(process.stdin.isTTY), installSkill = runSkillInstaller,
+    verifyToken = tokenAccepted,
   } = options
 
   program
@@ -67,6 +73,9 @@ export function registerInitCommand(program: Command, options: InitOptions = {})
       const conn = connection()
       const url = mcpUrl(conn.baseUrl)
       const agents = detectAgents({ home, env })
+      // A revoked or mistyped token must not be copied into every agent's config.
+      const accepted = isShopToken(conn.apiKey) && (auth === 'signed_in' ||
+        await verifyToken({ ...httpOpts, baseUrl: conn.baseUrl, readConfig: httpOpts.readConfig ?? (() => readConfigFile(configPath)) }))
       const steps: Step[] = []
       const pending: Array<{ step: Step; preview: string; question: string; apply: () => Promise<void> }> = []
 
@@ -80,11 +89,13 @@ export function registerInitCommand(program: Command, options: InitOptions = {})
           Object.assign(step, { status: 'exists', note: state.status === 'wrong' ? `${state.reason} — javítás: haszno doctor --fix` : undefined })
         } else if (!isShopToken(conn.apiKey) || !safeMcpUrl(url)) {
           Object.assign(step, { status: 'unavailable', note: 'A hosztolt MCP-hez bolt-token (haszno_…) és https cím kell: haszno login' })
+        } else if (!accepted) {
+          Object.assign(step, { status: 'unavailable', note: 'A szerver nem fogadta el a tokent, ezért nem írom be: haszno login' })
         } else {
           const token = conn.apiKey
           pending.push({
             step,
-            preview: `${agent.name} — ${agent.configPath}\n${previewEntry(agent, url)}\n` +
+            preview: `${agent.name} — ${describePath(agent.configPath)}\n${previewEntry(agent, url)}\n` +
               'A token a konfigurációs fájlba kerül; meglévő fájlról előbb biztonsági mentés készül.',
             question: `Hozzáadod a Haszno MCP szervert ehhez: ${agent.name}?`,
             apply: async () => {
@@ -122,7 +133,7 @@ export function registerInitCommand(program: Command, options: InitOptions = {})
 
       if (pending.length && !opts.yes && !isTTY()) {
         say('Tervezett változtatások:\n\n' + pending.map((p) => p.preview).join('\n\n'))
-        return failCli('Irasi muvelethez --yes szukseges nem-interaktiv modban.', 2, { json, code: 'confirmation_required' })
+        return failCli('Írási művelethez --yes szükséges nem interaktív módban.', 2, { json, code: 'confirmation_required' })
       }
 
       for (const change of pending) {

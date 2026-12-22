@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Command } from 'commander'
@@ -56,7 +56,7 @@ describe('haszno init', () => {
     writeFileSync(configPath, JSON.stringify({ apiKey: TOKEN }))
     const installSkill = vi.fn(async () => {})
     const register = (program: Command) =>
-      registerInitCommand(program, { home, env: {}, configPath, isTTY: () => false, installSkill, ...options })
+      registerInitCommand(program, { home, env: {}, configPath, isTTY: () => false, installSkill, verifyToken: async () => true, ...options })
     return { register, installSkill }
   }
 
@@ -74,6 +74,13 @@ describe('haszno init', () => {
       ['claude', 'added'], ['codex', 'exists'], ['cursor', 'added'], ['skill', 'installed'],
     ])
     expect(stdout + stderr).not.toContain(TOKEN)
+  })
+
+  it('does not copy a token the server refuses', async () => {
+    const { register } = setup({ verifyToken: async () => false })
+    await run(register, ['init', '--yes', '--json'])
+    expect(readFileSync(join(home, '.claude.json'), 'utf8')).not.toContain(TOKEN)
+    expect(readdirSync(join(home, '.cursor'))).toEqual([])
   })
 
   it('changes nothing without a TTY or --yes', async () => {
@@ -115,6 +122,42 @@ describe('MCP entries and doctor fixes', () => {
     expect(text).not.toContain('old.example')
     expect(text).not.toContain('mcp_servers.haszno.env')
     expect(inspectEntry(agent, URL_).status).toBe('ok')
+  })
+
+  it('keeps bracketed tables, comments and multi-line strings around a replaced entry', () => {
+    const agent = codex()
+    const before = 'notes = """\n[mcp_servers.haszno]\n"""\n\n'
+    const after = '# my project\n[projects."/home/u/[slug]"]\ntrust_level = "trusted"\n'
+    writeFileSync(agent.configPath, `${before}["mcp_servers".haszno]\nurl = "https://old.example/api/mcp?token=${TOKEN}"\n\n${after}`)
+    const state = inspectEntry(agent, URL_)
+    expect(state).toMatchObject({ status: 'wrong', reason: 'más címre mutat: https://old.example/api/mcp' })
+    writeEntry(agent, URL_, 'haszno_live_other', { replace: true })
+    const text = readFileSync(agent.configPath, 'utf8')
+    expect(text).toContain(before)
+    expect(text).toContain(after)
+    expect(text).not.toContain('old.example')
+    expect(inspectEntry(agent, URL_).status).toBe('ok')
+  })
+
+  it('writes through a symlink and refuses a dangling one', () => {
+    const agent = codex()
+    const target = join(home, 'dotfiles.toml')
+    symlinkSync(target, agent.configPath)
+    expect(() => writeEntry(agent, URL_, TOKEN)).toThrow('nem létezik')
+    writeFileSync(target, 'model = "m"\n')
+    writeEntry(agent, URL_, TOKEN)
+    expect(lstatSync(agent.configPath).isSymbolicLink()).toBe(true)
+    expect(readFileSync(target, 'utf8')).toContain(URL_)
+  })
+
+  it('does not swap the production entry for a temporary address', async () => {
+    const agent = codex()
+    writeEntry(agent, URL_, TOKEN)
+    const fixes = await planFixes({
+      home, env: {}, configPath: join(home, 'none.json'), connection: { baseUrl: 'http://localhost:8790', apiKey: TOKEN }, authOk: true,
+      version: '1.0.0', latestVersion: async () => undefined,
+    })
+    expect(fixes.map((f) => [f.id, Boolean(f.apply)])).toEqual([['mcp_codex', false]])
   })
 
   it('leaves a broken or inline config alone, and refuses plain http', () => {
@@ -255,6 +298,14 @@ describe('haszno orders watch', () => {
     expect(stdout.trim().split('\n').map((line) => JSON.parse(line).id)).toEqual([2, 3])
     expect(delays).toEqual([15_000, 90_000, 15_000, 15_000])
     expect(exit).toBeUndefined()
+  })
+
+  it('warns when none of the returned orders is known', async () => {
+    const list = vi.fn<() => Promise<Order[]>>().mockResolvedValueOnce([order(1)]).mockResolvedValueOnce([order(30), order(29)])
+    let naps = 0
+    const sleep = async () => { if (++naps === 2) process.emit('SIGINT', 'SIGINT') }
+    const { stderr } = await run((p) => registerOrdersCommands(p, { orders: { list } } as unknown as HasznoClient, { sleep }), ['orders', 'watch'])
+    expect(stderr).toContain('kimaradhattak')
   })
 
   it.each([['14'], ['abc']])('rejects --interval %s', async (value) => {

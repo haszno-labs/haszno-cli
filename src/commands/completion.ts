@@ -38,24 +38,24 @@ const valueFlags = (nodes: Node[]) =>
   [...new Set(nodes.flatMap((n) => n.options.filter((o) => o.takesValue).flatMap((o) => [o.long, o.short])).filter(Boolean))]
 const subPaths = (nodes: Node[]) => nodes.filter((n) => n.path).map((n) => `"${n.path}"`)
 
-/** Shared by bash and zsh: walk the typed words to the deepest known command. */
+/** Shared by bash and zsh: walk the typed words to the deepest known command. (`path` is tied to PATH in zsh.) */
 function walker(nodes: Node[], list: string): string {
-  return `  local path="" word candidate skip=0
+  return `  local at="" word candidate skip=0
   for word in ${list}; do
     if [ "$skip" = 1 ]; then skip=0; continue; fi
     case "$word" in
       ${valueFlags(nodes).join('|') || '--'}) skip=1 ;;
       -*) ;;
       *)
-        candidate="\${path:+$path }$word"
+        candidate="\${at:+$at }$word"
         case "$candidate" in
-          ${subPaths(nodes).join('|')}) path="$candidate" ;;
+          ${subPaths(nodes).join('|')}) at="$candidate" ;;
         esac
         ;;
     esac
   done
   local words=""
-  case "$path" in
+  case "$at" in
 ${nodes.map((n) => `    "${n.path}") words="${words(n)}" ;;`).join('\n')}
   esac`
 }

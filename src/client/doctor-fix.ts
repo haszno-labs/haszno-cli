@@ -3,7 +3,7 @@
  * entry, and (as a printed command only) an outdated CLI. No token is deleted or printed.
  */
 import { chmodSync, statSync } from 'node:fs'
-import { type AgentEnv, detectAgents, inspectEntry, mcpUrl, previewEntry, safeMcpUrl, writeEntry } from './agents.js'
+import { type AgentEnv, describePath, detectAgents, inspectEntry, mcpUrl, previewEntry, safeMcpUrl, writeEntry } from './agents.js'
 import { type Connection } from './config.js'
 import { isShopToken } from './http.js'
 
@@ -18,6 +18,7 @@ export interface Fix {
   apply?: () => string | undefined
 }
 
+const PRODUCTION_MCP_URL = 'https://haszno.com/api/mcp'
 export const UPDATE_COMMAND = 'npm install -g github:haszno-labs/haszno-cli'
 
 export async function latestPublishedVersion(): Promise<string | undefined> {
@@ -75,9 +76,12 @@ export async function planFixes(options: AgentEnv & {
       ? `Nincs haszno MCP-bejegyzés: ${agent.name}`
       : `Hibás haszno MCP-bejegyzés (${agent.name}): ${state.reason}`
     const fix: Fix = { id: `mcp_${agent.id}`, description }
-    // Only a token the server has just accepted is written anywhere.
-    if (state.status !== 'unreadable' && authOk && isShopToken(token) && safeMcpUrl(url)) {
-      fix.detail = `${agent.configPath} (biztonsági mentéssel)\n${previewEntry(agent, url)}`
+    // A temporary API address (HASZNO_API_URL) must not replace the entry of the real server.
+    if (state.otherUrl === PRODUCTION_MCP_URL) {
+      fix.detail = `A bejegyzés az éles szerverre mutat, a CLI viszont erre: ${url}. Ha tényleg le akarod cserélni, írd át kézzel.`
+    } else if ( // Only a token the server has just accepted is written anywhere.
+      state.status !== 'unreadable' && authOk && isShopToken(token) && safeMcpUrl(url)) {
+      fix.detail = `${describePath(agent.configPath)} (biztonsági mentéssel)\n${previewEntry(agent, url)}`
       fix.apply = () => {
         const backup = writeEntry(agent, url, token, { replace: state.status === 'wrong' })
         return backup && `Biztonsági mentés: ${backup}`

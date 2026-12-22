@@ -84,7 +84,7 @@ haszno rules create --name "Low margin" --trigger manual --condition 'marginPct 
 ```
 
 `watch` reports orders that appear after it starts and backs off on `429`/`5xx` (honouring `Retry-After`); it reads the
-last 50 orders, so use a short interval on a busy shop. Own rules (legacy API key) take triggers `feed_import`,
+newest orders (20 with a shop token, 50 with an API key) and warns when some may have been missed. Own rules (legacy API key) take triggers `feed_import`,
 `market_price`, `manual`; fields `stock`, `marginPct`, `priceGross`, `costNet`, `marketMinGross`, `supplierId`,
 `recommendedChange`; operators `lt lte gt gte eq neq changed`; actions `propose_price` (`--strategy quote|floor`,
 `--max-change-pct`), `unlist`, `list`, `notify` (`--text`).

@@ -4,14 +4,18 @@
  * The entry points to the hosted MCP server (`<api-url>/api/mcp`) with the shop token. Every write makes a
  * backup first; the token is never part of a returned description.
  */
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
+import { redactSecrets } from './cli-error.js'
 
 export type AgentId = 'claude' | 'codex' | 'cursor'
 export interface Agent { id: AgentId; name: string; configPath: string }
 export interface AgentEnv { home?: string; env?: NodeJS.ProcessEnv }
-export interface EntryState { status: 'missing' | 'ok' | 'wrong' | 'unreadable'; reason?: string }
+export interface EntryState { status: 'missing' | 'ok' | 'wrong' | 'unreadable'; reason?: string
+  /** The address of an existing entry that points somewhere else. */
+  otherUrl?: string
+}
 
 const HIDDEN = 'Bearer [kitakarva]'
 
@@ -77,9 +81,39 @@ function parseJson(text: string | undefined): { root: Record<string, unknown>; s
   return { root, servers }
 }
 
-/** A table header line; a `[` inside a multi-line array does not match because of the trailing content. */
-const TABLE = /^\s*\[\[?\s*([^\[\]]+?)\s*\]\]?\s*(#.*)?$/
-const HASZNO_TABLE = /^mcp_servers\s*\.\s*(haszno|"haszno"|'haszno')\s*(\.|$)/
+/** The path a write really changes: a symlinked config (dotfiles) is followed, so the user sees where the token goes. */
+export function describePath(path: string): string {
+  try {
+    const target = realpathSync(path)
+    return lstatSync(path).isSymbolicLink() ? `${path} → ${target}` : path
+  } catch {
+    return path
+  }
+}
+
+/** An address from a config file without its query, user name or token. */
+function shownUrl(value: string): string {
+  try {
+    const u = new URL(value)
+    return redactSecrets(u.origin + u.pathname)
+  } catch {
+    return 'érvénytelen cím'
+  }
+}
+
+const isSymlink = (path: string): boolean => {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
+/** A table header line; quoted keys may contain brackets. */
+const TABLE = /^\s*\[\[?\s*((?:"(?:\\.|[^"\\])*"|'[^']*'|[^\[\]"'#])+?)\s*\]\]?\s*(#.*)?$/
+const HASZNO_TABLE = /^mcp_servers\.haszno(\.|$)/
+/** `"mcp_servers" . haszno` → `mcp_servers.haszno` */
+const plainKey = (header: string) => header.replace(/(["'])([\w-]+)\1/g, '$2').replace(/\s*\.\s*/g, '.')
 
 /** Splits a Codex config into the `haszno` tables and the rest, without a TOML parser. */
 function splitToml(text: string): { own: string[]; rest: string[]; inline: boolean } {
@@ -87,14 +121,31 @@ function splitToml(text: string): { own: string[]; rest: string[]; inline: boole
   const rest: string[] = []
   let table = ''
   let inline = false
+  let quote = '' // the open multi-line string, whose lines are never headers or keys
   for (const line of text.split('\n')) {
-    const header = TABLE.exec(line)
-    if (header) table = header[1]!
+    const inString = quote !== ''
+    if (inString) {
+      if (line.split(quote).length % 2 === 0) quote = ''
+    } else if (!/^\s*#/.test(line)) {
+      quote = ['"""', "'''"].find((q) => line.split(q).length % 2 === 0) ?? ''
+    }
+    const header = inString ? null : TABLE.exec(line)
+    if (header) {
+      const wasOwn = HASZNO_TABLE.test(table)
+      table = plainKey(header[1]!)
+      // Comments right above the next table belong to that table.
+      if (wasOwn && !HASZNO_TABLE.test(table)) {
+        let from = own.length
+        while (from > 0 && /^\s*(#.*)?$/.test(own[from - 1]!)) from--
+        rest.push(...own.splice(from))
+      }
+    }
     if (HASZNO_TABLE.test(table)) own.push(line)
     else {
       rest.push(line)
+      if (inString) continue
       // Other spellings of the same key, or an inline `mcp_servers` table that cannot be extended.
-      if ((table === '' && /^\s*mcp_servers\s*(=|\.\s*["']?haszno\b)/.test(line)) ||
+      if ((table === '' && /^\s*["']?mcp_servers["']?\s*(=|\.\s*["']?haszno\b)/.test(line)) ||
         (table === 'mcp_servers' && /^\s*["']?haszno\b/.test(line))) inline = true
     }
   }
@@ -117,6 +168,7 @@ function missingScript(command: unknown, args: unknown, home: string): boolean {
 
 export function inspectEntry(agent: Agent, url: string, { home = homedir() }: AgentEnv = {}): EntryState {
   const wrong = (reason: string): EntryState => ({ status: 'wrong', reason })
+  const elsewhere = (otherUrl: string): EntryState => ({ status: 'wrong', reason: `más címre mutat: ${shownUrl(otherUrl)}`, otherUrl })
   try {
     const text = read(agent.configPath)
     if (agent.id === 'codex') {
@@ -125,14 +177,14 @@ export function inspectEntry(agent: Agent, url: string, { home = homedir() }: Ag
       if (!own.length) return { status: 'missing' }
       const entryUrl = tomlString(own, 'url')
       if (entryUrl === undefined) return tomlString(own, 'command') ? { status: 'ok' } : wrong('nincs url vagy command')
-      if (entryUrl !== url) return wrong(`más címre mutat: ${entryUrl}`)
+      if (entryUrl !== url) return elsewhere(entryUrl)
       return own.some((l) => /Authorization|bearer_token_env_var/.test(l)) ? { status: 'ok' } : wrong('nincs hitelesítés')
     }
     const entry = parseJson(text).servers['haszno']
     if (entry === undefined) return { status: 'missing' }
     if (!isObject(entry)) return wrong('érvénytelen bejegyzés')
     if (typeof entry['url'] === 'string') {
-      if (entry['url'] !== url) return wrong(`más címre mutat: ${entry['url']}`)
+      if (entry['url'] !== url) return elsewhere(entry['url'])
       if (agent.id === 'claude' && entry['type'] !== 'http') return wrong('hiányzik a type: "http"')
       const headers = entry['headers']
       return isObject(headers) && typeof headers['Authorization'] === 'string' ? { status: 'ok' } : wrong('nincs hitelesítés')
@@ -155,6 +207,7 @@ export function writeEntry(agent: Agent, url: string, token: string, { replace =
   if (state.status !== 'missing' && !replace) throw new Error(`Már van haszno bejegyzés, nem írom felül: ${agent.configPath}`)
 
   const text = read(agent.configPath)
+  if (text === undefined && isSymlink(agent.configPath)) throw new Error(`A hivatkozás célja nem létezik: ${agent.configPath}`)
   let next: string
   if (agent.id === 'codex') {
     const rest = splitToml(text ?? '').rest.join('\n').replace(/\n+$/, '')

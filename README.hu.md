@@ -113,7 +113,7 @@ haszno rules create --name "Kis haszon" --trigger manual --condition 'marginPct 
 ```
 
 A `watch` az indulás után megjelenő rendeléseket írja ki, `429`/`5xx` esetén vár (a `Retry-After` fejlécet betartja);
-az utolsó 50 rendelést olvassa, forgalmas boltnál rövid időközt adj meg. Saját szabály (hagyományos API-kulcs):
+a legújabb rendeléseket olvassa (bolt-tokennel 20-at, API-kulccsal 50-et), és szól, ha kimaradhatott valami. Saját szabály (hagyományos API-kulcs):
 triggerek `feed_import`, `market_price`, `manual`; mezők `stock`, `marginPct`, `priceGross`, `costNet`,
 `marketMinGross`, `supplierId`, `recommendedChange`; operátorok `lt lte gt gte eq neq changed`; műveletek
 `propose_price` (`--strategy quote|floor`, `--max-change-pct`), `unlist`, `list`, `notify` (`--text`).
