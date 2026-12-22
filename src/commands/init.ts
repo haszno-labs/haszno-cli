@@ -90,7 +90,7 @@ export function registerInitCommand(program: Command, options: InitOptions = {})
         } else if (!isShopToken(conn.apiKey) || !safeMcpUrl(url)) {
           Object.assign(step, { status: 'unavailable', note: 'A hosztolt MCP-hez bolt-token (haszno_…) és https cím kell: haszno login' })
         } else if (!accepted) {
-          Object.assign(step, { status: 'unavailable', note: 'A szerver nem fogadta el a tokent, ezért nem írom be: haszno login' })
+          Object.assign(step, { status: 'unavailable', note: 'A tokent most nem sikerült a szerverrel ellenőrizni, ezért nem írom be. Részletek: haszno doctor' })
         } else {
           const token = conn.apiKey
           pending.push({
