@@ -22,11 +22,15 @@ export function configureCommandErrors(command: Command, wantsJson: () => boolea
       if (wantsJson()) {
         writeCliError(message.replace(/^error:\s*/i, ''), { json: true, code: 'invalid_input' })
       } else {
-        write(message)
+        write(redactGitHubTokens(message))
       }
     },
   })
   for (const child of command.commands) configureCommandErrors(child, wantsJson)
+}
+
+export function redactGitHubTokens(value: string): string {
+  return value.replace(/(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g, '[kitakarva]')
 }
 
 /** The CLI's secret redaction (configured tokens + Haszno key shapes), reused for MCP tool output. */
@@ -36,7 +40,7 @@ export function redactSecrets(value: string): string {
 
 function redact(value: string): string {
   for (const secret of redactions) value = value.replace(secret, '[kitakarva]')
-  return value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, '[kitakarva]')
+  return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, '[kitakarva]'))
 }
 
 interface ErrorOptions {
@@ -44,16 +48,22 @@ interface ErrorOptions {
   code?: string
   human?: string
   hint?: string
+  context?: 'repo'
 }
 
-function apiHint(status: number, code?: string): string | undefined {
+function apiHint(status: number, code?: string, context?: ErrorOptions['context']): string | undefined {
+  if (context === 'repo' && (code === 'github_not_connected' || code === 'github_token_invalid')) {
+    return 'Csatlakoztasd a GitHub-fiókodat itt: https://haszno.com/app/kod-repok'
+  }
   if (code === 'price_plan_stale' || code === 'price_plan_expired') return 'Készíts új árazási előnézetet: haszno products price-plan'
   if (code === 'price_plan_not_found') return 'Ellenőrizd a műveletazonosítót és a kiválasztott boltot.'
   if (status === 401 || code === 'unauthenticated') return 'Futtasd: haszno login'
   if (status === 403 || code === 'forbidden') return 'Ellenőrizd a token hatókörét (read/write) és a bolt-token korlátozásait.'
   if (status === 404 || code === 'not_found') return 'Ellenőrizd az azonosítót.'
-  if (status === 409 || code === 'conflict') return 'Ismételt nonce: kérj új azonosítót (randomUUID), vagy keresd a GET listában az eredeti bejegyzést.'
-  if (status === 422 || code === 'unprocessable') return 'Ellenőrizd az árszintet: a javasolt ár nem lehet az ár-minimum alatt.'
+  if (context !== 'repo') {
+    if (status === 409 || code === 'conflict') return 'Ismételt nonce: kérj új azonosítót (randomUUID), vagy keresd a GET listában az eredeti bejegyzést.'
+    if (status === 422 || code === 'unprocessable') return 'Ellenőrizd az árszintet: a javasolt ár nem lehet az ár-minimum alatt.'
+  }
   if (status === 429 || code === 'rate_limited') return 'Túl sok kérés — várj egy percet és próbáld újra.'
 }
 
@@ -70,7 +80,7 @@ export async function captureCliErrors<T>(fn: () => Promise<T>): Promise<T> {
   try { return await fn() } finally { captureDepth-- }
 }
 
-export function writeCliError(err: unknown, { json = jsonMode(), code, human, hint: fallbackHint }: ErrorOptions = {}): void {
+export function writeCliError(err: unknown, { json = jsonMode(), code, human, hint: fallbackHint, context }: ErrorOptions = {}): void {
   if (err instanceof CliExit) throw err
   if (captureDepth > 0) {
     const apiErr = err instanceof HasznoApiError ? err : undefined
@@ -82,7 +92,7 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   const api = err instanceof HasznoApiError ? err : undefined
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
-  const hint = (api && apiHint(api.status, apiCode)) ?? (fallbackHint && redact(fallbackHint))
+  const hint = (api && apiHint(api.status, apiCode, context)) ?? (fallbackHint && redact(fallbackHint))
   if (json) {
     process.stderr.write(JSON.stringify({
       error: message, code: apiCode || code || 'command_failed', status: api?.status, requestId, hint,

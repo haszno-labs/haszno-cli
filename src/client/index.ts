@@ -22,6 +22,7 @@
  */
 import { type HttpOptions, get, post, put, patch, del, isShopToken } from './http.js'
 import { resolveConnection } from './config.js'
+import { postRepoWrite } from './repo-write.js'
 import type {
   Settings,
   Product,
@@ -82,6 +83,15 @@ import type {
   BookingApplyResult,
   BookingPublishResult,
   BookingAppointment,
+  ReposOverview,
+  RepoTree,
+  RepoFile,
+  RepoSearchResult,
+  RepoRuns,
+  RepoChange,
+  RepoChangeDetail,
+  ProposeRepoChangeInput,
+  AddRepoCommitInput,
   AdSpendRow,
   AdSpendResult,
   AdConversionsResult,
@@ -354,6 +364,20 @@ export interface HasznoClient {
     publish(published: boolean): Promise<BookingPublishResult>
     listAppointments(params: { from: string; to: string }): Promise<BookingAppointment[]>
   }
+
+  /** Repository access requires a shop token. GitHub handles human merges. */
+  repo: {
+    list(): Promise<ReposOverview>
+    tree(id: number, params?: { ref?: string; path?: string }): Promise<RepoTree>
+    file(id: number, path: string, ref?: string): Promise<RepoFile>
+    search(id: number, query: string): Promise<RepoSearchResult>
+    runs(id: number): Promise<RepoRuns>
+    changes(id: number): Promise<{ changes: RepoChange[] }>
+    change(id: number, changeId: number): Promise<RepoChangeDetail>
+    propose(id: number, body: ProposeRepoChangeInput): Promise<RepoChange>
+    commit(id: number, changeId: number, body: AddRepoCommitInput): Promise<RepoChange>
+    comment(id: number, changeId: number, body: { body: string }): Promise<{ ok: true }>
+  }
 }
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
@@ -402,6 +426,9 @@ export function createClient(opts: HttpOptions = {}): HasznoClient {
  */
 function createShopTokenClient(opts: HttpOptions): HasznoClient {
   const o = opts
+  const repos = '/api/agent/repos'
+  // These writes have no idempotency key and may have succeeded before a transport error.
+  const repoWriteOpts = { ...o, maxRetries: 1 }
 
   return {
     health: {
@@ -584,6 +611,28 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
         post('/api/agent/booking/publish', { published }, o),
       listAppointments: (params: { from: string; to: string }) =>
         get(`/api/agent/booking/appointments?from=${params.from}&to=${params.to}`, o),
+    },
+
+    repo: {
+      list: () => get(repos, o),
+      tree: (id, params) => {
+        const query = new URLSearchParams()
+        if (params?.ref !== undefined) query.set('ref', params.ref)
+        if (params?.path !== undefined) query.set('path', params.path)
+        return get(`${repos}/${id}/tree${query.size ? `?${query}` : ''}`, o)
+      },
+      file: (id, path, ref) => {
+        const query = new URLSearchParams({ path })
+        if (ref !== undefined) query.set('ref', ref)
+        return get(`${repos}/${id}/file?${query}`, o)
+      },
+      search: (id, query) => get(`${repos}/${id}/search?${new URLSearchParams({ q: query })}`, o),
+      runs: (id) => get(`${repos}/${id}/runs`, o),
+      changes: (id) => get(`${repos}/${id}/changes`, o),
+      change: (id, changeId) => get(`${repos}/${id}/changes/${changeId}`, o),
+      propose: (id, body) => postRepoWrite(`${repos}/${id}/changes`, body, repoWriteOpts),
+      commit: (id, changeId, body) => postRepoWrite(`${repos}/${id}/changes/${changeId}/commits`, body, repoWriteOpts),
+      comment: (id, changeId, body) => postRepoWrite(`${repos}/${id}/changes/${changeId}/comment`, body, repoWriteOpts),
     },
   }
 }
@@ -817,6 +866,19 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       removeClosure: notSupportedLegacy('booking.removeClosure'),
       publish: notSupportedLegacy('booking.publish'),
       listAppointments: notSupportedLegacy('booking.listAppointments'),
+    },
+
+    repo: {
+      list: notSupportedLegacy('repo.list'),
+      tree: notSupportedLegacy('repo.tree'),
+      file: notSupportedLegacy('repo.file'),
+      search: notSupportedLegacy('repo.search'),
+      runs: notSupportedLegacy('repo.runs'),
+      changes: notSupportedLegacy('repo.changes'),
+      change: notSupportedLegacy('repo.change'),
+      propose: notSupportedLegacy('repo.propose'),
+      commit: notSupportedLegacy('repo.commit'),
+      comment: notSupportedLegacy('repo.comment'),
     },
   }
 }

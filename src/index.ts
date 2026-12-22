@@ -43,6 +43,7 @@ import { registerShopCommands } from './commands/shop.js'
 import { registerJobsCommands } from './commands/jobs.js'
 import { registerModulesCommands } from './commands/modules.js'
 import { registerBookingCommands } from './commands/booking.js'
+import { registerRepoCommands } from './commands/repo.js'
 import { registerRestaurantCommands } from './commands/restaurant.js'
 import { registerOneletrajzCommands } from './commands/oneletrajz.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
@@ -104,6 +105,7 @@ registerShopCommands(program, shopClient)
 registerJobsCommands(program, shopClient)
 registerModulesCommands(program, client)
 registerBookingCommands(program, client)
+registerRepoCommands(program, client)
 registerRestaurantCommands(program, sharedOpts)
 registerOneletrajzCommands(program, sharedOpts)
 registerVaszonCommands(program, sharedOpts, manifest.version)
