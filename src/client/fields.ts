@@ -4,10 +4,11 @@
  * It works on what a command writes to stdout, so it covers every command, whichever way it prints its JSON.
  * Text that is not one complete JSON object or array passes through unchanged. Errors go to stderr and stay complete.
  *
- * 1. Array: every item keeps the named fields. Dots also reach into nested lists: `items.sku`.
- * 2. Object: it keeps the named fields that it has itself.
- * 3. Names that only the items of its lists have ({ items: [...], total }): those items keep the named fields too.
- *    When the object has none of the names itself, its simple values stay next to the list.
+ * The result holds the named fields and nothing else, so personal data that was not asked for stays out:
+ * - In an array, of every item.
+ * - In an object, its own fields. Names that it does not have are looked up in the items of its lists, so
+ *   `id` works on { items: [...], total } too. Add `total` to keep that as well.
+ * - Dots reach nested values and lists: `current.marginPct`, `items.sku`.
  */
 type Json = Record<string, unknown>
 
@@ -19,27 +20,34 @@ export function parseFields(value: string): string[] {
 
 export function pickFields(data: unknown, fields: string[]): { value: unknown; missing: string[]; available: string[] } {
   const found = new Set<string>()
+  const absent = new Set<string>()
+  const maybe = new Set<string>()
   const available = new Set<string>()
-  let records = 0
 
   /** `paths` are the rest of the field names below `value`, each with the full name it came from. */
   const project = (value: unknown, paths: [string[], string][]): unknown => {
-    const whole = paths.filter(([path]) => !path.length)
-    for (const [, field] of whole) found.add(field)
-    if (whole.length) return value
-    if (Array.isArray(value)) return value.map((entry) => project(entry, paths))
-    if (!isRecord(value)) return undefined
-    const result: Json = {}
-    for (const key of new Set(paths.map(([path]) => path[0]!))) {
-      if (!Object.hasOwn(value, key)) continue
-      const below = project(value[key], paths.filter(([path]) => path[0] === key).map(([path, field]) => [path.slice(1), field]))
-      if (below !== undefined) result[key] = below
+    for (const [path, field] of paths) if (!path.length) found.add(field)
+    let result: unknown
+    if (value === null || (Array.isArray(value) && !value.length)) {
+      // An empty value does not show whether the name is right.
+      for (const [, field] of paths) maybe.add(field)
+      return value
     }
-    return result
+    if (Array.isArray(value)) result = value.map((entry) => project(entry, paths)).filter((entry) => entry !== undefined)
+    else if (isRecord(value)) {
+      const picked: Json = {}
+      for (const key of new Set(paths.flatMap(([path]) => path.slice(0, 1)))) {
+        const below = paths.filter(([path]) => path[0] === key)
+        const part = Object.hasOwn(value, key) ? project(value[key], below.map(([path, field]) => [path.slice(1), field])) : undefined
+        if (part === undefined) for (const [, field] of below) absent.add(field)
+        else picked[key] = part
+      }
+      result = picked
+    }
+    return paths.some(([path]) => !path.length) ? value : result
   }
   const pick = (item: unknown): unknown => {
     if (!isRecord(item)) return item
-    records++
     for (const key of Object.keys(item)) available.add(key)
     return project(item, fields.map((field) => [field.split('.'), field]))
   }
@@ -47,26 +55,24 @@ export function pickFields(data: unknown, fields: string[]): { value: unknown; m
   let value: unknown = data
   if (Array.isArray(data)) value = data.map(pick)
   else if (isRecord(data)) {
-    const has = (record: Json, field: string) => Object.hasOwn(record, field.split('.')[0]!)
-    const own = fields.filter((field) => has(data, field))
-    const rest = fields.filter((field) => !has(data, field))
-    const lists = Object.entries(data).filter((entry): entry is [string, Json[]] =>
-      Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isRecord) && !own.some((field) => field.split('.')[0] === entry[0]))
-    const inItems = lists.filter(([, items]) => items.some((item) => rest.some((field) => has(item, field))))
-    if (inItems.length || (!own.length && lists.length)) {
-      const simple = Object.entries(data).filter(([, entry]) => typeof entry !== 'object' || entry === null)
-      const picked = (own.length ? inItems : lists).map(([key, items]) => [key, items.map(pick)])
-      value = { ...(own.length ? pick(data) as Json : Object.fromEntries(simple)), ...Object.fromEntries(picked) }
-    } else if (!own.length && isEmptyPage(data)) value = data
-    else value = pick(data)
+    const has = (record: unknown, field: string) => isRecord(record) && Object.hasOwn(record, field.split('.')[0]!)
+    const others = fields.filter((field) => !has(data, field))
+    const hasItems = Object.values(data).some((entry) => Array.isArray(entry) && entry.some(isRecord))
+    const result = pick(data) as Json
+    for (const [key, list] of others.length ? Object.entries(data) : []) {
+      if (!Array.isArray(list) || Object.hasOwn(result, key)) continue
+      if (!list.length) {
+        // The names may belong to its items, and scripts read `.items` of an empty page too.
+        result[key] = list
+        if (!hasItems) for (const field of others) { absent.delete(field); maybe.add(field) }
+      } else if (list.some((item) => others.some((field) => has(item, field)))) result[key] = list.filter(isRecord).map(pick)
+      else for (const item of list) if (isRecord(item)) for (const name of Object.keys(item)) available.add(name)
+    }
+    value = result
   }
-  // An empty list says nothing about which fields exist.
-  return { value, missing: records ? fields.filter((field) => !found.has(field)) : [], available: [...available] }
+  const missing = fields.filter((field) => !found.has(field) && (absent.has(field) || (!maybe.has(field) && available.size > 0)))
+  return { value, missing, available: [...available] }
 }
-
-/** { items: [], total: 0 }: a page without items, not a record that happens to have an empty list. */
-const isEmptyPage = (data: Json) =>
-  Object.values(data).some((entry) => Array.isArray(entry) && !entry.length) && Object.values(data).every((entry) => typeof entry !== 'string')
 
 /** Filters one piece of output. Keeps the layout: indented stays indented, one line stays one line. */
 export function filterOutput(text: string, fields: string[], warn: (message: string) => void): string {

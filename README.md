@@ -320,7 +320,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | Flag | Description |
 |---|---|
 | `--json` | Machine-readable JSON output |
-| `--fields <a,b.c>` | Keep only these fields of the JSON output, e.g. `haszno products list --fields id,name`. Works on every item of a list, dots reach nested values and lists (`items.sku`), implies `--json`. A name that does not exist gives a warning with the available ones |
+| `--fields <a,b.c>` | Keep only these fields of the JSON output, e.g. `haszno products list --fields id,name`. Nothing else is printed. Works on every item of a list, dots reach nested values and lists (`items.sku`), implies `--json`. A name that does not exist gives a warning with the available ones |
 | `--api-url <url>` | Override API URL (env: `HASZNO_API_URL`) |
 | `--api-key <key>` | Override API key (env: `HASZNO_API_KEY` or `HASZNO_API_TOKEN`) |
 

@@ -11,12 +11,32 @@ describe('pickFields', () => {
     const data = [{ id: 1, name: 'A', current: { marginPct: 5, cost: 9 } }, { id: 2, name: 'B', current: { marginPct: 7, cost: 1 } }]
     expect(pickFields(data, ['id', 'current.marginPct']).value).toEqual([{ id: 1, current: { marginPct: 5 } }, { id: 2, current: { marginPct: 7 } }])
   })
-  it('reaches into { items, total } and keeps the simple values', () => {
-    expect(pickFields({ items: [{ id: 1, name: 'A' }], total: 1, next: null, meta: { a: 1 } }, ['name']).value)
-      .toEqual({ items: [{ name: 'A' }], total: 1, next: null })
+  it('looks up names in the items of a page', () => {
+    const page = { items: [{ id: 1, name: 'A', customerName: 'X' }], total: 1, errors: [{ code: 'E' }] }
+    expect(pickFields(page, ['name'])).toMatchObject({ value: { items: [{ name: 'A' }] }, missing: [] })
+    expect(pickFields(page, ['id', 'total'])).toMatchObject({ value: { items: [{ id: 1 }], total: 1 }, missing: [] })
+    expect(pickFields(page, ['total'])).toMatchObject({ value: { total: 1 }, missing: [] })
+    expect(pickFields(page, ['id', 'errors']).value).toEqual({ items: [{ id: 1 }], errors: page.errors })
   })
-  it('uses the object itself when it has a named field', () => {
-    expect(pickFields({ id: 7, status: 'new', items: [{ id: 1 }] }, ['id', 'items']).value).toEqual({ id: 7, items: [{ id: 1 }] })
+  it('returns nothing that was not named', () => {
+    const order = { id: 7, customerName: 'X', items: [{ sku: 'x', qty: 1 }], events: [{ id: 3, note: 'y' }] }
+    expect(pickFields(order, ['id']).value).toEqual({ id: 7 })
+    expect(pickFields(order, ['id', 'items']).value).toEqual({ id: 7, items: order.items })
+    expect(pickFields({ items: [{ id: 1 }, 'private note'] }, ['id']).value).toEqual({ items: [{ id: 1 }] })
+    for (const name of ['sku', 'items.sku']) expect(pickFields(order, [name])).toMatchObject({ value: { items: [{ sku: 'x' }] }, missing: [] })
+  })
+  it('reports a wrong name next to a right one', () => {
+    const page = { items: [{ id: 1 }], total: 1 }
+    for (const right of ['total', 'items.id', 'id']) expect(pickFields(page, [right, 'nmae']).missing).toEqual(['nmae'])
+    expect(pickFields(page, ['items.nmae']).missing).toEqual(['items.nmae'])
+    expect(pickFields(page, ['nmae'])).toMatchObject({ value: {}, missing: ['nmae'], available: ['items', 'total', 'id'] })
+    for (const data of [{ items: [{ id: 1 }], errors: [] }, { errors: [], items: [{ id: 1 }] }]) {
+      expect(pickFields(data, ['id', 'nmae']).missing).toEqual(['nmae'])
+    }
+    expect(pickFields([{ items: [] }, { items: [{ sku: 'x' }] }], ['items.skuu']).missing).toEqual(['items.skuu'])
+  })
+  it('keeps the list of an empty page and does not call the names wrong', () => {
+    expect(pickFields({ items: [], total: 0, geo: 'HU' }, ['id', 'total'])).toMatchObject({ value: { items: [], total: 0 }, missing: [] })
   })
   it('reports a field only when no item has it', () => {
     const data = [{ id: 1 }, { id: 2, note: 'x' }]
@@ -24,21 +44,17 @@ describe('pickFields', () => {
     expect(pickFields(data, ['nmae'])).toMatchObject({ missing: ['nmae'], available: ['id', 'note'] })
     expect(pickFields([], ['id']).missing).toEqual([])
   })
-  it('keeps the items when a name is in the object and another only in the items', () => {
-    const data = { items: [{ id: 1, status: 'new', a: 1 }], total: 1, status: 'ok' }
-    expect(pickFields(data, ['id', 'total'])).toMatchObject({ value: { items: [{ id: 1 }], total: 1 }, missing: [] })
-    expect(pickFields(data, ['id', 'status']).value).toEqual({ status: 'ok', items: [{ id: 1, status: 'new' }] })
-  })
   it('reaches into nested lists', () => {
     const order = { id: 7, items: [{ sku: 'x', qty: 1, a: 1 }, { sku: 'y', qty: 2, a: 2 }] }
     const value = { id: 7, items: [{ sku: 'x', qty: 1 }, { sku: 'y', qty: 2 }] }
     expect(pickFields(order, ['id', 'items.sku', 'items.qty'])).toMatchObject({ value, missing: [] })
     expect(pickFields([order], ['id', 'items.sku', 'items.qty']).value).toEqual([value])
-    expect(pickFields(order, ['items', 'items.sku']).value).toEqual({ items: order.items })
+    for (const both of [['items', 'items.sku'], ['items.sku', 'items']]) expect(pickFields(order, both)).toMatchObject({ value: { items: order.items }, missing: [] })
   })
-  it('tells an empty page from a record with an empty list', () => {
-    expect(pickFields({ items: [], total: 0 }, ['id'])).toMatchObject({ value: { items: [], total: 0 }, missing: [] })
-    expect(pickFields({ name: 'A', tags: [] }, ['nmae'])).toMatchObject({ value: {}, missing: ['nmae'] })
+  it('treats an empty nested value as empty, not as a wrong name', () => {
+    expect(pickFields({ id: 7, items: [] }, ['id', 'items.sku'])).toMatchObject({ value: { id: 7, items: [] }, missing: [] })
+    expect(pickFields([{ current: null }], ['current.marginPct'])).toMatchObject({ value: [{ current: null }], missing: [] })
+    expect(pickFields([{ tags: ['a', 'b'] }], ['tags.x'])).toMatchObject({ value: [{ tags: [] }], missing: ['tags.x'] })
   })
   it('keeps null values and ignores inherited names', () => {
     expect(pickFields([{ id: null }], ['id']).value).toEqual([{ id: null }])
