@@ -24,8 +24,8 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: npm run build
-      - name: Build one npm archive and publish if new
-        id: publish
+      - name: Check version and pack archive
+        id: decide
         run: |
           NAME=$(node -p "require('./package.json').name")
           VER=$(node -p "require('./package.json').version")
@@ -39,9 +39,28 @@ jobs:
           fi
           if [ "$VER" = "$PREVIOUS" ] && [ "$VER" = "$PUBLISHED_VERSION" ]; then
             echo "Version unchanged and already on npm; skipping publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           ARCHIVE=$(npm pack --ignore-scripts --silent)
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "published_version=$PUBLISHED_VERSION" >> "$GITHUB_OUTPUT"
+        env:
+          BEFORE: ${{ github.event.before }}
+      - name: Smoke-test packed archive
+        if: steps.decide.outputs.skip != 'true'
+        run: node scripts/smoke-test.mjs "${{ steps.decide.outputs.archive }}"
+      - name: Publish packed archive to npm
+        id: publish
+        if: steps.decide.outputs.skip != 'true'
+        run: |
+          NAME="${{ steps.decide.outputs.name }}"
+          VER="${{ steps.decide.outputs.ver }}"
+          ARCHIVE="${{ steps.decide.outputs.archive }}"
+          PUBLISHED_VERSION="${{ steps.decide.outputs.published_version }}"
           if [ "$VER" = "$PUBLISHED_VERSION" ]; then
             echo "$NAME@$VER is already on npm — checking its archive"
           else
@@ -60,7 +79,6 @@ jobs:
           sha512sum "$ARCHIVE" | cut -d' ' -f1 > npm-sha512.txt
           echo "tag=v$VER" >> "$GITHUB_OUTPUT"
         env:
-          BEFORE: ${{ github.event.before }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - uses: actions/upload-artifact@v4
         if: steps.publish.outputs.tag != ''
