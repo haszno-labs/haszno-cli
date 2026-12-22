@@ -39,7 +39,7 @@ import { Command as Command3, CommanderError } from "commander";
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.17.0",
+  version: "0.17.1",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -590,44 +590,51 @@ function pickFields(data, fields) {
   const found = /* @__PURE__ */ new Set();
   const available = /* @__PURE__ */ new Set();
   let records = 0;
-  const project = (value2, paths) => {
-    const whole = paths.filter(([path2]) => !path2.length);
-    for (const [, field] of whole) found.add(field);
-    if (whole.length) return value2;
-    if (Array.isArray(value2)) return value2.map((entry) => project(entry, paths));
-    if (!isRecord(value2)) return void 0;
-    const result = {};
-    for (const key of new Set(paths.map(([path2]) => path2[0]))) {
-      if (!Object.hasOwn(value2, key)) continue;
-      const below = project(value2[key], paths.filter(([path2]) => path2[0] === key).map(([path2, field]) => [path2.slice(1), field]));
-      if (below !== void 0) result[key] = below;
+  const project = (value2, paths2) => {
+    const empty = value2 === null || Array.isArray(value2) && !value2.length;
+    for (const [path2, field] of paths2) if (empty || !path2.length) found.add(field);
+    if (empty) return value2;
+    let result;
+    if (Array.isArray(value2)) result = value2.map((entry) => project(entry, paths2)).filter((entry) => entry !== void 0);
+    else if (isRecord(value2)) {
+      const picked = {};
+      for (const key of new Set(paths2.flatMap(([path2]) => path2.slice(0, 1)))) {
+        if (!Object.hasOwn(value2, key)) continue;
+        const below = project(value2[key], paths2.filter(([path2]) => path2[0] === key).map(([path2, field]) => [path2.slice(1), field]));
+        if (below !== void 0) picked[key] = below;
+      }
+      result = picked;
     }
-    return result;
+    return paths2.some(([path2]) => !path2.length) ? value2 : result;
   };
+  const paths = fields.map((field) => [field.split("."), field]);
   const pick = (item) => {
     if (!isRecord(item)) return item;
     records++;
     for (const key of Object.keys(item)) available.add(key);
-    return project(item, fields.map((field) => [field.split("."), field]));
+    return project(item, paths);
   };
   let value = data;
   if (Array.isArray(data)) value = data.map(pick);
   else if (isRecord(data)) {
-    const has = (record, field) => Object.hasOwn(record, field.split(".")[0]);
-    const own = fields.filter((field) => has(data, field));
-    const rest = fields.filter((field) => !has(data, field));
-    const lists = Object.entries(data).filter((entry) => Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isRecord) && !own.some((field) => field.split(".")[0] === entry[0]));
-    const inItems = lists.filter(([, items]) => items.some((item) => rest.some((field) => has(item, field))));
-    if (inItems.length || !own.length && lists.length) {
-      const simple = Object.entries(data).filter(([, entry]) => typeof entry !== "object" || entry === null);
-      const picked = (own.length ? inItems : lists).map(([key, items]) => [key, items.map(pick)]);
-      value = { ...own.length ? pick(data) : Object.fromEntries(simple), ...Object.fromEntries(picked) };
-    } else if (!own.length && isEmptyPage(data)) value = data;
-    else value = pick(data);
+    const lists = Object.entries(data).filter((entry) => Array.isArray(entry[1]));
+    value = !lists.length || Object.hasOwn(data, "id") ? pick(data) : pickPage(data, lists);
+  }
+  function pickPage(page, lists) {
+    const named = (record) => isRecord(record) && paths.some(([path2]) => Object.hasOwn(record, path2[0]));
+    const own = project(page, paths);
+    const withNames = lists.filter(([key, items]) => !Object.hasOwn(own, key) && items.some(named)).map(([key]) => key);
+    const targets = withNames.length || Object.keys(own).length ? withNames : lists.map(([key]) => key);
+    const result = {};
+    for (const [key, entry] of Object.entries(page)) {
+      if (Object.hasOwn(own, key)) result[key] = own[key];
+      else if (targets.includes(key)) result[key] = entry.map(pick);
+      else if (typeof entry !== "object" || entry === null || Array.isArray(entry)) result[key] = entry;
+    }
+    return result;
   }
   return { value, missing: records ? fields.filter((field) => !found.has(field)) : [], available: [...available] };
 }
-var isEmptyPage = (data) => Object.values(data).some((entry) => Array.isArray(entry) && !entry.length) && Object.values(data).every((entry) => typeof entry !== "string");
 function filterOutput(text, fields, warn) {
   if (!/^\s*[[{]/.test(text)) return text;
   let data;

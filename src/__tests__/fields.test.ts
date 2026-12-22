@@ -15,8 +15,11 @@ describe('pickFields', () => {
     expect(pickFields({ items: [{ id: 1, name: 'A' }], total: 1, next: null, meta: { a: 1 } }, ['name']).value)
       .toEqual({ items: [{ name: 'A' }], total: 1, next: null })
   })
-  it('uses the object itself when it has a named field', () => {
-    expect(pickFields({ id: 7, status: 'new', items: [{ id: 1 }] }, ['id', 'items']).value).toEqual({ id: 7, items: [{ id: 1 }] })
+  it('keeps nothing but the named fields of a record', () => {
+    const order = { id: 7, customerName: 'X', items: [{ sku: 'x', qty: 1 }], events: [{ note: 'y' }] }
+    expect(pickFields(order, ['id', 'items']).value).toEqual({ id: 7, items: order.items })
+    expect(pickFields(order, ['items.sku']).value).toEqual({ items: [{ sku: 'x' }] })
+    expect(pickFields(order, ['sku'])).toMatchObject({ value: {}, missing: ['sku'], available: ['id', 'customerName', 'items', 'events'] })
   })
   it('reports a field only when no item has it', () => {
     const data = [{ id: 1 }, { id: 2, note: 'x' }]
@@ -24,21 +27,28 @@ describe('pickFields', () => {
     expect(pickFields(data, ['nmae'])).toMatchObject({ missing: ['nmae'], available: ['id', 'note'] })
     expect(pickFields([], ['id']).missing).toEqual([])
   })
-  it('keeps the items when a name is in the object and another only in the items', () => {
-    const data = { items: [{ id: 1, status: 'new', a: 1 }], total: 1, status: 'ok' }
-    expect(pickFields(data, ['id', 'total'])).toMatchObject({ value: { items: [{ id: 1 }], total: 1 }, missing: [] })
-    expect(pickFields(data, ['id', 'status']).value).toEqual({ status: 'ok', items: [{ id: 1, status: 'new' }] })
+  it('keeps the shape of a page, whatever it holds', () => {
+    const page = { items: [{ id: 1, status: 'new', a: 1 }], total: 1, status: 'ok', meta: { a: 1 } }
+    expect(pickFields(page, ['id', 'status'])).toMatchObject({ value: { items: [{ id: 1, status: 'new' }], total: 1, status: 'ok' }, missing: [] })
+    expect(pickFields(page, ['items.id']).value).toEqual({ items: [{ id: 1 }], total: 1, status: 'ok' })
+    expect(pickFields({ ...page, items: [] }, ['id'])).toMatchObject({ value: { items: [], total: 1, status: 'ok' }, missing: [] })
+    expect(pickFields(page, ['nmae'])).toMatchObject({ missing: ['nmae'], available: ['id', 'status', 'a'] })
   })
   it('reaches into nested lists', () => {
     const order = { id: 7, items: [{ sku: 'x', qty: 1, a: 1 }, { sku: 'y', qty: 2, a: 2 }] }
     const value = { id: 7, items: [{ sku: 'x', qty: 1 }, { sku: 'y', qty: 2 }] }
     expect(pickFields(order, ['id', 'items.sku', 'items.qty'])).toMatchObject({ value, missing: [] })
     expect(pickFields([order], ['id', 'items.sku', 'items.qty']).value).toEqual([value])
-    expect(pickFields(order, ['items', 'items.sku']).value).toEqual({ items: order.items })
+    for (const both of [['items', 'items.sku'], ['items.sku', 'items']]) expect(pickFields(order, both)).toMatchObject({ value: { items: order.items }, missing: [] })
   })
-  it('tells an empty page from a record with an empty list', () => {
-    expect(pickFields({ items: [], total: 0 }, ['id'])).toMatchObject({ value: { items: [], total: 0 }, missing: [] })
-    expect(pickFields({ name: 'A', tags: [] }, ['nmae'])).toMatchObject({ value: {}, missing: ['nmae'] })
+  it('does not empty lists that have none of the names', () => {
+    const errors = [{ code: 'X', message: 'failed' }]
+    expect(pickFields({ items: [{ id: 1, a: 1 }], errors }, ['id']).value).toEqual({ items: [{ id: 1 }], errors })
+  })
+  it('treats an empty nested value as empty, not as a wrong name', () => {
+    expect(pickFields({ id: 7, items: [] }, ['id', 'items.sku'])).toMatchObject({ value: { id: 7, items: [] }, missing: [] })
+    expect(pickFields([{ current: null }], ['current.marginPct'])).toMatchObject({ value: [{ current: null }], missing: [] })
+    expect(pickFields([{ tags: ['a', 'b'] }], ['tags.x'])).toMatchObject({ value: [{ tags: [] }], missing: ['tags.x'] })
   })
   it('keeps null values and ignores inherited names', () => {
     expect(pickFields([{ id: null }], ['id']).value).toEqual([{ id: null }])

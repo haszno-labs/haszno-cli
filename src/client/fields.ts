@@ -4,10 +4,12 @@
  * It works on what a command writes to stdout, so it covers every command, whichever way it prints its JSON.
  * Text that is not one complete JSON object or array passes through unchanged. Errors go to stderr and stay complete.
  *
- * 1. Array: every item keeps the named fields. Dots also reach into nested lists: `items.sku`.
- * 2. Object: it keeps the named fields that it has itself.
- * 3. Names that only the items of its lists have ({ items: [...], total }): those items keep the named fields too.
- *    When the object has none of the names itself, its simple values stay next to the list.
+ * - Array: every item keeps the named fields.
+ * - Record: it keeps the named fields and nothing else, so personal data that was not asked for stays out.
+ * - Page, an object without an `id` that holds a list ({ items: [...], total }): the items keep the named fields.
+ *   The simple values stay, and so do lists that have none of the names (errors).
+ *
+ * Dots reach nested values and lists: `current.marginPct`, `items.sku`.
  */
 type Json = Record<string, unknown>
 
@@ -24,49 +26,55 @@ export function pickFields(data: unknown, fields: string[]): { value: unknown; m
 
   /** `paths` are the rest of the field names below `value`, each with the full name it came from. */
   const project = (value: unknown, paths: [string[], string][]): unknown => {
-    const whole = paths.filter(([path]) => !path.length)
-    for (const [, field] of whole) found.add(field)
-    if (whole.length) return value
-    if (Array.isArray(value)) return value.map((entry) => project(entry, paths))
-    if (!isRecord(value)) return undefined
-    const result: Json = {}
-    for (const key of new Set(paths.map(([path]) => path[0]!))) {
-      if (!Object.hasOwn(value, key)) continue
-      const below = project(value[key], paths.filter(([path]) => path[0] === key).map(([path, field]) => [path.slice(1), field]))
-      if (below !== undefined) result[key] = below
+    // An empty value does not mean that the name is wrong.
+    const empty = value === null || (Array.isArray(value) && !value.length)
+    for (const [path, field] of paths) if (empty || !path.length) found.add(field)
+    if (empty) return value
+    let result: unknown
+    if (Array.isArray(value)) result = value.map((entry) => project(entry, paths)).filter((entry) => entry !== undefined)
+    else if (isRecord(value)) {
+      const picked: Json = {}
+      for (const key of new Set(paths.flatMap(([path]) => path.slice(0, 1)))) {
+        if (!Object.hasOwn(value, key)) continue
+        const below = project(value[key], paths.filter(([path]) => path[0] === key).map(([path, field]) => [path.slice(1), field]))
+        if (below !== undefined) picked[key] = below
+      }
+      result = picked
     }
-    return result
+    return paths.some(([path]) => !path.length) ? value : result
   }
+  const paths = fields.map((field): [string[], string] => [field.split('.'), field])
   const pick = (item: unknown): unknown => {
     if (!isRecord(item)) return item
     records++
     for (const key of Object.keys(item)) available.add(key)
-    return project(item, fields.map((field) => [field.split('.'), field]))
+    return project(item, paths)
   }
 
   let value: unknown = data
   if (Array.isArray(data)) value = data.map(pick)
   else if (isRecord(data)) {
-    const has = (record: Json, field: string) => Object.hasOwn(record, field.split('.')[0]!)
-    const own = fields.filter((field) => has(data, field))
-    const rest = fields.filter((field) => !has(data, field))
-    const lists = Object.entries(data).filter((entry): entry is [string, Json[]] =>
-      Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isRecord) && !own.some((field) => field.split('.')[0] === entry[0]))
-    const inItems = lists.filter(([, items]) => items.some((item) => rest.some((field) => has(item, field))))
-    if (inItems.length || (!own.length && lists.length)) {
-      const simple = Object.entries(data).filter(([, entry]) => typeof entry !== 'object' || entry === null)
-      const picked = (own.length ? inItems : lists).map(([key, items]) => [key, items.map(pick)])
-      value = { ...(own.length ? pick(data) as Json : Object.fromEntries(simple)), ...Object.fromEntries(picked) }
-    } else if (!own.length && isEmptyPage(data)) value = data
-    else value = pick(data)
+    const lists = Object.entries(data).filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
+    value = !lists.length || Object.hasOwn(data, 'id') ? pick(data) : pickPage(data, lists)
+  }
+
+  function pickPage(page: Json, lists: [string, unknown[]][]): Json {
+    const named = (record: unknown) => isRecord(record) && paths.some(([path]) => Object.hasOwn(record, path[0]!))
+    const own = project(page, paths) as Json
+    const withNames = lists.filter(([key, items]) => !Object.hasOwn(own, key) && items.some(named)).map(([key]) => key)
+    // No name fits anything: filter all lists, so that the warning can say which fields the items have.
+    const targets = withNames.length || Object.keys(own).length ? withNames : lists.map(([key]) => key)
+    const result: Json = {}
+    for (const [key, entry] of Object.entries(page)) {
+      if (Object.hasOwn(own, key)) result[key] = own[key]
+      else if (targets.includes(key)) result[key] = (entry as unknown[]).map(pick)
+      else if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) result[key] = entry
+    }
+    return result
   }
   // An empty list says nothing about which fields exist.
   return { value, missing: records ? fields.filter((field) => !found.has(field)) : [], available: [...available] }
 }
-
-/** { items: [], total: 0 }: a page without items, not a record that happens to have an empty list. */
-const isEmptyPage = (data: Json) =>
-  Object.values(data).some((entry) => Array.isArray(entry) && !entry.length) && Object.values(data).every((entry) => typeof entry !== 'string')
 
 /** Filters one piece of output. Keeps the layout: indented stays indented, one line stays one line. */
 export function filterOutput(text: string, fields: string[], warn: (message: string) => void): string {
