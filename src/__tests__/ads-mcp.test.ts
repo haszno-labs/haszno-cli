@@ -22,13 +22,14 @@ let tmp: string
 let fetchMock: ReturnType<typeof vi.fn>
 let budgetMicros = '1000000000'
 let budgetShared = false
+let budgetIsTotal = false
 let adsClient: Record<'listConversions' | 'pushSpend' | 'recordUploaded' | 'listAdjustments' | 'recordAdjusted', ReturnType<typeof vi.fn>>
 let client: Client
 
 const WRITE_URL = /:(mutate|uploadClickConversions|uploadConversionAdjustments)$|campaigns:mutate|campaignBudgets:mutate|campaignCriteria:mutate/
 
 function respond(query: string): unknown {
-  if (/campaign_budget\.explicitly_shared/.test(query)) return [{ results: [{ campaignBudget: { id: '55', amountMicros: budgetMicros, explicitlyShared: budgetShared } }] }]
+  if (/campaign_budget\.explicitly_shared/.test(query)) return [{ results: [{ campaignBudget: { id: '55', ...(!budgetIsTotal && { amountMicros: budgetMicros }), explicitlyShared: budgetShared } }] }]
   if (/FROM campaign WHERE campaign_budget\.id/.test(query)) return [{ results: [{ campaign: { id: '7', name: 'A' } }, { campaign: { id: '8', name: 'B' } }] }]
   if (/campaign_budget\.id FROM campaign WHERE campaign\.id/.test(query)) return [{ results: [{ campaign: { id: '7' }, campaignBudget: { id: '55' } }] }]
   if (/FROM campaign_criterion/.test(query)) return [{ results: [] }]
@@ -47,7 +48,8 @@ beforeEach(async () => {
   process.env['GOOGLE_ADS_TOKEN'] = SECRET
   process.env['GOOGLE_ADS_CUSTOMER_ID'] = '123-456-7890'
   delete process.env['GOOGLE_ADS_LOGIN_CUSTOMER_ID']
-  delete process.env['HASZNO_ADS_MAX_DAILY_BUDGET']
+  process.env['HASZNO_ADS_MAX_DAILY_BUDGET'] = '100000'
+  budgetIsTotal = false
   budgetMicros = '1000000000'
   budgetShared = false
   fetchMock = vi.fn(async (_url: string, init?: { body?: string }) => {
@@ -264,6 +266,27 @@ describe('budget guard over MCP (no force)', () => {
     expect(r.isError).toBe(true)
     expect(r.data.error).toBe('budget_guard')
     expect(r.data.violations[0].code).toBe('shared')
+    expect(writeCalls()).toHaveLength(0)
+  })
+
+  it('without a cap refuses every increase, but allows a decrease', async () => {
+    delete process.env['HASZNO_ADS_MAX_DAILY_BUDGET']
+    for (const execute of [false, true]) for (const amount of [1500, 5000]) {
+      expect((await call('ads_budget_update', { budgetId: '55', amount, execute })).data.error).toBe('budget_cap_missing')
+    }
+    expect(writeCalls()).toHaveLength(0)
+    expect((await call('ads_budget_update', { budgetId: '55', amount: 800, execute: true })).isError).toBe(false)
+  })
+
+  it('refuses a total budget, which has no daily amount to check', async () => {
+    budgetIsTotal = true
+    const on = await call('ads_campaign_enable', { campaignId: '7', execute: true })
+    expect(on.data.error).toBe('budget_guard')
+    expect(on.data.violations[0].code).toBe('not_daily')
+    expect((await call('ads_budget_update', { budgetId: '55', amount: 100, execute: true })).data.error).toBe('budget_not_daily')
+    budgetIsTotal = false
+    budgetMicros = '0'
+    expect((await call('ads_budget_update', { budgetId: '55', amount: 100, execute: true })).data.error).toBe('budget_not_daily')
     expect(writeCalls()).toHaveLength(0)
   })
 

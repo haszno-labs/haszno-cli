@@ -15,7 +15,6 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { Command, Option } from 'commander'
-import { put } from '@vercel/blob'
 import { failCli } from '../client/cli-error.js'
 import { callMcpTool } from '../client/mcp.js'
 import type { HttpOptions } from '../client/http.js'
@@ -171,7 +170,10 @@ function defaultDeps(http: HttpOptions): VideoDeps {
   return {
     higgsfield: spawnHiggsfield,
     callTool: (name, args) => callMcpTool(name, args, http),
-    putBlob: (pathname, data, token) => put(pathname, data, { access: 'public', token, contentType: 'video/mp4', addRandomSuffix: false }),
+    putBlob: async (pathname, data, token) => {
+      const { put } = await import('@vercel/blob') // slow to load, so only the upload loads it
+      return put(pathname, data, { access: 'public', token, contentType: 'video/mp4', addRandomSuffix: false })
+    },
     fetchFn: fetch,
   }
 }

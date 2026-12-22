@@ -17,10 +17,16 @@
 
 ```bash
 # Install all three haszno-labs packages at once with the shared installer:
-npx haszno-install
+curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/main/install.sh | bash
 ```
 
 ### Manual installation
+
+```bash
+npm install -g @haszno/cli
+```
+
+Or the newest source from GitHub:
 
 ```bash
 npm install -g github:haszno-labs/haszno-cli
@@ -453,7 +459,7 @@ haszno ads setup --customer 123-456-7890 --monthly-budget 300000     # daily spe
 
 - Token: `GOOGLE_ADS_TOKEN`, otherwise `gcloud auth application-default print-access-token`. Optional: `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`, `GOOGLE_ADS_LOGIN_CUSTOMER_ID`, `GOOGLE_CLOUD_PROJECT`.
 - Every write (`pause`, `enable`, `budgets update`, `campaigns create`, `keywords negative add`, `conversions setup|upload|adjust`, `sync-spend`) needs `--yes` (or an interactive confirm; with `--json` always `--yes`). `--dry-run` prints the exact request with the token masked and sends nothing.
-- **Spend guard** — `budgets update`, `campaigns enable` and `campaigns create` read the current daily budget and show `old → new (×multiplier)` in the confirm question, `--dry-run` and `--json`. They refuse with exit 2 (`budget_guard`) unless `--force-budget` when: the new daily budget is more than 3× the old one; it exceeds the daily cap (`HASZNO_ADS_MAX_DAILY_BUDGET`, else `monthlyBudget / 30.4` from `ads setup --monthly-budget <n>`, else no cap); or the budget is shared between campaigns (the campaigns are listed).
+- **Spend guard** — `budgets update`, `campaigns enable` and `campaigns create` read the current daily budget and show `old → new (×multiplier)` in the confirm question, `--dry-run` and `--json`. They refuse with exit 2 (`budget_guard`) unless `--force-budget` when: the new daily budget is more than 3× the old one; it exceeds the daily cap (`HASZNO_ADS_MAX_DAILY_BUDGET`, else `monthlyBudget / 30.4` from `ads setup --monthly-budget <n>`, else no cap); the budget is shared between campaigns (the campaigns are listed); or it is a total budget for a period, which has no daily amount to check. Over MCP there is no override, and raising a budget also needs a configured cap.
 - `keywords negative add` is idempotent: keywords already on the campaign are skipped, Google duplicates count as "already there", and only real errors give exit 1.
 - Conversion ledger: `conversions upload` records what Google accepted (or already had) in Haszno, so re-runs skip them; `conversions adjust` then retracts/restates uploads whose order was cancelled/returned or whose profit changed. If a later batch fails, the summary of the finished batches is still printed (`aborted: true`, exit 1).
 - `haszno ads --help` lists every command with an example. Adapted from [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills) (MIT).
@@ -865,3 +871,9 @@ Developer docs: [https://docs.haszno.com/en/](https://docs.haszno.com/en/)
 ## License
 
 MIT — see the [LICENSE](./LICENSE) file.
+
+## Releases (for contributors)
+
+Every merge that changes the published code publishes itself to npm. Before you open the pull request run `npm run bump` (fix)
+or `npm run bump:minor` (new command, tool or option) and commit the result; CI fails without a new version. If another pull
+request was merged first with the same version, merge `main` and bump again.
