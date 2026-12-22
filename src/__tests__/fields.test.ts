@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { Command } from 'commander'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { filterOutput, filterStdout, parseFields, pickFields } from '../client/fields.js'
@@ -21,6 +23,22 @@ describe('pickFields', () => {
     expect(pickFields(data, ['id', 'note']).missing).toEqual([])
     expect(pickFields(data, ['nmae'])).toMatchObject({ missing: ['nmae'], available: ['id', 'note'] })
     expect(pickFields([], ['id']).missing).toEqual([])
+  })
+  it('keeps the items when a name is in the object and another only in the items', () => {
+    const data = { items: [{ id: 1, status: 'new', a: 1 }], total: 1, status: 'ok' }
+    expect(pickFields(data, ['id', 'total'])).toMatchObject({ value: { items: [{ id: 1 }], total: 1 }, missing: [] })
+    expect(pickFields(data, ['id', 'status']).value).toEqual({ status: 'ok', items: [{ id: 1, status: 'new' }] })
+  })
+  it('reaches into nested lists', () => {
+    const order = { id: 7, items: [{ sku: 'x', qty: 1, a: 1 }, { sku: 'y', qty: 2, a: 2 }] }
+    const value = { id: 7, items: [{ sku: 'x', qty: 1 }, { sku: 'y', qty: 2 }] }
+    expect(pickFields(order, ['id', 'items.sku', 'items.qty'])).toMatchObject({ value, missing: [] })
+    expect(pickFields([order], ['id', 'items.sku', 'items.qty']).value).toEqual([value])
+    expect(pickFields(order, ['items', 'items.sku']).value).toEqual({ items: order.items })
+  })
+  it('tells an empty page from a record with an empty list', () => {
+    expect(pickFields({ items: [], total: 0 }, ['id'])).toMatchObject({ value: { items: [], total: 0 }, missing: [] })
+    expect(pickFields({ name: 'A', tags: [] }, ['nmae'])).toMatchObject({ value: {}, missing: ['nmae'] })
   })
   it('keeps null values and ignores inherited names', () => {
     expect(pickFields([{ id: null }], ['id']).value).toEqual([{ id: null }])
@@ -71,5 +89,20 @@ describe('commands', () => {
   it('covers a command that uses console.log', async () => {
     const client = { products: { list: async () => [{ id: 'p1', name: 'A' }] } }
     expect(await run(registerProductsCommands as never, client, ['products', 'list'])).toEqual([{ id: 'p1' }])
+  })
+})
+
+describe('the built CLI', () => {
+  const haszno = (...args: string[]) => {
+    const env = { PATH: process.env['PATH'], HOME: '/nonexistent' }
+    return spawnSync(process.execPath, [fileURLToPath(new URL('../../dist/index.js', import.meta.url)), ...args], { env, encoding: 'utf8', timeout: 20_000 })
+  }
+  it('takes --fields after the command and turns on JSON', () => {
+    const { status, stdout } = haszno('help', 'orders', 'list', '--fields', 'usage')
+    expect(status).toBe(0)
+    expect(Object.keys(JSON.parse(stdout))).toEqual(['usage'])
+  })
+  it('refuses an empty list', () => {
+    expect(haszno('help', '--fields', ',')).toMatchObject({ status: 2, stdout: '' })
   })
 })
