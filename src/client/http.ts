@@ -16,6 +16,8 @@
 import { docsUrl, HasznoApiError, isReadMethod, lostWriteError, uncertainWrite } from './error.js'
 import { type Connection, type HasznoConfig, resolveConnection } from './config.js'
 import { currentToolName } from './tool-context.js'
+import { assertSecureUrl } from './secure-url.js'
+import { CLI_VERSION } from './version.js'
 
 /** Prefix that server-issued shop API tokens always carry. */
 export const SHOP_TOKEN_PREFIX = 'haszno_'
@@ -42,9 +44,6 @@ export interface HttpOptions {
   /** config-file reader; defaults to ~/.config/haszno/config.json (override in tests) */
   readConfig?: () => HasznoConfig
 }
-
-/** CLI version for User-Agent — keep in sync with package.json */
-const CLI_VERSION = '0.9.0'
 
 export function buildAuthHeader(conn: Connection): Record<string, string> {
   // Never print credentials.
@@ -84,6 +83,7 @@ export async function request<T>(
   // Flags > environment (HASZNO_API_TOKEN/KEY/BASIC) > config file (see ./config.ts)
   const conn = resolveConnection(opts, process.env, opts.readConfig)
   const url = `${conn.baseUrl}${path}`
+  assertSecureUrl(url)
   const fetchFn = opts.fetch ?? fetch
 
   const maxRetries = opts.retry === false ? 1 : (opts.maxRetries ?? 3)
@@ -106,24 +106,21 @@ export async function request<T>(
     if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1))
     retryAfter = undefined
 
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-
     let response: Response
     try {
       response = await fetchFn(url, {
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
-        signal: controller.signal,
+        redirect: 'error',
+        // Unlike a timer cleared when the headers arrive, this also covers reading the body.
+        signal: AbortSignal.timeout(timeoutMs),
       })
     } catch (err) {
       if (!read) throw lostWriteError(err)
       lastError = err
       // Network errors (not HTTP errors) are retried
       continue
-    } finally {
-      clearTimeout(timer)
     }
 
     // 429 was refused, so any method may be sent again; a 5xx only repeats a read.

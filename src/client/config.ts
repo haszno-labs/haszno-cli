@@ -87,6 +87,19 @@ export interface Connection {
   basicAuth?: string
 }
 
+/** Whether two API addresses are the same server (an empty one means the default). */
+export function sameOrigin(a: string | undefined, b: string | undefined): boolean {
+  const origin = (url: string) => {
+    try {
+      const parsed = new URL(url).origin
+      return parsed === 'null' ? url : parsed
+    } catch {
+      return url
+    }
+  }
+  return origin(a || DEFAULT_API_URL) === origin(b || DEFAULT_API_URL)
+}
+
 const normalizeUrl = (url: string): string => url.replace(/\/+$/, '')
 const nonEmpty = (v: string | undefined): string | undefined => (v ? v : undefined)
 

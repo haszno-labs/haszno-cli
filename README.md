@@ -500,7 +500,7 @@ haszno preview                          # finds the running app (package.json sc
 haszno preview --port 5173 --max-hours 2
 ```
 
-Run it in your project folder while the app is running; you need to be signed in (`haszno login`). It opens a Cloudflare quick tunnel and prints a `https://….trycloudflare.com` link that **anyone who has it can open**. The link lives while your app runs, for at most 24 hours; Ctrl+C stops it. If `cloudflared` is not on your `PATH`, the official binary is downloaded to `~/.haszno/bin/`. `--host` changes the local address (default `localhost`).
+Run it in your project folder while the app is running; you need to be signed in (`haszno login`). It opens a Cloudflare quick tunnel and prints a `https://….trycloudflare.com` link that **anyone who has it can open**. The link lives while your app runs, for at most 24 hours; Ctrl+C stops it. If `cloudflared` is not on your `PATH`, a pinned version of the official binary is downloaded to `~/.haszno/bin/` and checked against its SHA-256. `--host` changes the local address (default `localhost`).
 
 ## Video — marketing videos with your own Higgsfield account
 
@@ -667,6 +667,16 @@ Strict mode exits with code 1 if any required check does not return `ok` (includ
 
 ---
 
+## Key safety
+
+- Prefer `haszno login` (approval in the browser) over copying keys. Use `--read-only` when nothing has to change.
+- If you must pass a key, use `haszno configure --api-key -`: it is read from stdin or a hidden prompt, so it stays out of your shell history and the process list.
+- A saved key is sent only to the server it was saved for, and only over https (plain http works for `localhost` alone). Changing the server with `haszno configure --api-url` drops the saved credentials.
+- The product feed links from `haszno feeds urls` contain a secret token. Do not publish them.
+- `haszno logout` revokes the saved token.
+
+---
+
 ## Configuration
 
 ### Priority order (highest to lowest)
@@ -798,77 +808,9 @@ When `x-haszno-risk` is absent (older server version): GET → `read`, everythin
 
 ---
 
-## Admin (Haszno team)
+## Admin
 
-The `haszno admin` command group is for Haszno team members and their agents.
-It requires a **separate personal admin token** (`haszno_adm_…`) that is never
-the same as a normal shop token.
-
-### Setup
-
-```bash
-haszno admin login --token haszno_adm_your_token_here
-```
-
-The token is validated against the API (`GET /api/support/admin/whoami`), then
-saved to `~/.config/haszno/config.json` as `adminToken` (chmod 600).
-
-**Key resolution order** (highest first):
-
-1. `--admin-token <token>` flag on any subcommand
-2. `HASZNO_ADMIN_TOKEN` environment variable
-3. `adminToken` in `~/.config/haszno/config.json`
-
-If no admin token is configured, every command exits with code 2 and prints a
-bilingual error message (HU + EN). Normal users without an admin token see the
-command group in `--help` with a one-line note.
-
-**To create a token** (console-only — the CLI cannot create them):
-- Sign in at [admin.haszno.com](https://admin.haszno.com) → Tokenek → Új token
-- Or in the repo: `pnpm admin token create`
-
-### Commands
-
-```bash
-# Identity
-haszno admin login --token haszno_adm_…   # validate + save token
-haszno admin logout                        # remove saved token
-haszno admin whoami                        # email, name, scope, expiry
-haszno admin tokens                        # list all admin tokens
-haszno admin token revoke <id> --yes       # revoke a token (--yes required)
-haszno admin token create                  # (prints how-to: console-only)
-
-# Analytics
-haszno admin summary [--days N]
-haszno admin visits [--days N] [--who human|team|…] [--limit N] [--steps]
-haszno admin insights [--days N] [--section a.b]
-haszno admin errors [--days N]
-haszno admin activity [--limit N]
-haszno admin team
-haszno admin conversations [--status open|closed]
-haszno admin conversation <id>
-
-# Generic reads
-haszno admin get <path>                    # any GET under /api/support/admin/…
-
-# Jobs
-haszno admin jobs                          # list scheduled jobs
-haszno admin job run <slug> --yes          # run a job (--yes required)
-
-# Deploy
-haszno admin deploy status
-haszno admin deploy [--ref main] --yes     # trigger deploy (--yes required)
-
-# Generic writes
-haszno admin request <METHOD> <path> [--data '<json>'] [--yes]
-```
-
-Every command accepts `--json` for machine-readable output and `--admin-token <token>`
-to override the configured token inline.
-
-**Write operations** (`job run`, `deploy`,
-`token revoke`, and any non-GET `request`) require `--yes` or interactive confirmation
-in a TTY — this prevents agents from firing them by accident.
+`haszno admin` is team-only.
 
 ---
 

@@ -13,7 +13,7 @@
  * Base path: /api/support/admin
  *
  * Subcommands:
- *   haszno admin login --token <haszno_adm_…>   validate + store admin token
+ *   haszno admin login --token -                 validate + store admin token (read from stdin or a hidden prompt)
  *   haszno admin logout                           remove admin token from config
  *   haszno admin whoami                           GET /whoami → identity + scope
  *   haszno admin tokens                           GET /tokens → list all tokens
@@ -42,11 +42,14 @@ import {
   removeAdminToken,
   maskAdminToken,
   ADMIN_API_BASE,
+  CONFIG_PATH,
   type AdminConnection,
   type ResolveAdminOpts,
 } from '../client/admin-config.js'
 import { failCli } from '../client/cli-error.js'
 import { docsUrl, isReadMethod, lostWriteError, uncertainWrite } from '../client/error.js'
+import { assertSecureUrl } from '../client/secure-url.js'
+import { readSecret } from './account.js'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -77,6 +80,7 @@ export async function adminFetch(
 ): Promise<{ status: number; json: unknown; text: string }> {
   const fetchFn = opts._fetch ?? globalThis.fetch
   const url = conn.baseUrl + resolvePath(path)
+  assertSecureUrl(url)
   let res: Response
   try {
     res = await fetchFn(url, {
@@ -87,6 +91,8 @@ export async function adminFetch(
         Authorization: `Bearer ${conn.adminToken}`,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      redirect: 'error',
+      signal: AbortSignal.timeout(60_000),
     })
   } catch (e) {
     const message = `Nem sikerült elérni: ${conn.baseUrl} — ${e instanceof Error ? e.message : e}`
@@ -115,8 +121,9 @@ export function requireAdminConn(opts: AdminCallOpts, json = false): AdminConnec
   })
   if (!conn) {
     const msg =
-      'Haszno csapat admin-kulcs szükséges. Állítsd be: haszno admin login --token haszno_adm_…\n' +
-      'Admin key required. Configure with: haszno admin login --token haszno_adm_…'
+      'Haszno csapat admin-kulcs szükséges. Állítsd be: haszno admin login --token -\n' +
+      'Admin key required. Configure with: haszno admin login --token -\n' +
+      'A mentett kulcs csak arra a szerverre küldhető, amelyhez mentették.'
     failCli(msg, 2, { json, code: 'unauthenticated' })
   }
   return conn
@@ -271,7 +278,7 @@ export async function cmdAdminLogin(
   const r = await adminFetch('GET', '/whoami', undefined, conn, opts)
   assertOk(r, 'GET', '/whoami')
   const data = r.json as Record<string, unknown>
-  saveAdminToken(token)
+  saveAdminToken(token, CONFIG_PATH, conn.baseUrl)
   if (json) {
     printResult({ ok: true, ...data, token: maskAdminToken(token) }, true)
   } else {
@@ -563,11 +570,12 @@ export function registerAdminCommands(
 
   admin
     .command('login')
-    .description('Admin token validálása és mentése (haszno admin login --token haszno_adm_…)')
-    .requiredOption('--token <token>', 'admin token (haszno_adm_…)')
+    .description('Admin token validálása és mentése (ajánlott: haszno admin login --token -)')
+    .requiredOption('--token <token>', 'admin token (haszno_adm_…); "-" = stdinről vagy rejtett kérdéssel (ajánlott)')
     .option('--admin-token <token>', 'alias for --token')
     .action(async (opts: { token: string; adminToken?: string }, cmd: Command) => {
-      const token = opts.token ?? opts.adminToken
+      let token = opts.token ?? opts.adminToken
+      if (token === '-') token = await readSecret('Admin token: ')
       await cmdAdminLogin(token, { ...clientOpts }, isJsonMode(cmd))
     })
 

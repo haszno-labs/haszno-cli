@@ -10,9 +10,8 @@ import { readFileSync } from 'node:fs'
 import { type HttpOptions, get, post, put, del, isShopToken } from './http.js'
 import { resolveConnection } from './config.js'
 import { docsUrl, HasznoApiError, lostWriteError, uncertainWrite } from './error.js'
-
-/** CLI version for User-Agent */
-const CLI_VERSION = '0.4.0'
+import { assertSecureUrl } from './secure-url.js'
+import { CLI_VERSION } from './version.js'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -435,9 +434,12 @@ export async function uploadShopImage(
   }
 
   const url = `${conn.baseUrl}/api/v1/shop/images`
+  assertSecureUrl(url)
   let response: Response
   try {
-    response = await fetchFn(url, { method: 'POST', headers, body: fileContent })
+    response = await fetchFn(url, {
+      method: 'POST', headers, body: fileContent, redirect: 'error', signal: AbortSignal.timeout(opts.timeoutMs ?? 120_000),
+    })
   } catch (err) {
     throw lostWriteError(err)
   }
@@ -474,6 +476,7 @@ export async function cliLogin(
   const conn = resolveConnection({ baseUrl: opts.baseUrl }, process.env, () => ({}))
   const fetchFn = opts.fetch ?? fetch
   const url = `${conn.baseUrl}/api/v1/auth/cli-login`
+  assertSecureUrl(url)
 
   const response = await fetchFn(url, {
     method: 'POST',
@@ -483,6 +486,8 @@ export async function cliLogin(
       'User-Agent': `haszno-cli/${CLI_VERSION}`,
     },
     body: JSON.stringify(body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 30_000),
   })
 
   if (!response.ok) {

@@ -8,13 +8,16 @@
  *   haszno feeds import-market [--file <path>] [--yes]
  *     Import market price comparison data from CSV.
  *   haszno feeds urls [--fetch]
- *     Show outbound Árukereső and Google Shopping feed URLs; with --fetch also print the XML.
+ *     Show the shop's own (secret) product feed URLs; with --fetch also print their content.
  */
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { InvalidArgumentError, type Command } from 'commander'
 import type { HasznoClient, FeedImportResult, MarketImportResult } from '../client/index.js'
 import { resolveConnection } from '../client/config.js'
+import { HasznoApiError } from '../client/error.js'
+import { get, type HttpOptions } from '../client/http.js'
+import { assertSecureUrl } from '../client/secure-url.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -22,12 +25,6 @@ import { resolveConnection } from '../client/config.js'
 
 function getJson(cmd: Command): boolean {
   return Boolean((cmd.optsWithGlobals() as { json?: boolean }).json)
-}
-
-/** Resolve the base URL: --api-url flag > environment > config file (see client/config.ts). */
-function getBaseUrl(cmd: Command): string {
-  const opts = cmd.optsWithGlobals() as { apiUrl?: string; apiKey?: string }
-  return resolveConnection({ baseUrl: opts.apiUrl, apiKey: opts.apiKey }).baseUrl
 }
 
 /** Read UTF-8 text from a file path or from stdin (non-TTY only). */
@@ -135,11 +132,36 @@ interface FeedUrl {
   url: string
 }
 
-function buildFeedUrls(base: string): FeedUrl[] {
-  return [
-    { name: 'Árukereső', url: `${base}/feed/arukereso.xml` },
-    { name: 'Google Shopping', url: `${base}/feed/google.xml` },
-  ]
+const FEED_NAMES: Record<string, string> = {
+  arukereso: 'Árukereső', google: 'Google Shopping', glami: 'Glami', pricerunner: 'PriceRunner', tiktok: 'TikTok', meta: 'Meta',
+}
+
+/** The shop's own feed links. They carry a secret token, so they are only printed, never logged. */
+async function shopFeedUrls(opts: HttpOptions): Promise<FeedUrl[]> {
+  // Without credentials the server could answer with example data.
+  const { apiKey, basicAuth } = resolveConnection(opts, process.env, opts.readConfig)
+  if (!apiKey && !basicAuth) throw new Error('A saját feed-linkekhez be kell jelentkezni: haszno login')
+
+  let answer: { urls?: Record<string, unknown> }
+  try {
+    answer = await get('/api/feeds/token', opts)
+  } catch (err) {
+    if (err instanceof HasznoApiError && (err.status === 401 || err.status === 403)) {
+      throw new HasznoApiError(err.status,
+        'A szerver ezzel a kulccsal nem adja ki a bolt feed-linkjeit. A linkeket a Haszno webalkalmazásban találod.',
+        err.code, err.requestId)
+    }
+    throw err
+  }
+  const urls = answer?.urls ?? {}
+  const order = Object.keys(FEED_NAMES)
+  const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length)
+  const feedUrls = Object.keys(urls)
+    .filter((key) => typeof urls[key] === 'string')
+    .sort((a, b) => rank(a) - rank(b))
+    .map((key) => ({ name: FEED_NAMES[key] ?? key, url: urls[key] as string }))
+  if (!feedUrls.length) throw new Error('A szerver nem adott vissza feed-linket.')
+  return feedUrls
 }
 
 // ---------------------------------------------------------------------------
@@ -255,19 +277,28 @@ export function registerFeedsCommands(program: Command, client: HasznoClient): v
   feeds
     .command('urls')
     .description(
-      'Kimenő feed URL-ek megjelenítése (Árukereső, Google Shopping); --fetch esetén letölti a tartalmat',
+      'A bolt saját, titkos feed-linkjei (Árukereső, Google Shopping, …); --fetch esetén letölti a tartalmat',
     )
     .option('--fetch', 'Feedek letöltése és megjelenítése a URL-ek után')
     .action(async (opts: { fetch?: boolean }, cmd: Command) => {
-      const base = getBaseUrl(cmd)
-      const feedUrls = buildFeedUrls(base)
+      const globals = cmd.optsWithGlobals() as { apiUrl?: string; apiKey?: string }
       const json = getJson(cmd)
+      let feedUrls: FeedUrl[]
+      try {
+        feedUrls = await shopFeedUrls({ baseUrl: globals.apiUrl, apiKey: globals.apiKey })
+      } catch (err) {
+        exitWithError(err)
+        return
+      }
+      process.stderr.write('Figyelem: ezek a linkek titkosak (aki ismeri, látja a bolt termékeit és árait). Ne tedd közzé.\n')
 
       if (opts.fetch) {
         const results: Array<FeedUrl & { content?: string; error?: string }> = []
         for (const f of feedUrls) {
           try {
-            const res = await fetch(f.url)
+            assertSecureUrl(f.url)
+            const res = await fetch(f.url, { redirect: 'error', signal: AbortSignal.timeout(60_000) })
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
             const content = await res.text()
             results.push({ ...f, content })
           } catch (err) {

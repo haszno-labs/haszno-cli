@@ -9,12 +9,13 @@
  *   2. HASZNO_ADMIN_TOKEN environment variable
  *   3. adminToken in ~/.config/haszno/config.json
  *
- * To configure: `haszno admin login --token haszno_adm_…`
+ * To configure: `haszno admin login --token -`
  * which validates then writes adminToken to the config file.
  */
 import { readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
+import { sameOrigin } from './config.js'
 
 export const CONFIG_PATH = join(homedir(), '.config', 'haszno', 'config.json')
 export const DEFAULT_BASE_URL = 'https://haszno.com'
@@ -84,9 +85,16 @@ export function resolveAdminConnection(opts: ResolveAdminOpts = {}): AdminConnec
   // 2. environment
   if (!adminToken) adminToken = env['HASZNO_ADMIN_TOKEN']
   // 3. config file
+  let fromFile = false
+  let savedFor: string | undefined
   if (!adminToken) {
     const cfg = readConfig()
-    if (typeof cfg['adminToken'] === 'string') adminToken = cfg['adminToken']
+    if (typeof cfg['adminToken'] === 'string') {
+      adminToken = cfg['adminToken']
+      fromFile = true
+      const url = cfg['adminApiUrl'] ?? cfg['apiUrl']
+      if (typeof url === 'string') savedFor = url
+    }
   }
 
   if (!adminToken) return null
@@ -99,13 +107,18 @@ export function resolveAdminConnection(opts: ResolveAdminOpts = {}): AdminConnec
   }
   baseUrl = (baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
 
+  // A saved token goes only to the server it was saved for, never to one named by a flag or the environment.
+  if (fromFile && !sameOrigin(baseUrl, savedFor)) return null
+
   return { baseUrl, adminToken }
 }
 
-/** Persist the admin token into ~/.config/haszno/config.json. */
-export function saveAdminToken(token: string, path = CONFIG_PATH): void {
+/** Persist the admin token (and the server that accepted it) into ~/.config/haszno/config.json. */
+export function saveAdminToken(token: string, path = CONFIG_PATH, baseUrl?: string): void {
   const obj = readConfigObject(path, true)
   obj['adminToken'] = token
+  if (baseUrl) obj['adminApiUrl'] = baseUrl
+  else delete obj['adminApiUrl']
   writeConfigObject(path, obj)
 }
 
@@ -114,6 +127,7 @@ export function removeAdminToken(path = CONFIG_PATH): boolean {
   const obj = readConfigObject(path, true)
   if (!('adminToken' in obj)) return false
   delete obj['adminToken']
+  delete obj['adminApiUrl']
   writeConfigObject(path, obj)
   return true
 }

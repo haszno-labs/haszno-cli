@@ -335,76 +335,70 @@ describe('feeds import-market', () => {
 describe('feeds urls', () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let stdoutSpy: any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let exitSpy: any
+  let fetchMock: ReturnType<typeof vi.fn>
+  const SHARED = 'https://test.example.com'
+  const output = () => stdoutSpy.mock.calls.map((c: unknown[]) => c[0]).join('\n') as string
 
   beforeEach(() => {
     stdoutSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    vi.spyOn(process, 'exit').mockImplementation((() => {}) as () => never)
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as () => never)
+    for (const key of ['HASZNO_API_TOKEN', 'HASZNO_BASIC', 'ARFUTAR_API_KEY', 'ARFUTAR_BASIC']) vi.stubEnv(key, undefined)
+    vi.stubEnv('HASZNO_API_KEY', 'haszno_test')
+    vi.stubEnv('HASZNO_API_URL', `${SHARED}/`)
+    fetchMock = vi.fn(async () => Response.json({
+      token: 'feedsecret',
+      urls: { google: `${SHARED}/feed/s/feedsecret/google.xml`, arukereso: `${SHARED}/feed/s/feedsecret/arukereso.xml` },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
-  it('prints Árukereső and Google Shopping URLs', async () => {
-    const client = makeClient()
-    process.env['HASZNO_API_URL'] = 'https://test.example.com'
+  it("prints the shop's own feed links, not the shared ones", async () => {
+    await run(makeProgram(makeClient()), 'feeds', 'urls')
 
-    const program = makeProgram(client)
-    await run(program, 'feeds', 'urls')
-
-    const output = stdoutSpy.mock.calls.map((c: unknown[]) => c[0]).join('\n')
-    expect(output).toContain('https://test.example.com/feed/arukereso.xml')
-    expect(output).toContain('https://test.example.com/feed/google.xml')
-
-    delete process.env['HASZNO_API_URL']
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${SHARED}/api/feeds/token`)
+    expect(output()).toContain(`${SHARED}/feed/s/feedsecret/arukereso.xml`)
+    expect(output()).toContain(`${SHARED}/feed/s/feedsecret/google.xml`)
+    expect(output()).not.toContain(`${SHARED}/feed/arukereso.xml`)
   })
 
-  it('--api-url override takes precedence over env', async () => {
-    const client = makeClient()
-    process.env['HASZNO_API_URL'] = 'https://env.example.com'
+  it('asks the server named by --api-url', async () => {
+    await run(makeProgram(makeClient()), '--api-url', 'https://override.example.com', 'feeds', 'urls')
 
-    const program = makeProgram(client)
-    await run(program, '--api-url', 'https://override.example.com', 'feeds', 'urls')
-
-    const output = stdoutSpy.mock.calls.map((c: unknown[]) => c[0]).join('\n')
-    expect(output).toContain('https://override.example.com/feed/arukereso.xml')
-    expect(output).not.toContain('https://env.example.com')
-
-    delete process.env['HASZNO_API_URL']
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://override.example.com/api/feeds/token')
   })
 
   it('--json emits a JSON array with name and url fields', async () => {
-    const client = makeClient()
-    process.env['HASZNO_API_URL'] = 'https://test.example.com'
+    await run(makeProgram(makeClient()), '--json', 'feeds', 'urls')
 
-    const program = makeProgram(client)
-    await run(program, '--json', 'feeds', 'urls')
-
-    const rawOutput = stdoutSpy.mock.calls.map((c: unknown[]) => c[0]).join('\n')
-    const parsed = JSON.parse(rawOutput) as Array<{ name: string; url: string }>
-    expect(parsed).toHaveLength(2)
-    expect(parsed[0]?.name).toBe('Árukereső')
-    expect(parsed[0]?.url).toContain('/feed/arukereso.xml')
-    expect(parsed[1]?.name).toBe('Google Shopping')
-    expect(parsed[1]?.url).toContain('/feed/google.xml')
-
-    delete process.env['HASZNO_API_URL']
+    const parsed = JSON.parse(output()) as Array<{ name: string; url: string }>
+    expect(parsed.map((f) => f.name)).toEqual(['Árukereső', 'Google Shopping'])
+    expect(parsed[0]?.url).toContain('/arukereso.xml')
   })
 
-  it('trailing slash in HASZNO_API_URL is stripped', async () => {
-    const client = makeClient()
-    process.env['HASZNO_API_URL'] = 'https://test.example.com/'
+  it('needs a sign-in and asks nothing without one', async () => {
+    vi.stubEnv('HASZNO_API_KEY', undefined)
+    await run(makeProgram(makeClient()), 'feeds', 'urls')
 
-    const program = makeProgram(client)
-    await run(program, 'feeds', 'urls')
+    expect(exitSpy).toHaveBeenCalledWith(1)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 
-    const output = stdoutSpy.mock.calls.map((c: unknown[]) => c[0]).join('\n')
-    // Should not have double slash
-    expect(output).not.toContain('//feed/')
-    expect(output).toContain('/feed/arukereso.xml')
+  it('prints no link when the server refuses the key', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ error: 'x' }, { status: 401 }))
+    await run(makeProgram(makeClient()), 'feeds', 'urls')
 
-    delete process.env['HASZNO_API_URL']
+    expect(exitSpy).toHaveBeenCalledWith(1)
+    expect(output()).toBe('')
   })
 })
 

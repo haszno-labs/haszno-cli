@@ -3,11 +3,12 @@
  * request without the secret. After the owner approves there, only this process can collect the key. Works for people, for AI
  * agents without a terminal, and over SSH: the link may be opened on another device.
  */
-import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { resolveConnection } from './config.js'
 import { HasznoApiError } from './error.js'
 import type { HttpOptions } from './http.js'
+import { openUrl as openWithSystem } from './open.js'
+import { assertSecureUrl } from './secure-url.js'
 
 export type KeyScope = 'read' | 'write'
 export interface IssuedKey { token: string; scope: KeyScope; expiresAt: string; shopName: string }
@@ -29,19 +30,13 @@ export interface BrowserLoginOptions {
 /** Best effort: no browser (server, SSH) is fine, the link is printed anyway. */
 export function openInBrowser(url: string): void {
   if (process.env['HASZNO_NO_BROWSER']) return
-  if (process.platform === 'linux' && !process.env['DISPLAY'] && !process.env['WAYLAND_DISPLAY']) return
-  const [command, args]: [string, string[]] =
-    process.platform === 'darwin' ? ['open', [url]]
-    : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]]
-    : ['xdg-open', [url]]
-  const child = spawn(command, args, { stdio: 'ignore', detached: true })
-  child.on('error', () => {})
-  child.unref()
+  void openWithSystem(url)
 }
 
 export async function requestKeyInBrowser(options: BrowserLoginOptions): Promise<IssuedKey> {
   const { name, scope, httpOpts = {}, onPrompt, openUrl = openInBrowser, pollMs = 3_000, timeoutMs = 1_200_000 } = options
   const { baseUrl } = resolveConnection({ baseUrl: options.apiUrl }, process.env, () => ({}))
+  assertSecureUrl(baseUrl)
   const fetchFn = httpOpts.fetch ?? fetch
   const verifier = randomBytes(32).toString('base64url')
 
@@ -50,6 +45,7 @@ export async function requestKeyInBrowser(options: BrowserLoginOptions): Promise
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ verifier, ...payload }),
+      redirect: 'error',
       signal: AbortSignal.timeout(20_000),
     })
     const body = (await response.json().catch(() => null)) as Record<string, string> | null

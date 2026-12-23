@@ -1,6 +1,7 @@
 import { resolveConnection } from './config.js'
 import { buildAuthHeader, isShopToken, type HttpOptions } from './http.js'
 import { parseRpcBody } from './mcp.js'
+import { assertSecureUrl } from './secure-url.js'
 
 type CheckStatus = 'ok' | 'unreachable' | 'timeout' | 'unauthenticated' | 'forbidden' | 'rate_limited' |
   'http_error' | 'invalid_response' | 'unsupported_protocol' | 'skipped' | 'missing'
@@ -22,6 +23,7 @@ export async function checkDoctor(opts: HttpOptions, { deep = false } = {}) {
     let response: Response
     const signal = AbortSignal.timeout(opts.timeoutMs ?? 8_000)
     try {
+      assertSecureUrl(conn.baseUrl)
       response = await fetchFn(conn.baseUrl + path, { ...init, redirect: 'manual', signal })
     } catch {
       return { status: signal.aborted ? 'timeout' : 'unreachable' }
