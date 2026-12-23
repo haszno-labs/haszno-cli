@@ -672,7 +672,7 @@ Strict mode exits with code 1 if any required check does not return `ok` (includ
 - Prefer `haszno login` (approval in the browser) over copying keys. Use `--read-only` when nothing has to change.
 - If you must pass a key, use `haszno configure --api-key -`: it is read from stdin or a hidden prompt, so it stays out of your shell history and the process list.
 - A saved key is sent only to the server it was saved for, and only over https (plain http works for `localhost` alone). Changing the server with `haszno configure --api-url` drops the saved credentials.
-- The product feed links from `haszno feeds urls` contain a secret token. Do not publish them.
+- The product feed links contain a secret token. Do not publish them. haszno.com shows them only in the web app (https://haszno.com/app/feedek); `haszno feeds urls` works on servers that also give them to keys.
 - `haszno logout` revokes the saved token.
 
 ---

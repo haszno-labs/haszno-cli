@@ -103,7 +103,8 @@ export function resolveAdminConnection(opts: ResolveAdminOpts = {}): AdminConnec
   let baseUrl = opts.baseUrl ?? env['HASZNO_API_URL'] ?? env['ARFUTAR_API_URL']
   if (!baseUrl) {
     const cfg = readConfig()
-    if (typeof cfg['apiUrl'] === 'string') baseUrl = cfg['apiUrl']
+    const url = (fromFile ? cfg['adminApiUrl'] : undefined) ?? cfg['apiUrl']
+    if (typeof url === 'string') baseUrl = url
   }
   baseUrl = (baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
 

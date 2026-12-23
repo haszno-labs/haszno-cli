@@ -389,7 +389,7 @@ A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitá
 - Kulcs másolása helyett inkább `haszno login` (jóváhagyás a böngészőben). Ha nem kell módosítani, add hozzá: `--read-only`.
 - Ha mégis kulcsot adsz meg, így: `haszno configure --api-key -`. A kulcs a standard bemenetről vagy rejtett kérdésből jön, így nem kerül a shell előzményeibe és a folyamatlistába.
 - A mentett kulcs csak ahhoz a szerverhez megy, amelyhez mentették, és csak https-en (sima http csak `localhost` felé). Ha a `haszno configure --api-url` másik szerverre állít át, a mentett hitelesítés törlődik.
-- A `haszno feeds urls` által mutatott feed-linkek titkos tokent tartalmaznak. Ne tedd közzé őket.
+- A feed-linkek titkos tokent tartalmaznak. Ne tedd közzé őket. A haszno.com csak a webalkalmazásban mutatja őket (https://haszno.com/app/feedek); a `haszno feeds urls` azokon a szervereken működik, amelyek kulcsnak is kiadják.
 - A `haszno logout` visszavonja a mentett tokent.
 
 ---

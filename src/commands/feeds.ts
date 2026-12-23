@@ -148,7 +148,7 @@ async function shopFeedUrls(opts: HttpOptions): Promise<FeedUrl[]> {
   } catch (err) {
     if (err instanceof HasznoApiError && (err.status === 401 || err.status === 403)) {
       throw new HasznoApiError(err.status,
-        'A szerver ezzel a kulccsal nem adja ki a bolt feed-linkjeit. A linkeket a Haszno webalkalmazásban találod.',
+        'A szerver ezzel a kulccsal nem adja ki a bolt feed-linkjeit. A linkeket a tulajdonos a webalkalmazásban találja: https://haszno.com/app/feedek',
         err.code, err.requestId)
     }
     throw err
