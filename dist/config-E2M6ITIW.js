@@ -5,14 +5,16 @@ import {
   LEGACY_CONFIG_PATH,
   readConfigFile,
   readConfigObject,
-  resolveConnection
-} from "./chunk-HOIDK4EJ.js";
+  resolveConnection,
+  sameOrigin
+} from "./chunk-PEKQVHPX.js";
 export {
   CONFIG_PATH,
   DEFAULT_API_URL,
   LEGACY_CONFIG_PATH,
   readConfigFile,
   readConfigObject,
-  resolveConnection
+  resolveConnection,
+  sameOrigin
 };
-//# sourceMappingURL=config-QM7YIT3B.js.map
+//# sourceMappingURL=config-E2M6ITIW.js.map

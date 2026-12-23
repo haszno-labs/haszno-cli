@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {
   resolveConnection
-} from "./chunk-HOIDK4EJ.js";
+} from "./chunk-PEKQVHPX.js";
 
 // src/client/error.ts
 var HasznoApiError = class extends Error {
@@ -48,12 +48,87 @@ function currentToolName() {
   return void 0;
 }
 
+// src/client/secure-url.ts
+function isSecureUrl(url) {
+  return url.protocol === "https:" || url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+}
+function assertSecureUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("\xC9rv\xE9nytelen API-c\xEDm. Ellen\u0151rizd a --api-url / HASZNO_API_URL \xE9rt\xE9k\xE9t.");
+  }
+  if (!isSecureUrl(parsed)) {
+    throw new Error("A Haszno API csak https c\xEDmen \xE9rhet\u0151 el (http csak ezen a g\xE9pen: localhost, 127.0.0.1).");
+  }
+}
+
+// package.json
+var package_default = {
+  name: "@haszno/cli",
+  version: "0.20.0",
+  description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
+  license: "MIT",
+  type: "module",
+  main: "./dist/index.js",
+  types: "./dist/index.d.ts",
+  bin: {
+    haszno: "dist/index.js"
+  },
+  exports: {
+    ".": {
+      import: {
+        types: "./dist/index.d.ts",
+        default: "./dist/index.js"
+      }
+    }
+  },
+  files: [
+    "dist",
+    "README.md",
+    "README.hu.md"
+  ],
+  scripts: {
+    build: "tsup",
+    bump: "npm version patch --no-git-tag-version && npm run build",
+    "bump:minor": "npm version minor --no-git-tag-version && npm run build",
+    dev: "tsup --watch",
+    typecheck: "tsc --noEmit",
+    test: "vitest run --passWithNoTests"
+  },
+  dependencies: {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@vercel/blob": "^2.9.0",
+    commander: "^12.1.0",
+    zod: "^4.0"
+  },
+  devDependencies: {
+    "@types/node": "^22.20.5",
+    tsup: "^8.3.0",
+    typescript: "^5.5.4",
+    vitest: "^2.1.4"
+  },
+  engines: {
+    node: ">=20"
+  },
+  repository: {
+    type: "git",
+    url: "git+https://github.com/haszno-labs/haszno-cli.git"
+  },
+  publishConfig: {
+    access: "public"
+  }
+};
+
+// src/client/version.ts
+var CLI_VERSION = package_default.version;
+
 // src/client/http.ts
 var SHOP_TOKEN_PREFIX = "haszno_";
 function isShopToken(key) {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX);
 }
-var CLI_VERSION = "0.9.0";
 function buildAuthHeader(conn) {
   if (conn.apiKey) {
     if (isShopToken(conn.apiKey)) return { Authorization: `Bearer ${conn.apiKey}` };
@@ -78,6 +153,7 @@ async function sleep(ms) {
 async function request(method, path, body, opts) {
   const conn = resolveConnection(opts, process.env, opts.readConfig);
   const url = `${conn.baseUrl}${path}`;
+  assertSecureUrl(url);
   const fetchFn = opts.fetch ?? fetch;
   const maxRetries = opts.retry === false ? 1 : opts.maxRetries ?? 3;
   const retryDelayMs = opts.retryDelayMs ?? 500;
@@ -96,22 +172,20 @@ async function request(method, path, body, opts) {
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1));
     retryAfter = void 0;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response;
     try {
       response = await fetchFn(url, {
         method,
         headers,
         body: body !== void 0 ? JSON.stringify(body) : void 0,
-        signal: controller.signal
+        redirect: "error",
+        // Unlike a timer cleared when the headers arrive, this also covers reading the body.
+        signal: AbortSignal.timeout(timeoutMs)
       });
     } catch (err) {
       if (!read) throw lostWriteError(err);
       lastError = err;
       continue;
-    } finally {
-      clearTimeout(timer);
     }
     if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
       const asked = retryAfterMs(response);
@@ -170,12 +244,16 @@ function del(path, opts) {
 }
 
 export {
+  package_default,
   HasznoApiError,
   docsUrl,
   isReadMethod,
   uncertainWrite,
   lostWriteError,
   setCurrentCommandPath,
+  isSecureUrl,
+  assertSecureUrl,
+  CLI_VERSION,
   SHOP_TOKEN_PREFIX,
   isShopToken,
   buildAuthHeader,
@@ -186,4 +264,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-6TWID74A.js.map
+//# sourceMappingURL=chunk-ARGYYV4O.js.map

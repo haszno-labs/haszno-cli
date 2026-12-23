@@ -40,6 +40,17 @@ function readConfigFile(configPath = CONFIG_PATH) {
   }
   return {};
 }
+function sameOrigin(a, b) {
+  const origin = (url) => {
+    try {
+      const parsed = new URL(url).origin;
+      return parsed === "null" ? url : parsed;
+    } catch {
+      return url;
+    }
+  };
+  return origin(a || DEFAULT_API_URL) === origin(b || DEFAULT_API_URL);
+}
 var normalizeUrl = (url) => url.replace(/\/+$/, "");
 var nonEmpty = (v) => v ? v : void 0;
 function resolveConnection(opts = {}, env = process.env, readConfig = readConfigFile) {
@@ -64,6 +75,7 @@ export {
   DEFAULT_API_URL,
   readConfigObject,
   readConfigFile,
+  sameOrigin,
   resolveConnection
 };
-//# sourceMappingURL=chunk-HOIDK4EJ.js.map
+//# sourceMappingURL=chunk-PEKQVHPX.js.map

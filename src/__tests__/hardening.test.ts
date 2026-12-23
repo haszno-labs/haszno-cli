@@ -78,7 +78,9 @@ describe('saved admin token', () => {
     saveAdminToken('haszno_adm_saved', config, 'https://staging.example')
     expect(resolveAdminConnection({ env: { HASZNO_API_URL: 'https://staging.example' }, readConfig: readJson })?.adminToken)
       .toBe('haszno_adm_saved')
-    expect(resolveAdminConnection({ env: {}, readConfig: readJson })).toBeNull()
+    // Without a flag or a variable the token is used on its own server; another named server never gets it.
+    expect(resolveAdminConnection({ env: {}, readConfig: readJson })).toEqual({ baseUrl: 'https://staging.example', adminToken: 'haszno_adm_saved' })
+    expect(resolveAdminConnection({ env: { HASZNO_API_URL: 'https://haszno.com' }, readConfig: readJson })).toBeNull()
   })
 })
 
