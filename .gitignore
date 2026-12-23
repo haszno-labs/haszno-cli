@@ -1,2 +1,4 @@
 node_modules
 .omc/
+# File claims of gx on one machine
+.omx/

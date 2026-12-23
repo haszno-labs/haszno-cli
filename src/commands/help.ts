@@ -1,5 +1,6 @@
 import type { Command } from 'commander'
 import { failCli } from '../client/cli-error.js'
+import { closest, commandNames, shellQuote } from '../client/did-you-mean.js'
 
 const examples = [
   { command: 'haszno login', description: 'Jelentkezz be a saját Haszno-fiókodba.' },
@@ -32,6 +33,19 @@ function options(command: Command) {
   }))
 }
 
+/** The command names closest to `path`, or undefined when one of them has no clear match. */
+function correctPath(from: Command, path: string[]): string[] | undefined {
+  let target: Command | undefined = from
+  const names: string[] = []
+  for (const part of path) {
+    const name: string | undefined = target && closest(part, commandNames(target))
+    if (!name) return undefined
+    names.push(name)
+    target = target?.commands.find(child => child.name() === name)
+  }
+  return names
+}
+
 export function registerHelpCommands(program: Command) {
   program.addHelpText('before', () => 'Kezdéshez: haszno help\nAgenteknek: haszno help --json\n')
 
@@ -41,9 +55,14 @@ export function registerHelpCommands(program: Command) {
       const json = cmd.optsWithGlobals().json === true
       const canonical: string[] = []
       let target = program
-      for (const part of path) {
+      for (const [index, part] of path.entries()) {
         const next = visibleCommands(target).find(child => child.name() === part || child.aliases().includes(part))
-        if (!next) failCli('Ismeretlen parancs a súgóban. A parancslistához futtasd: haszno help', 2)
+        if (!next) {
+          const rest = correctPath(target, path.slice(index))
+          const fixed = rest && ['haszno', 'help', ...canonical, ...rest, ...(json ? ['--json'] : [])]
+          failCli('Ismeretlen parancs a súgóban. A parancslistához futtasd: haszno help', 2,
+            { hint: fixed ? `Erre gondoltál? Futtasd: ${fixed.map(shellQuote).join(' ')}` : undefined })
+        }
         canonical.push(next.name())
         target = next
       }

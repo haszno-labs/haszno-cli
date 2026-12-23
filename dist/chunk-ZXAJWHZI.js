@@ -5,7 +5,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-ARGYYV4O.js";
+} from "./chunk-R7OOQYXW.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -42,6 +42,177 @@ async function reportCliInvocation(enabled, { baseUrl, apiKey }, target, result)
   }
 }
 
+// src/client/did-you-mean.ts
+var DESTRUCTIVE = /^(--)?(yes|force|apply|delete|remove|rm|cancel|reject|rollback|revoke|destroy|purge|reset|approve|publish|unpublish|unlist|disable|uninstall)(-|$)/;
+var SECRET_NAME = /pass|pwd|psw|secret|tok|key(?!word)|auth|cookie|cred|jelsz/i;
+var norm = (value) => value.toLowerCase().replace(/(?!^)[-_]/g, "").replace(/^-+/, "");
+function distance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_2, j) => i ? j ? 0 : i : j));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+function unmistakable(typed, name) {
+  if (typed === name) return true;
+  if (typed.length === name.length) return distance(typed, name) === 1 && [...typed].sort().join("") === [...name].sort().join("");
+  return typed.length === name.length + 1 && typed.replace(/(.)\1/, "$1") === name;
+}
+function closest(typed, candidates) {
+  const word = norm(typed);
+  const limit = word.length < 3 ? 0 : word.length < 6 ? 1 : 2;
+  const ranked = candidates.map((names) => ({ name: names[0], score: Math.min(...names.map((n) => distance(word, norm(n)))) })).sort((a, b) => a.score - b.score);
+  const [best, next] = ranked;
+  if (!best || best.score > limit || next?.score === best.score) return void 0;
+  if (DESTRUCTIVE.test(best.name) && !unmistakable(word, norm(best.name))) return void 0;
+  return best.name;
+}
+var visible = (command) => command.commands.filter((c) => !c._hidden);
+var commandNames = (command) => visible(command).map((c) => [c.name(), ...c.aliases()]);
+function lineage(command) {
+  return command.parent ? [...lineage(command.parent), command] : [command];
+}
+function findOption(command, flag) {
+  return lineage(command).reverse().flatMap((c) => c.options).find((o) => o.long === flag || o.short === flag);
+}
+function scan(root, argv) {
+  let command = root;
+  const words = [];
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token === "--") break;
+    if (token.length > 1 && token.startsWith("-")) {
+      if (!token.includes("=") && findOption(command, token)?.required) i++;
+      continue;
+    }
+    const sub = command.commands.find((c) => c.name() === token || c.aliases().includes(token));
+    words.push({ index: i, at: command, sub });
+    if (sub) command = sub;
+  }
+  return { command, words };
+}
+function shellQuote(value) {
+  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+}
+var allOptions = (command) => [...command.options, ...command.commands.flatMap(allOptions)];
+function mask(root, argv, redact2) {
+  const options = allOptions(root);
+  const find = (flag) => options.filter((o) => o.long === flag || o.short === flag);
+  const secret = (flag) => {
+    const found = find(flag);
+    return found.length ? found.some((o) => SECRET_NAME.test(o.long ?? "")) : !["--help", "-h"].includes(flag);
+  };
+  let hideNext;
+  return argv.map((token) => {
+    const dashed = token.length > 1 && token.startsWith("-");
+    const hidden = hideNext === "any" || hideNext === "word" && (!dashed || !find(token.split("=")[0]).length);
+    hideNext = void 0;
+    if (hidden) return "***";
+    if (dashed) {
+      const at = token.indexOf("=");
+      if (at > 0) return secret(token.slice(0, at)) ? `${token.slice(0, at)}=***` : hide(token, redact2);
+      if (secret(token)) hideNext = find(token).some((o) => o.required) ? "any" : "word";
+      return token;
+    }
+    const pair = /^([^=\s{["']+)=/.exec(token);
+    return pair && SECRET_NAME.test(pair[1]) ? `${pair[1]}=***` : hide(token, redact2);
+  });
+}
+function hide(token, redact2) {
+  const carries = /(authorization|cookie|x-api-key)\s*:|bearer\s|"[^"]*(pass|token|secret|api_?key|authorization)[^"]*"\s*:|:\/\/[^/\s]*:[^/\s]*@/i;
+  return carries.test(token) || redact2(token) !== token ? "***" : token;
+}
+var commandLine = (parts) => ["haszno", ...parts].join(" ");
+var didYouMean = (parts) => `Erre gondolt\xE1l? Futtasd: ${commandLine(parts)}`;
+function subcommandList(command) {
+  const path2 = lineage(command).slice(1).map((c) => c.name());
+  const names = visible(command).map((c) => c.name());
+  if (names.length <= 15) return `\xC9rv\xE9nyes alparancsok: ${names.join(", ")}`;
+  return `A parancsok list\xE1ja: ${commandLine(["help", ...path2])}`;
+}
+function explainParseError(command, message, argv, redact2) {
+  const root = lineage(command)[0];
+  const typed = [...argv];
+  const unknownFlag = /unknown option '([^'=]+)(?:=[\s\S]*)?'/.exec(message)?.[1];
+  const options = lineage(command).reverse().flatMap((c) => c.options).filter((o) => !o.hidden && o.long);
+  const names = [...new Set(options.map((o) => o.long))];
+  const flag = unknownFlag && closest(unknownFlag, [...names, "--help"].map((name) => [name]));
+  if (flag) {
+    const at = typed.findIndex((t) => t === unknownFlag || t.startsWith(`${unknownFlag}=`));
+    if (at >= 0) typed[at] = flag + typed[at].slice(unknownFlag.length);
+  }
+  const safe = mask(root, typed, redact2);
+  argv.forEach((raw, i) => {
+    if (!safe[i].endsWith("***")) return;
+    const shown = unknownFlag && raw.startsWith(`${unknownFlag}=`) ? `${unknownFlag}=***` : safe[i];
+    message = message.replaceAll(`'${raw}'`, () => `'${shown}'`);
+  });
+  message = redact2(message);
+  const printable = !safe.some((t) => /[\x00-\x1f\x7f]/.test(t));
+  const quoted = safe.map(shellQuote);
+  const answer = (hint) => ({ message, hint });
+  if (unknownFlag) {
+    const withValue = typed.some((t) => t.startsWith(`${flag}=`));
+    if (flag && withValue && !options.some((o) => o.long === flag && (o.required || o.optional))) {
+      return answer(`A(z) ${flag} kapcsol\xF3 nem v\xE1r \xE9rt\xE9ket.`);
+    }
+    if (flag) return answer(printable ? didYouMean(quoted) : void 0);
+    return answer(names.length ? `\xC9rv\xE9nyes kapcsol\xF3k: ${names.join(", ")}` : void 0);
+  }
+  if (/unknown command '/.test(message)) {
+    let fixed = false;
+    for (; ; ) {
+      const word = scan(root, typed).words.find((w) => !w.sub && w.at.commands.length && !w.at.registeredArguments.length);
+      if (!word) break;
+      const name = closest(typed[word.index], commandNames(word.at));
+      if (!name) return answer(subcommandList(word.at));
+      typed[word.index] = quoted[word.index] = name;
+      fixed = true;
+    }
+    if (!fixed) return answer();
+    return answer(printable ? didYouMean(quoted) : void 0);
+  }
+  const choice = /(?:argument|value) '([\s\S]*)' is invalid.* Allowed choices are (.+)\./.exec(message);
+  if (choice) {
+    const name = closest(choice[1], choice[2].split(", ").map((c) => [c]));
+    const option = command.options.concat(root.options).find((o) => message.includes(`option '${o.flags}'`));
+    const argument = command.registeredArguments.findIndex((a) => message.includes(`for argument '${a.name()}'`));
+    const given = scan(root, argv).words.filter((w) => w.at === command && !w.sub);
+    const at = option ? argv.findIndex((t, i) => t === `${option.long}=${choice[1]}` || t === choice[1] && [option.long, option.short].includes(argv[i - 1])) : given[argument]?.index ?? -1;
+    if (!name || at < 0 || !printable) return answer();
+    quoted[at] = shellQuote(safe[at].slice(0, safe[at].length - choice[1].length) + name);
+    return answer(didYouMean(quoted));
+  }
+  if (!printable) return answer();
+  const placeholder = (choices, name) => `<${choices?.join("|") ?? name}>`;
+  const valueOf = (o) => o.flags.match(/<[^>]+>|\[[^\]]+\]/)?.[0] ?? "";
+  const form = (parts) => answer(`Helyes forma: ${commandLine(parts)}`);
+  const noValue = /option '([^']+)' argument missing/.exec(message)?.[1];
+  if (noValue) {
+    const option = command.options.concat(root.options).find((o) => o.flags === noValue);
+    const at = option ? argv.reduce((last, t, i) => t === option.long || t === option.short ? i : last, -1) : -1;
+    if (at < 0) return answer();
+    quoted.splice(at + 1, 0, option.argChoices ? placeholder(option.argChoices, "") : valueOf(option));
+    return form(quoted);
+  }
+  if (/missing required argument|required option '/.test(message)) {
+    const found = scan(root, argv);
+    const given = found.words.filter((w) => w.at === command && !w.sub).length;
+    const missing = command.registeredArguments.slice(given).filter((a) => a.required).map((a) => placeholder(a.argChoices, a.name()));
+    quoted.splice((found.words.at(-1)?.index ?? -1) + 1, 0, ...missing);
+    for (const option of command.options) {
+      if (!option.mandatory || option.defaultValue !== void 0) continue;
+      if (argv.some((t) => t === option.long || t === option.short || t.startsWith(`${option.long}=`))) continue;
+      quoted.push(option.long, option.argChoices ? placeholder(option.argChoices, "") : valueOf(option));
+    }
+    return form(quoted.filter(Boolean));
+  }
+  return answer();
+}
+
 // src/client/cli-error.ts
 var jsonMode = () => false;
 var redactions = [];
@@ -53,17 +224,26 @@ function configureCliErrors(isJson2, secrets) {
     return new RegExp(pattern, "gu");
   });
 }
-function configureCommandErrors(command, wantsJson) {
+var failing;
+function configureCommandErrors(command, wantsJson, argv = () => process.argv.slice(2)) {
+  command.showSuggestionAfterError(false);
+  const error = command.error.bind(command);
+  command.error = (message, options) => {
+    failing = command;
+    return error(message, options);
+  };
   command.configureOutput({
-    outputError: (message, write) => {
+    outputError: (raw, write) => {
+      const { message, hint } = explainParseError(failing ?? command, raw, argv(), redact);
       if (wantsJson()) {
-        writeCliError(message.replace(/^error:\s*/i, ""), { json: true, code: "invalid_input" });
+        writeCliError(message.replace(/^error:\s*/i, ""), { json: true, code: "invalid_input", hint });
       } else {
-        write(redactGitHubTokens(message));
+        write(hint ? `${message}${hint}
+` : message);
       }
     }
   });
-  for (const child of command.commands) configureCommandErrors(child, wantsJson);
+  for (const child of command.commands) configureCommandErrors(child, wantsJson, argv);
 }
 function redactGitHubTokens(value) {
   return value.replace(/(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g, "[kitakarva]");
@@ -1700,12 +1880,15 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-BJY7RSHL.js");
+    const { runAdsMcp } = await import("./ads-mcp-H2JIP4PB.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
 
 export {
+  closest,
+  commandNames,
+  shellQuote,
   invocationResult,
   reportCliInvocation,
   configureCliErrors,
@@ -1765,4 +1948,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-FSDDIXDC.js.map
+//# sourceMappingURL=chunk-ZXAJWHZI.js.map
