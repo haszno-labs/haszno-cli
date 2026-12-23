@@ -10,6 +10,7 @@
 import { type HttpOptions, isShopToken } from './http.js'
 import { resolveConnection } from './config.js'
 import { docsUrl, HasznoApiError, lostWriteError, uncertainWrite } from './error.js'
+import { assertSecureUrl } from './secure-url.js'
 
 /** A tool call the server answered with an error (`isError`), e.g. a refused or invalid write. */
 export class McpToolError extends Error {
@@ -51,8 +52,7 @@ export async function callMcpTool(name: string, args: Record<string, unknown>, o
     throw new Error('Ehhez bolt-kulcs (haszno_…) kell: `haszno configure --api-key <kulcs>` vagy HASZNO_API_TOKEN.')
   }
   const fetchFn = opts.fetch ?? fetch
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 60_000)
+  assertSecureUrl(conn.baseUrl)
   const read = READ_TOOL.test(name)
   const lost = (err: unknown) => (read ? err : lostWriteError(err))
   let response: Response
@@ -65,13 +65,11 @@ export async function callMcpTool(name: string, args: Record<string, unknown>, o
         Authorization: `Bearer ${conn.apiKey}`,
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-      signal: controller.signal,
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000),
       redirect: 'manual',
     })
   } catch (err) {
     throw lost(err)
-  } finally {
-    clearTimeout(timer)
   }
   if (response.status === 401 || response.status === 403) {
     throw new HasznoApiError(response.status, 'A kulcsot a szerver elutasította. Ellenőrizd: haszno account doctor',

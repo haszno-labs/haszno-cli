@@ -14,7 +14,9 @@ import { CONFIG_PATH, readConfigFile, resolveConnection } from '../client/config
 import { type HttpOptions, isShopToken } from '../client/http.js'
 import { askConfirm, browserSignIn, isUnattended, printJson, signIn } from './account.js'
 
-export const SKILL_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/main/install.sh | bash'
+/** The skill installer is run from a released version, not from a moving branch. */
+const SKILL_REF = 'v0.3.0'
+export const SKILL_COMMAND = `curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/${SKILL_REF}/install.sh | bash`
 
 export interface InitOptions extends AgentEnv {
   configPath?: string

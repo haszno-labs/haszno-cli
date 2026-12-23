@@ -546,9 +546,9 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     manager: {
       listReports: () => get('/api/daily-reports', o),
       getLatestReport: () => get('/api/agent/daily-report', o),
-      getReport: (day: string) => get(`/api/agent/daily-report/${day}`, o),
+      getReport: (day: string) => get(`/api/agent/daily-report/${encodeURIComponent(day)}`, o),
       getResearchBrief: () => get('/api/agent/research-brief', o),
-      postFindings: (day: string, body: FindingsInput) => post(`/api/agent/daily-report/${day}/findings`, body, o),
+      postFindings: (day: string, body: FindingsInput) => post(`/api/agent/daily-report/${encodeURIComponent(day)}/findings`, body, o),
       listActions: (params?: { status?: ActionStatus; limit?: number }) => {
         const qs = new URLSearchParams()
         if (params?.status) qs.set('status', params.status)
@@ -562,9 +562,9 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     modules: {
       listPrices: () => get('/api/shop/modules/prices', o),
       listMy: () => get('/api/shop/modules/my', o),
-      activate: (moduleId: string) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
-      cancel: (moduleId: string) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId: string) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      activate: (moduleId: string) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/activate`, null, o),
+      cancel: (moduleId: string) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/cancel`, null, o),
+      resume: (moduleId: string) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/resume`, null, o),
       manifest: () => get('/api/agent/modules', o),
       enable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
       disable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o),
@@ -610,7 +610,7 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       publish: (published: boolean) =>
         post('/api/agent/booking/publish', { published }, o),
       listAppointments: (params: { from: string; to: string }) =>
-        get(`/api/agent/booking/appointments?from=${params.from}&to=${params.to}`, o),
+        get(`/api/agent/booking/appointments?from=${encodeURIComponent(params.from)}&to=${encodeURIComponent(params.to)}`, o),
     },
 
     repo: {
@@ -789,8 +789,8 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     peers: {
       createInvite: (body) => post('/api/peers/invites', body, o),
       listInvites: () => get('/api/peers/invites', o),
-      revokeInvite: (code) => del(`/api/peers/invites/${code}`, o),
-      acceptInvite: (code, body) => post(`/api/peers/invites/${code}/accept`, body, o),
+      revokeInvite: (code) => del(`/api/peers/invites/${encodeURIComponent(code)}`, o),
+      acceptInvite: (code, body) => post(`/api/peers/invites/${encodeURIComponent(code)}/accept`, body, o),
       listLinks: () => get('/api/peers/links', o),
       removeLink: (id) => del(`/api/peers/links/${id}`, o),
       setVisibility: (id, body) => put(`/api/peers/suppliers/${id}/visibility`, body, o),
@@ -805,7 +805,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
         const suffix = qs.toString() ? `?${qs.toString()}` : ''
         return get(`/api/blog${suffix}`, o)
       },
-      get: (slug) => get(`/api/blog/${slug}`, o),
+      get: (slug) => get(`/api/blog/${encodeURIComponent(slug)}`, o),
     },
 
     // manager.* requires a shop token (haszno_…). In legacy mode these endpoints
@@ -824,9 +824,9 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     modules: {
       listPrices: () => get('/api/shop/modules/prices', o),
       listMy: () => get('/api/shop/modules/my', o),
-      activate: (moduleId: string) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
-      cancel: (moduleId: string) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId: string) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      activate: (moduleId: string) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/activate`, null, o),
+      cancel: (moduleId: string) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/cancel`, null, o),
+      resume: (moduleId: string) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/resume`, null, o),
       manifest: () => get('/api/agent/modules', o),
       enable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
       disable: (moduleId: string) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o),

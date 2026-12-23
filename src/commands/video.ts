@@ -150,7 +150,7 @@ class PrereqError extends Error {}
 function isUrl(s: string): boolean { return /^https?:\/\//i.test(s) }
 
 async function downloadVideo(url: string, fetchFn: typeof fetch, dest: string): Promise<number> {
-  const res = await fetchFn(url)
+  const res = await fetchFn(url, { signal: AbortSignal.timeout(5 * 60_000) })
   if (!res.ok) throw new Error(`A videó letöltése nem sikerült (HTTP ${res.status}).`)
   const declared = Number(res.headers.get('content-length') ?? 0)
   if (declared > MAX_VIDEO_BYTES) throw new Error(`A videó túl nagy (${Math.round(declared / 1048576)} MB, max 60 MB).`)
@@ -172,7 +172,9 @@ function defaultDeps(http: HttpOptions): VideoDeps {
     callTool: (name, args) => callMcpTool(name, args, http),
     putBlob: async (pathname, data, token) => {
       const { put } = await import('@vercel/blob') // slow to load, so only the upload loads it
-      return put(pathname, data, { access: 'public', token, contentType: 'video/mp4', addRandomSuffix: false })
+      return put(pathname, data, {
+        access: 'public', token, contentType: 'video/mp4', addRandomSuffix: false, abortSignal: AbortSignal.timeout(5 * 60_000),
+      })
     },
     fetchFn: fetch,
   }

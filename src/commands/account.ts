@@ -27,7 +27,7 @@
  * once configures both the CLI and the MCP server.
  */
 
-import { writeFileSync, mkdirSync } from 'node:fs'
+import { chmodSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Command } from 'commander'
@@ -41,7 +41,7 @@ import { checkDoctor, doctorPermissions } from '../client/doctor.js'
 import { exitCli, failCli, redactSecrets, writeCliError } from '../client/cli-error.js'
 import { type AgentEnv } from '../client/agents.js'
 import { type Fix, planFixes } from '../client/doctor-fix.js'
-import { resolveConnection } from '../client/config.js'
+import { resolveConnection, sameOrigin } from '../client/config.js'
 
 export { CONFIG_PATH, LEGACY_CONFIG_PATH, readConfigFile, type HasznoConfig } from '../client/config.js'
 
@@ -50,7 +50,26 @@ export { CONFIG_PATH, LEGACY_CONFIG_PATH, readConfigFile, type HasznoConfig } fr
 export function writeConfigFile(config: HasznoConfig, configPath = CONFIG_PATH): void {
   const dir = dirname(configPath)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
+  // `mode` applies to a new file only: tighten an existing one before the credentials go into it.
+  if (existsSync(configPath)) chmodSync(configPath, 0o600)
   writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
+}
+
+/**
+ * Saved credentials belong to one server: when the saved address moves to another origin, they do not move with it.
+ * Returns the names of the dropped credentials.
+ */
+function dropForeignCredentials(config: object, apiUrl: string | undefined): string[] {
+  const saved = config as Record<string, unknown>
+  if (!apiUrl || sameOrigin(apiUrl, saved['apiUrl'] as string | undefined)) return []
+  const dropped = ['apiKey', 'basicAuth', 'adminToken'].filter((key) => saved[key])
+  for (const key of ['apiKey', 'basicAuth', 'adminToken', 'adminApiUrl', 'userEmail', 'userName', 'shopName']) delete saved[key]
+  return dropped
+}
+
+function reportDropped(dropped: string[]): void {
+  if (!dropped.length) return
+  process.stderr.write(`A cím másik szerverre mutat, ezért a régi szerverhez mentett hitelesítést töröltem: ${dropped.join(', ')}.\n`)
 }
 
 // ── Output helpers ───────────────────────────────────────────────────────────
@@ -125,7 +144,8 @@ export async function readPasswordNoEcho(prompt: string): Promise<string> {
     // Non-TTY: read a plain line (e.g. piped input or automated test)
     const rl = createInterface({ input: process.stdin })
     return new Promise<string>((resolve) => {
-      rl.once('line', (line) => { rl.close(); resolve(line.trim()) })
+      rl.once('line', (line) => { resolve(line.trim()); rl.close() })
+      rl.once('close', () => resolve(''))
     })
   }
   // TTY: switch to raw mode so characters are not echoed
@@ -135,27 +155,45 @@ export async function readPasswordNoEcho(prompt: string): Promise<string> {
   return new Promise<string>((resolve) => {
     const chars: string[] = []
     const onData = (buf: Buffer) => {
-      const ch = buf.toString()
-      if (ch === '\r' || ch === '\n') {
-        process.stdin.setRawMode(false)
-        process.stdin.pause()
-        process.stdin.removeListener('data', onData)
-        process.stderr.write('\n')
-        resolve(chars.join(''))
-      } else if (ch === '\x03') {
-        // Ctrl-C
-        process.stdin.setRawMode(false)
-        process.stdin.pause()
-        process.exit(1)
-      } else if (ch === '\x7f' || ch === '\x08') {
-        // Backspace / DEL
-        chars.pop()
-      } else {
-        chars.push(ch)
+      // A pasted value arrives as one chunk, possibly with its Enter.
+      for (const ch of buf.toString()) {
+        if (ch === '\r' || ch === '\n') {
+          process.stdin.setRawMode(false)
+          process.stdin.pause()
+          process.stdin.removeListener('data', onData)
+          process.stderr.write('\n')
+          resolve(chars.join(''))
+          return
+        } else if (ch === '\x03') {
+          // Ctrl-C
+          process.stdin.setRawMode(false)
+          process.stdin.pause()
+          process.exit(1)
+        } else if (ch === '\x7f' || ch === '\x08') {
+          // Backspace / DEL
+          chars.pop()
+        } else {
+          chars.push(ch)
+        }
       }
     }
     process.stdin.on('data', onData)
   })
+}
+
+/** `-` in place of a secret: stdin or a hidden prompt, so it stays out of the shell history and the process list. */
+export async function readSecret(prompt: string): Promise<string> {
+  const value = (await readPasswordNoEcho(prompt)).trim()
+  if (!value) return failCli('Nem kaptam kulcsot a standard bemeneten.', 2, { code: 'credentials_required' })
+  return value
+}
+
+/** Replaces `--api-key -` in argv with the secret, before anything reads the flag. */
+export async function expandSecretFlag(argv: string[], read: typeof readSecret = readSecret): Promise<void> {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--api-key' && argv[i + 1] === '-') argv[i + 1] = await read('API kulcs: ')
+    else if (argv[i] === '--api-key=-') argv[i] = `--api-key=${await read('API kulcs: ')}`
+  }
 }
 
 /**
@@ -228,6 +266,7 @@ export async function browserSignIn(
   // The account behind the new key may be another one: whoami must not show the old name.
   delete saved['userEmail']
   delete saved['userName']
+  reportDropped(dropForeignCredentials(saved, apiUrl).filter((name) => name !== 'apiKey'))
   writeConfigFile({ ...saved, apiKey: key.token, ...(apiUrl ? { apiUrl } : {}), shopName: key.shopName } as HasznoConfig, configPath)
   return key
 }
@@ -238,6 +277,7 @@ export function saveLoginResult(result: ShopLoginResult, apiUrl: string | undefi
     ...readConfigFile(configPath),
     ...readConfigObject(configPath),
   }
+  reportDropped(dropForeignCredentials(existing, apiUrl).filter((name) => name !== 'apiKey'))
   existing.apiKey = result.token
   if (apiUrl) existing.apiUrl = apiUrl
   // Store user info for `whoami` without needing a server call
@@ -383,10 +423,12 @@ export function registerAccountCommands(
       process.stdout.write('Haszno CLI konfiguráció\n')
       process.stdout.write(`Konfigurációs fájl: ${configPath}\n\n`)
       apiUrl = await askInput('API URL (Enter = alapértelmezett https://haszno.com): ')
-      apiKey = await askInput('API kulcs: ')
+      apiKey = (await readPasswordNoEcho('API kulcs: ')).trim()
     }
 
     const updated: HasznoConfig & Record<string, unknown> = { ...readConfigFile(configPath), ...readConfigObject(configPath) }
+    const dropped = dropForeignCredentials(updated, apiUrl)
+    reportDropped(apiKey ? dropped.filter((name) => name !== 'apiKey') : dropped)
     if (apiUrl) updated.apiUrl = apiUrl
     if (apiKey) updated.apiKey = apiKey
 
@@ -402,9 +444,9 @@ export function registerAccountCommands(
 
   program
     .command('configure')
-    .description('API kulcs közvetlen mentése (haszno configure --api-key <kulcs>)')
+    .description('API kulcs közvetlen mentése (ajánlott: haszno configure --api-key -)')
     .option('--api-url <url>', 'Haszno API alap URL-je')
-    .option('--api-key <key>', 'Haszno API kulcs')
+    .option('--api-key <key>', 'Haszno API kulcs; "-" = stdinről vagy rejtett kérdéssel (ajánlott)')
     .action(configureAction)
 
   // ── account sub-group ─────────────────────────────────────────────────────

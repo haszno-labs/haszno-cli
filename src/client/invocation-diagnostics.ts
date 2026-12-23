@@ -1,6 +1,7 @@
 import type { Connection } from './config.js'
 import { HasznoApiError } from './error.js'
 import { isShopToken } from './http.js'
+import { isSecureUrl } from './secure-url.js'
 
 export function invocationResult(exitCode: number, error?: unknown, code?: string) {
   if (exitCode === 0) return { outcome: 'ok' } as const
@@ -29,7 +30,7 @@ export async function reportCliInvocation(
   try {
     const url = new URL(`${baseUrl}/api/agent/diagnostics`)
     if (url.username || url.password || url.search || url.hash) return
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) return
+    if (!isSecureUrl(url)) return
     // Not the normal retrying HTTP client: reporting must not count as a
     // command request or accidentally submit the same invocation twice.
     const response = await fetch(url, {

@@ -11,7 +11,6 @@
  * Needs once:  npm install -g @agentclientprotocol/claude-agent-acp
  */
 import { failCli } from '../client/cli-error.js'
-import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -21,6 +20,8 @@ import { resolveConnection, DEFAULT_API_URL, type Connection } from '../client/c
 import { isShopToken } from '../client/http.js'
 import { VaszonAgent, type McpServerConfig } from '../bridge/agent.js'
 import { createBridgeServer } from '../bridge/server.js'
+import { openUrl } from '../client/open.js'
+import { assertSecureUrl } from '../client/secure-url.js'
 
 export const DEFAULT_BRIDGE_PORT = 47600
 const BRIDGE_DIR = join(homedir(), '.config', 'haszno')
@@ -99,8 +100,10 @@ export function pairingLink(baseUrl: string, port: number, token: string): strin
 async function fetchShop(conn: Connection): Promise<{ id: number | null; name: string | null } | null> {
   if (!isShopToken(conn.apiKey)) return null
   try {
+    assertSecureUrl(conn.baseUrl)
     const res = await fetch(`${conn.baseUrl}/api/v1/auth/me`, {
       headers: { Authorization: `Bearer ${conn.apiKey}`, 'User-Agent': 'haszno-cli vaszon' },
+      redirect: 'error',
       signal: AbortSignal.timeout(10_000),
     })
     if (!res.ok) return null
@@ -111,18 +114,6 @@ async function fetchShop(conn: Connection): Promise<{ id: number | null; name: s
     }
   } catch {
     return null
-  }
-}
-
-function openInBrowser(url: string): void {
-  const [cmd, args] =
-    process.platform === 'darwin' ? ['open', [url]]
-    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
-    : ['xdg-open', [url]]
-  try {
-    spawn(cmd as string, args as string[], { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
-  } catch {
-    // no browser launcher: the printed link is enough
   }
 }
 
@@ -198,7 +189,7 @@ export function registerVaszonCommands(program: Command, sharedOpts: { baseUrl?:
           `\nNyisd meg ezt a linket a böngészőben (egyszer kell, a párosítás megmarad):\n  ${link}\n\n` +
           'Leállítás: Ctrl+C\n\n',
       )
-      if (opts.open) openInBrowser(link)
+      if (opts.open) void openUrl(link)
       void agent.start()
 
       const shutdown = () => {

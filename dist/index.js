@@ -13,9 +13,11 @@ import {
   registerAdsCommands,
   reportCliInvocation,
   writeCliError
-} from "./chunk-I34XOEA5.js";
+} from "./chunk-FSDDIXDC.js";
 import {
+  CLI_VERSION,
   HasznoApiError,
+  assertSecureUrl,
   buildAuthHeader,
   del,
   docsUrl,
@@ -23,80 +25,25 @@ import {
   isReadMethod,
   isShopToken,
   lostWriteError,
+  package_default,
   patch,
   post,
   put,
   request,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-6TWID74A.js";
+} from "./chunk-ARGYYV4O.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
   readConfigFile,
   readConfigObject,
-  resolveConnection
-} from "./chunk-HOIDK4EJ.js";
+  resolveConnection,
+  sameOrigin
+} from "./chunk-PEKQVHPX.js";
 
 // src/index.ts
 import { Command as Command3, CommanderError } from "commander";
-
-// package.json
-var package_default = {
-  name: "@haszno/cli",
-  version: "0.19.0",
-  description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
-  license: "MIT",
-  type: "module",
-  main: "./dist/index.js",
-  types: "./dist/index.d.ts",
-  bin: {
-    haszno: "dist/index.js"
-  },
-  exports: {
-    ".": {
-      import: {
-        types: "./dist/index.d.ts",
-        default: "./dist/index.js"
-      }
-    }
-  },
-  files: [
-    "dist",
-    "README.md",
-    "README.hu.md"
-  ],
-  scripts: {
-    build: "tsup",
-    bump: "npm version patch --no-git-tag-version && npm run build",
-    "bump:minor": "npm version minor --no-git-tag-version && npm run build",
-    dev: "tsup --watch",
-    typecheck: "tsc --noEmit",
-    test: "vitest run --passWithNoTests"
-  },
-  dependencies: {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "@vercel/blob": "^2.9.0",
-    commander: "^12.1.0",
-    zod: "^4.0"
-  },
-  devDependencies: {
-    "@types/node": "^22.20.5",
-    tsup: "^8.3.0",
-    typescript: "^5.5.4",
-    vitest: "^2.1.4"
-  },
-  engines: {
-    node: ">=20"
-  },
-  repository: {
-    type: "git",
-    url: "git+https://github.com/haszno-labs/haszno-cli.git"
-  },
-  publishConfig: {
-    access: "public"
-  }
-};
 
 // src/client/repo-write.ts
 var maxRepoFileBytes = 1e6;
@@ -288,9 +235,9 @@ function createShopTokenClient(opts) {
     manager: {
       listReports: () => get("/api/daily-reports", o),
       getLatestReport: () => get("/api/agent/daily-report", o),
-      getReport: (day) => get(`/api/agent/daily-report/${day}`, o),
+      getReport: (day) => get(`/api/agent/daily-report/${encodeURIComponent(day)}`, o),
       getResearchBrief: () => get("/api/agent/research-brief", o),
-      postFindings: (day, body) => post(`/api/agent/daily-report/${day}/findings`, body, o),
+      postFindings: (day, body) => post(`/api/agent/daily-report/${encodeURIComponent(day)}/findings`, body, o),
       listActions: (params) => {
         const qs = new URLSearchParams();
         if (params?.status) qs.set("status", params.status);
@@ -303,9 +250,9 @@ function createShopTokenClient(opts) {
     modules: {
       listPrices: () => get("/api/shop/modules/prices", o),
       listMy: () => get("/api/shop/modules/my", o),
-      activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
-      cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      activate: (moduleId) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/activate`, null, o),
+      cancel: (moduleId) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/cancel`, null, o),
+      resume: (moduleId) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/resume`, null, o),
       manifest: () => get("/api/agent/modules", o),
       enable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
       disable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o)
@@ -341,7 +288,7 @@ function createShopTokenClient(opts) {
       addClosure: (body) => post("/api/agent/booking/exceptions", body, o),
       removeClosure: (id) => del(`/api/agent/booking/exceptions/${id}`, o),
       publish: (published) => post("/api/agent/booking/publish", { published }, o),
-      listAppointments: (params) => get(`/api/agent/booking/appointments?from=${params.from}&to=${params.to}`, o)
+      listAppointments: (params) => get(`/api/agent/booking/appointments?from=${encodeURIComponent(params.from)}&to=${encodeURIComponent(params.to)}`, o)
     },
     repo: {
       list: () => get(repos, o),
@@ -498,8 +445,8 @@ function createLegacyClient(opts) {
     peers: {
       createInvite: (body) => post("/api/peers/invites", body, o),
       listInvites: () => get("/api/peers/invites", o),
-      revokeInvite: (code) => del(`/api/peers/invites/${code}`, o),
-      acceptInvite: (code, body) => post(`/api/peers/invites/${code}/accept`, body, o),
+      revokeInvite: (code) => del(`/api/peers/invites/${encodeURIComponent(code)}`, o),
+      acceptInvite: (code, body) => post(`/api/peers/invites/${encodeURIComponent(code)}/accept`, body, o),
       listLinks: () => get("/api/peers/links", o),
       removeLink: (id) => del(`/api/peers/links/${id}`, o),
       setVisibility: (id, body) => put(`/api/peers/suppliers/${id}/visibility`, body, o)
@@ -513,7 +460,7 @@ function createLegacyClient(opts) {
         const suffix = qs.toString() ? `?${qs.toString()}` : "";
         return get(`/api/blog${suffix}`, o);
       },
-      get: (slug) => get(`/api/blog/${slug}`, o)
+      get: (slug) => get(`/api/blog/${encodeURIComponent(slug)}`, o)
     },
     // manager.* requires a shop token (haszno_…). In legacy mode these endpoints
     // either return synthetic demo data (GET /api/agent/actions → HTTP 200 with
@@ -530,9 +477,9 @@ function createLegacyClient(opts) {
     modules: {
       listPrices: () => get("/api/shop/modules/prices", o),
       listMy: () => get("/api/shop/modules/my", o),
-      activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
-      cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      activate: (moduleId) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/activate`, null, o),
+      cancel: (moduleId) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/cancel`, null, o),
+      resume: (moduleId) => post(`/api/shop/modules/${encodeURIComponent(moduleId)}/resume`, null, o),
       manifest: () => get("/api/agent/modules", o),
       enable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
       disable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o)
@@ -2099,10 +2046,6 @@ import { InvalidArgumentError } from "commander";
 function getJson(cmd) {
   return Boolean(cmd.optsWithGlobals().json);
 }
-function getBaseUrl(cmd) {
-  const opts = cmd.optsWithGlobals();
-  return resolveConnection({ baseUrl: opts.apiUrl, apiKey: opts.apiKey }).baseUrl;
-}
 async function readContent(filePath) {
   if (filePath) {
     return readFile(filePath, "utf-8");
@@ -2169,11 +2112,37 @@ function printMarketImportResult(result, json) {
     console.log(`${label.padEnd(12)} ${value}`);
   }
 }
-function buildFeedUrls(base) {
-  return [
-    { name: "\xC1rukeres\u0151", url: `${base}/feed/arukereso.xml` },
-    { name: "Google Shopping", url: `${base}/feed/google.xml` }
-  ];
+var FEED_NAMES = {
+  arukereso: "\xC1rukeres\u0151",
+  google: "Google Shopping",
+  glami: "Glami",
+  pricerunner: "PriceRunner",
+  tiktok: "TikTok",
+  meta: "Meta"
+};
+async function shopFeedUrls(opts) {
+  const { apiKey: apiKey2, basicAuth: basicAuth2 } = resolveConnection(opts, process.env, opts.readConfig);
+  if (!apiKey2 && !basicAuth2) throw new Error("A saj\xE1t feed-linkekhez be kell jelentkezni: haszno login");
+  let answer;
+  try {
+    answer = await get("/api/feeds/token", opts);
+  } catch (err) {
+    if (err instanceof HasznoApiError && (err.status === 401 || err.status === 403)) {
+      throw new HasznoApiError(
+        err.status,
+        "A szerver ezzel a kulccsal nem adja ki a bolt feed-linkjeit. A linkeket a tulajdonos a webalkalmaz\xE1sban tal\xE1lja: https://haszno.com/app/feedek",
+        err.code,
+        err.requestId
+      );
+    }
+    throw err;
+  }
+  const urls = answer?.urls ?? {};
+  const order = Object.keys(FEED_NAMES);
+  const rank = (key) => order.includes(key) ? order.indexOf(key) : order.length;
+  const feedUrls = Object.keys(urls).filter((key) => typeof urls[key] === "string").sort((a, b) => rank(a) - rank(b)).map((key) => ({ name: FEED_NAMES[key] ?? key, url: urls[key] }));
+  if (!feedUrls.length) throw new Error("A szerver nem adott vissza feed-linket.");
+  return feedUrls;
 }
 function registerFeedsCommands(program2, client2) {
   const feeds = program2.command("feeds").description("Feed kezel\xE9s \u2014 term\xE9kfeed import/export, kimen\u0151 feed URL-ek");
@@ -2253,16 +2222,25 @@ function registerFeedsCommands(program2, client2) {
     printMarketImportResult(result, getJson(cmd));
   });
   feeds.command("urls").description(
-    "Kimen\u0151 feed URL-ek megjelen\xEDt\xE9se (\xC1rukeres\u0151, Google Shopping); --fetch eset\xE9n let\xF6lti a tartalmat"
+    "A bolt saj\xE1t, titkos feed-linkjei (\xC1rukeres\u0151, Google Shopping, \u2026); --fetch eset\xE9n let\xF6lti a tartalmat"
   ).option("--fetch", "Feedek let\xF6lt\xE9se \xE9s megjelen\xEDt\xE9se a URL-ek ut\xE1n").action(async (opts, cmd) => {
-    const base = getBaseUrl(cmd);
-    const feedUrls = buildFeedUrls(base);
+    const globals = cmd.optsWithGlobals();
     const json = getJson(cmd);
+    let feedUrls;
+    try {
+      feedUrls = await shopFeedUrls({ baseUrl: globals.apiUrl, apiKey: globals.apiKey });
+    } catch (err) {
+      exitWithError(err);
+      return;
+    }
+    process.stderr.write("Figyelem: ezek a linkek titkosak (aki ismeri, l\xE1tja a bolt term\xE9keit \xE9s \xE1rait). Ne tedd k\xF6zz\xE9.\n");
     if (opts.fetch) {
       const results = [];
       for (const f of feedUrls) {
         try {
-          const res = await fetch(f.url);
+          assertSecureUrl(f.url);
+          const res = await fetch(f.url, { redirect: "error", signal: AbortSignal.timeout(6e4) });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const content = await res.text();
           results.push({ ...f, content });
         } catch (err) {
@@ -2298,13 +2276,12 @@ function registerFeedsCommands(program2, client2) {
 }
 
 // src/commands/account.ts
-import { writeFileSync as writeFileSync2, mkdirSync as mkdirSync2 } from "fs";
+import { chmodSync as chmodSync3, existsSync as existsSync2, writeFileSync as writeFileSync2, mkdirSync as mkdirSync2 } from "fs";
 import { dirname as dirname2 } from "path";
 import { createInterface as createInterface3 } from "readline";
 
 // src/client/shop.ts
 import { readFileSync } from "fs";
-var CLI_VERSION = "0.4.0";
 async function uploadShopImage(filePath, opts) {
   const conn = resolveConnection(opts, process.env, opts.readConfig);
   const fetchFn = opts.fetch ?? fetch;
@@ -2329,9 +2306,16 @@ async function uploadShopImage(filePath, opts) {
     headers["Authorization"] = `Basic ${Buffer.from(conn.basicAuth).toString("base64")}`;
   }
   const url = `${conn.baseUrl}/api/v1/shop/images`;
+  assertSecureUrl(url);
   let response;
   try {
-    response = await fetchFn(url, { method: "POST", headers, body: fileContent });
+    response = await fetchFn(url, {
+      method: "POST",
+      headers,
+      body: fileContent,
+      redirect: "error",
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 12e4)
+    });
   } catch (err) {
     throw lostWriteError(err);
   }
@@ -2357,6 +2341,7 @@ async function cliLogin(body, opts) {
   const conn = resolveConnection({ baseUrl: opts.baseUrl }, process.env, () => ({}));
   const fetchFn = opts.fetch ?? fetch;
   const url = `${conn.baseUrl}/api/v1/auth/cli-login`;
+  assertSecureUrl(url);
   const response = await fetchFn(url, {
     method: "POST",
     headers: {
@@ -2364,7 +2349,9 @@ async function cliLogin(body, opts) {
       Accept: "application/json",
       "User-Agent": `haszno-cli/${CLI_VERSION}`
     },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    redirect: "error",
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 3e4)
   });
   if (!response.ok) {
     let message = `HTTP ${response.status}`;
@@ -2529,20 +2516,41 @@ function createShopClient(opts) {
 }
 
 // src/client/browser-login.ts
-import { spawn } from "child_process";
 import { randomBytes } from "crypto";
+
+// src/client/open.ts
+import { spawn } from "child_process";
+function openerCommand(url, platform = process.platform, env = process.env) {
+  if (platform === "darwin") return ["open", [url]];
+  if (platform === "win32") return ["rundll32", ["url.dll,FileProtocolHandler", url]];
+  return env["DISPLAY"] || env["WAYLAND_DISPLAY"] ? ["xdg-open", [url]] : void 0;
+}
+function openUrl(url) {
+  const command = openerCommand(url);
+  if (!command) return Promise.resolve(false);
+  return new Promise((resolve2) => {
+    try {
+      const child = spawn(command[0], command[1], { stdio: "ignore", detached: true });
+      child.once("error", () => resolve2(false));
+      child.once("spawn", () => {
+        child.unref();
+        resolve2(true);
+      });
+    } catch {
+      resolve2(false);
+    }
+  });
+}
+
+// src/client/browser-login.ts
 function openInBrowser(url) {
   if (process.env["HASZNO_NO_BROWSER"]) return;
-  if (process.platform === "linux" && !process.env["DISPLAY"] && !process.env["WAYLAND_DISPLAY"]) return;
-  const [command, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
-  const child = spawn(command, args, { stdio: "ignore", detached: true });
-  child.on("error", () => {
-  });
-  child.unref();
+  void openUrl(url);
 }
 async function requestKeyInBrowser(options2) {
   const { name, scope, httpOpts = {}, onPrompt, openUrl: openUrl2 = openInBrowser, pollMs = 3e3, timeoutMs = 12e5 } = options2;
   const { baseUrl } = resolveConnection({ baseUrl: options2.apiUrl }, process.env, () => ({}));
+  assertSecureUrl(baseUrl);
   const fetchFn = httpOpts.fetch ?? fetch;
   const verifier = randomBytes(32).toString("base64url");
   const post2 = async (step, payload) => {
@@ -2550,6 +2558,7 @@ async function requestKeyInBrowser(options2) {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ verifier, ...payload }),
+      redirect: "error",
       signal: AbortSignal.timeout(2e4)
     });
     const body = await response.json().catch(() => null);
@@ -2610,8 +2619,7 @@ async function callMcpTool(name, args, opts = {}) {
     throw new Error("Ehhez bolt-kulcs (haszno_\u2026) kell: `haszno configure --api-key <kulcs>` vagy HASZNO_API_TOKEN.");
   }
   const fetchFn = opts.fetch ?? fetch;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 6e4);
+  assertSecureUrl(conn.baseUrl);
   const read2 = READ_TOOL.test(name);
   const lost = (err) => read2 ? err : lostWriteError(err);
   let response;
@@ -2624,13 +2632,11 @@ async function callMcpTool(name, args, opts = {}) {
         Authorization: `Bearer ${conn.apiKey}`
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-      signal: controller.signal,
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 6e4),
       redirect: "manual"
     });
   } catch (err) {
     throw lost(err);
-  } finally {
-    clearTimeout(timer);
   }
   if (response.status === 401 || response.status === 403) {
     throw new HasznoApiError(
@@ -2675,6 +2681,7 @@ async function checkDoctor(opts, { deep = false } = {}) {
     let response;
     const signal = AbortSignal.timeout(opts.timeoutMs ?? 8e3);
     try {
+      assertSecureUrl(conn.baseUrl);
       response = await fetchFn(conn.baseUrl + path2, { ...init, redirect: "manual", signal });
     } catch {
       return { status: signal.aborted ? "timeout" : "unreachable" };
@@ -3066,7 +3073,20 @@ ${previewEntry(agent, url)}`;
 function writeConfigFile(config, configPath = CONFIG_PATH) {
   const dir = dirname2(configPath);
   mkdirSync2(dir, { recursive: true, mode: 448 });
+  if (existsSync2(configPath)) chmodSync3(configPath, 384);
   writeFileSync2(configPath, JSON.stringify(config, null, 2) + "\n", { mode: 384 });
+}
+function dropForeignCredentials(config, apiUrl) {
+  const saved = config;
+  if (!apiUrl || sameOrigin(apiUrl, saved["apiUrl"])) return [];
+  const dropped = ["apiKey", "basicAuth", "adminToken"].filter((key) => saved[key]);
+  for (const key of ["apiKey", "basicAuth", "adminToken", "adminApiUrl", "userEmail", "userName", "shopName"]) delete saved[key];
+  return dropped;
+}
+function reportDropped(dropped) {
+  if (!dropped.length) return;
+  process.stderr.write(`A c\xEDm m\xE1sik szerverre mutat, ez\xE9rt a r\xE9gi szerverhez mentett hiteles\xEDt\xE9st t\xF6r\xF6ltem: ${dropped.join(", ")}.
+`);
 }
 function getJsonFlag(cmd) {
   try {
@@ -3112,9 +3132,10 @@ async function readPasswordNoEcho(prompt) {
     const rl = createInterface3({ input: process.stdin });
     return new Promise((resolve2) => {
       rl.once("line", (line) => {
-        rl.close();
         resolve2(line.trim());
+        rl.close();
       });
+      rl.once("close", () => resolve2(""));
     });
   }
   process.stderr.write(prompt);
@@ -3123,25 +3144,38 @@ async function readPasswordNoEcho(prompt) {
   return new Promise((resolve2) => {
     const chars = [];
     const onData = (buf) => {
-      const ch = buf.toString();
-      if (ch === "\r" || ch === "\n") {
-        process.stdin.setRawMode(false);
-        process.stdin.pause();
-        process.stdin.removeListener("data", onData);
-        process.stderr.write("\n");
-        resolve2(chars.join(""));
-      } else if (ch === "") {
-        process.stdin.setRawMode(false);
-        process.stdin.pause();
-        process.exit(1);
-      } else if (ch === "\x7F" || ch === "\b") {
-        chars.pop();
-      } else {
-        chars.push(ch);
+      for (const ch of buf.toString()) {
+        if (ch === "\r" || ch === "\n") {
+          process.stdin.setRawMode(false);
+          process.stdin.pause();
+          process.stdin.removeListener("data", onData);
+          process.stderr.write("\n");
+          resolve2(chars.join(""));
+          return;
+        } else if (ch === "") {
+          process.stdin.setRawMode(false);
+          process.stdin.pause();
+          process.exit(1);
+        } else if (ch === "\x7F" || ch === "\b") {
+          chars.pop();
+        } else {
+          chars.push(ch);
+        }
       }
     };
     process.stdin.on("data", onData);
   });
+}
+async function readSecret(prompt) {
+  const value = (await readPasswordNoEcho(prompt)).trim();
+  if (!value) return failCli("Nem kaptam kulcsot a standard bemeneten.", 2, { code: "credentials_required" });
+  return value;
+}
+async function expandSecretFlag(argv, read2 = readSecret) {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--api-key" && argv[i + 1] === "-") argv[i + 1] = await read2("API kulcs: ");
+    else if (argv[i] === "--api-key=-") argv[i] = `--api-key=${await read2("API kulcs: ")}`;
+  }
 }
 async function signIn({ apiUrl, label = "CLI", json = false }, { configPath = CONFIG_PATH, httpOpts = {} } = {}) {
   let email = process.env["HASZNO_EMAIL"] ?? "";
@@ -3200,6 +3234,7 @@ async function browserSignIn({ apiUrl, name = "CLI", scope = "write" }, { config
   const saved = { ...readConfigFile(configPath), ...readConfigObject(configPath) };
   delete saved["userEmail"];
   delete saved["userName"];
+  reportDropped(dropForeignCredentials(saved, apiUrl).filter((name2) => name2 !== "apiKey"));
   writeConfigFile({ ...saved, apiKey: key.token, ...apiUrl ? { apiUrl } : {}, shopName: key.shopName }, configPath);
   return key;
 }
@@ -3208,6 +3243,7 @@ function saveLoginResult(result, apiUrl, configPath = CONFIG_PATH) {
     ...readConfigFile(configPath),
     ...readConfigObject(configPath)
   };
+  reportDropped(dropForeignCredentials(existing, apiUrl).filter((name) => name !== "apiKey"));
   existing.apiKey = result.token;
   if (apiUrl) existing.apiUrl = apiUrl;
   existing["userEmail"] = result.user.email;
@@ -3263,7 +3299,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-VOIIOPSO.js");
+        const { post: httpPost } = await import("./http-V7AIPFLT.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -3322,9 +3358,11 @@ Token elmentve: ${configPath}
 
 `);
       apiUrl = await askInput("API URL (Enter = alap\xE9rtelmezett https://haszno.com): ");
-      apiKey2 = await askInput("API kulcs: ");
+      apiKey2 = (await readPasswordNoEcho("API kulcs: ")).trim();
     }
     const updated = { ...readConfigFile(configPath), ...readConfigObject(configPath) };
+    const dropped = dropForeignCredentials(updated, apiUrl);
+    reportDropped(apiKey2 ? dropped.filter((name) => name !== "apiKey") : dropped);
     if (apiUrl) updated.apiUrl = apiUrl;
     if (apiKey2) updated.apiKey = apiKey2;
     writeConfigFile(updated, configPath);
@@ -3334,7 +3372,7 @@ Token elmentve: ${configPath}
       "Az HASZNO_API_URL / HASZNO_API_KEY k\xF6rnyezeti v\xE1ltoz\xF3k \xE9s a\n--api-url / --api-key jelz\u0151k priorit\xE1st \xE9lveznek a f\xE1jllal szemben.\n\nMegjegyz\xE9s: az MCP szerver (haszno-mcp) is ebb\u0151l a f\xE1jlb\xF3l olvas,\nez\xE9rt elegend\u0151 egyszer futtatni a `haszno configure` parancsot.\n"
     );
   };
-  program2.command("configure").description("API kulcs k\xF6zvetlen ment\xE9se (haszno configure --api-key <kulcs>)").option("--api-url <url>", "Haszno API alap URL-je").option("--api-key <key>", "Haszno API kulcs").action(configureAction);
+  program2.command("configure").description("API kulcs k\xF6zvetlen ment\xE9se (aj\xE1nlott: haszno configure --api-key -)").option("--api-url <url>", "Haszno API alap URL-je").option("--api-key <key>", 'Haszno API kulcs; "-" = stdinr\u0151l vagy rejtett k\xE9rd\xE9ssel (aj\xE1nlott)').action(configureAction);
   const account = program2.command("account").description("Fi\xF3k \xE1llapot, be\xE1ll\xEDt\xE1sok \xE9s eg\xE9szs\xE9g / account health & settings");
   account.command("ping").description("API el\xE9rhet\u0151s\xE9g ellen\u0151rz\xE9se (exit 0 = ok, 1 = hiba)").action(async (_opts, cmd) => {
     try {
@@ -3350,13 +3388,13 @@ Token elmentve: ${configPath}
     }
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
-    const { resolveConnection: resolveConnection2 } = await import("./config-QM7YIT3B.js");
-    const { isShopToken: isShopToken2 } = await import("./http-VOIIOPSO.js");
+    const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
+    const { isShopToken: isShopToken2 } = await import("./http-V7AIPFLT.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-VOIIOPSO.js");
+        const { get: httpGet } = await import("./http-V7AIPFLT.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson3(me);
@@ -3534,7 +3572,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-VOIIOPSO.js");
+      const { get: httpGet } = await import("./http-V7AIPFLT.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(me);
@@ -3730,7 +3768,7 @@ ${fix.detail ? `${fix.detail}
   const tokens = program2.command("tokens").description("API tokenek kezel\xE9se");
   tokens.command("list").description("Akt\xEDv API tokenek list\xE1ja (session-alap\xFA hiteles\xEDt\xE9s sz\xFCks\xE9ges)").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-VOIIOPSO.js");
+      const { get: httpGet } = await import("./http-V7AIPFLT.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(items);
@@ -3773,7 +3811,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-VOIIOPSO.js");
+      const { del: httpDel } = await import("./http-V7AIPFLT.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson3(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -3794,12 +3832,16 @@ function invalid(message) {
 async function postRegister(body, opts) {
   const conn = resolveConnection({ baseUrl: opts.baseUrl }, process.env);
   const fetchFn = opts.fetch ?? fetch;
+  const url = `${conn.baseUrl}/api/auth/register`;
+  assertSecureUrl(url);
   let response;
   try {
-    response = await fetchFn(`${conn.baseUrl}/api/auth/register`, {
+    response = await fetchFn(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 3e4)
     });
   } catch (err) {
     throw lostWriteError(err);
@@ -3821,7 +3863,7 @@ function registerSignupCommand(program2, { configPath = CONFIG_PATH, httpOpts = 
   program2.command("signup").description("Haszno-fi\xF3k l\xE9trehoz\xE1sa (mag\xE1nszem\xE9ly vagy c\xE9g), majd automatikus bejelentkez\xE9s").option("--email <email>", "E-mail-c\xEDm").option("--password <password>", "Jelsz\xF3 (env: HASZNO_SIGNUP_PASSWORD; TTY-n rejtett bek\xE9r\xE9s)").option("--name <name>", "N\xE9v (1\u201380 karakter)").option("--shop-name <name>", "Bolt/hirdet\u0151i n\xE9v (alap\xE9rt.: c\xE9gn\xE9v, ennek hi\xE1ny\xE1ban a n\xE9v)").option("--company", "C\xE9ges fi\xF3k (keresked\u0151) l\xE9trehoz\xE1sa").option("--company-name <name>", "C\xE9gn\xE9v (--company eset\xE9n k\xF6telez\u0151)").option("--company-address <address>", "C\xEDm / sz\xE9khely (--company eset\xE9n k\xF6telez\u0151)").option("--tax-number <taxNumber>", "Ad\xF3sz\xE1m, form\xE1tum: 12345678-1-42 (--company eset\xE9n k\xF6telez\u0151)").option("--tax-address <address>", "Ad\xF3z\xE1si c\xEDm (alap\xE9rt.: --company-address)").option("--accept-terms", `Elfogadom az \xC1SZF-et (${ASZF_URL}) \xE9s az adatkezel\xE9si t\xE1j\xE9koztat\xF3t (${ADATKEZELES_URL})`).option("--no-login", "Ne jelentkezzen be automatikusan a regisztr\xE1ci\xF3 ut\xE1n").option("--dry-run", "Csak ki\xEDrja a k\xFCldend\u0151 JSON-t (jelsz\xF3 n\xE9lk\xFCl), nem k\xFCld semmit").option("--api-url <url>", "Haszno API alap URL-je (env: HASZNO_API_URL)").action(async (opts, cmd) => {
     const globals = cmd?.optsWithGlobals() ?? {};
     const json = globals.json === true;
-    const apiUrl = opts.apiUrl ?? globals.apiUrl ?? (process.env["HASZNO_API_URL"] || void 0);
+    const apiUrl = opts.apiUrl ?? globals.apiUrl ?? (process.env["HASZNO_API_URL"] || void 0) ?? httpOpts.baseUrl ?? readConfigFile(configPath).apiUrl;
     if (!opts.acceptTerms) {
       failCli(
         `A regisztr\xE1ci\xF3hoz el kell fogadni az \xC1SZF-et \xE9s az adatkezel\xE9si t\xE1j\xE9koztat\xF3t. Olvasd el: ${ASZF_URL} \xE9s ${ADATKEZELES_URL} \u2014 majd add meg a --accept-terms kapcsol\xF3t.`,
@@ -3875,12 +3917,12 @@ function registerSignupCommand(program2, { configPath = CONFIG_PATH, httpOpts = 
     };
     if (company) Object.assign(body, { companyName, companyAddress, taxNumber, taxAddress });
     if (opts.dryRun) {
-      printJson3({ dryRun: true, url: `${resolveConnection({ baseUrl: apiUrl ?? httpOpts.baseUrl }, process.env).baseUrl}/api/auth/register`, body: { ...body, password: "***" } });
+      printJson3({ dryRun: true, url: `${resolveConnection({ baseUrl: apiUrl }, process.env).baseUrl}/api/auth/register`, body: { ...body, password: "***" } });
       return;
     }
     const sellerType = company ? "kereskedo" : "maganszemely";
     const label = company ? `C\xE9gfi\xF3k l\xE9trehozva: ${companyName} (${email}).` : `Fi\xF3k l\xE9trehozva: ${name} (${email}).`;
-    const reqOpts = { ...httpOpts, baseUrl: apiUrl ?? httpOpts.baseUrl };
+    const reqOpts = { ...httpOpts, baseUrl: apiUrl };
     try {
       await postRegister(body, reqOpts);
     } catch (err) {
@@ -7577,9 +7619,8 @@ function registerOneletrajzCommands(program2, opts) {
 }
 
 // src/commands/vaszon.ts
-import { spawn as spawn3 } from "child_process";
 import { randomBytes as randomBytes3 } from "crypto";
-import { existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync7, writeFileSync as writeFileSync3 } from "fs";
+import { existsSync as existsSync3, mkdirSync as mkdirSync3, readFileSync as readFileSync7, writeFileSync as writeFileSync3 } from "fs";
 import { homedir as homedir2 } from "os";
 import { join as join4 } from "path";
 
@@ -8162,7 +8203,7 @@ function allowedOriginsFor(baseUrl, extra = []) {
 }
 function loadOrCreatePairingToken(path2 = PAIRING_PATH) {
   try {
-    if (existsSync2(path2)) {
+    if (existsSync3(path2)) {
       const parsed = JSON.parse(readFileSync7(path2, "utf8"));
       const token2 = parsed?.token;
       if (typeof token2 === "string" && /^[a-f0-9]{48}$/.test(token2)) return token2;
@@ -8180,8 +8221,10 @@ function pairingLink(baseUrl, port, token) {
 async function fetchShop(conn) {
   if (!isShopToken(conn.apiKey)) return null;
   try {
+    assertSecureUrl(conn.baseUrl);
     const res = await fetch(`${conn.baseUrl}/api/v1/auth/me`, {
       headers: { Authorization: `Bearer ${conn.apiKey}`, "User-Agent": "haszno-cli vaszon" },
+      redirect: "error",
       signal: AbortSignal.timeout(1e4)
     });
     if (!res.ok) return null;
@@ -8192,14 +8235,6 @@ async function fetchShop(conn) {
     };
   } catch {
     return null;
-  }
-}
-function openInBrowser2(url) {
-  const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
-  try {
-    spawn3(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {
-    }).unref();
-  } catch {
   }
 }
 var STATE_LINES = {
@@ -8265,7 +8300,7 @@ Le\xE1ll\xEDt\xE1s: Ctrl+C
 
 `
     );
-    if (opts.open) openInBrowser2(link);
+    if (opts.open) void openUrl(link);
     void agent.start();
     const shutdown = () => {
       agent.stop();
@@ -9082,7 +9117,7 @@ function registerWebshopCommands(program2, opts, call) {
 }
 
 // src/commands/api.ts
-import { readFileSync as readFileSync9, writeFileSync as writeFileSync4, mkdirSync as mkdirSync5, existsSync as existsSync3 } from "fs";
+import { readFileSync as readFileSync9, writeFileSync as writeFileSync4, mkdirSync as mkdirSync5, existsSync as existsSync4 } from "fs";
 import { homedir as homedir4 } from "os";
 import { join as join6 } from "path";
 import readline3 from "readline";
@@ -9144,7 +9179,7 @@ var CACHE_FILE = join6(CACHE_DIR, "openapi.json");
 var CACHE_TTL_MS = 10 * 60 * 1e3;
 function readCache() {
   try {
-    if (!existsSync3(CACHE_FILE)) return null;
+    if (!existsSync4(CACHE_FILE)) return null;
     const raw = readFileSync9(CACHE_FILE, "utf-8");
     return JSON.parse(raw);
   } catch {
@@ -9474,7 +9509,7 @@ function registerApiCommands(program2, clientOpts) {
 import readline4 from "readline";
 
 // src/client/admin-config.ts
-import { readFileSync as readFileSync10, writeFileSync as writeFileSync5, mkdirSync as mkdirSync6, chmodSync as chmodSync3 } from "fs";
+import { readFileSync as readFileSync10, writeFileSync as writeFileSync5, mkdirSync as mkdirSync6, chmodSync as chmodSync4 } from "fs";
 import { homedir as homedir5 } from "os";
 import { join as join7, dirname as dirname3 } from "path";
 var CONFIG_PATH2 = join7(homedir5(), ".config", "haszno", "config.json");
@@ -9502,35 +9537,47 @@ function readConfigObject2(path2 = CONFIG_PATH2, forWrite = false) {
 function writeConfigObject(path2, obj) {
   mkdirSync6(dirname3(path2), { recursive: true, mode: 448 });
   writeFileSync5(path2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
-  chmodSync3(path2, 384);
+  chmodSync4(path2, 384);
 }
 function resolveAdminConnection(opts = {}) {
   const env = opts.env ?? process.env;
   const readConfig = opts.readConfig ?? readConfigObject2;
   let adminToken = opts.adminToken;
   if (!adminToken) adminToken = env["HASZNO_ADMIN_TOKEN"];
+  let fromFile = false;
+  let savedFor;
   if (!adminToken) {
     const cfg = readConfig();
-    if (typeof cfg["adminToken"] === "string") adminToken = cfg["adminToken"];
+    if (typeof cfg["adminToken"] === "string") {
+      adminToken = cfg["adminToken"];
+      fromFile = true;
+      const url = cfg["adminApiUrl"] ?? cfg["apiUrl"];
+      if (typeof url === "string") savedFor = url;
+    }
   }
   if (!adminToken) return null;
   let baseUrl = opts.baseUrl ?? env["HASZNO_API_URL"] ?? env["ARFUTAR_API_URL"];
   if (!baseUrl) {
     const cfg = readConfig();
-    if (typeof cfg["apiUrl"] === "string") baseUrl = cfg["apiUrl"];
+    const url = (fromFile ? cfg["adminApiUrl"] : void 0) ?? cfg["apiUrl"];
+    if (typeof url === "string") baseUrl = url;
   }
   baseUrl = (baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+  if (fromFile && !sameOrigin(baseUrl, savedFor)) return null;
   return { baseUrl, adminToken };
 }
-function saveAdminToken(token, path2 = CONFIG_PATH2) {
+function saveAdminToken(token, path2 = CONFIG_PATH2, baseUrl) {
   const obj = readConfigObject2(path2, true);
   obj["adminToken"] = token;
+  if (baseUrl) obj["adminApiUrl"] = baseUrl;
+  else delete obj["adminApiUrl"];
   writeConfigObject(path2, obj);
 }
 function removeAdminToken(path2 = CONFIG_PATH2) {
   const obj = readConfigObject2(path2, true);
   if (!("adminToken" in obj)) return false;
   delete obj["adminToken"];
+  delete obj["adminApiUrl"];
   writeConfigObject(path2, obj);
   return true;
 }
@@ -9543,6 +9590,7 @@ function resolvePath(path2) {
 async function adminFetch(method, path2, body, conn, opts = {}) {
   const fetchFn = opts._fetch ?? globalThis.fetch;
   const url = conn.baseUrl + resolvePath(path2);
+  assertSecureUrl(url);
   let res;
   try {
     res = await fetchFn(url, {
@@ -9552,7 +9600,9 @@ async function adminFetch(method, path2, body, conn, opts = {}) {
         Accept: "application/json",
         Authorization: `Bearer ${conn.adminToken}`
       },
-      body: body !== void 0 ? JSON.stringify(body) : void 0
+      body: body !== void 0 ? JSON.stringify(body) : void 0,
+      redirect: "error",
+      signal: AbortSignal.timeout(6e4)
     });
   } catch (e) {
     const message = `Nem siker\xFClt el\xE9rni: ${conn.baseUrl} \u2014 ${e instanceof Error ? e.message : e}`;
@@ -9580,7 +9630,7 @@ function requireAdminConn(opts, json = false) {
     readConfig: opts._readConfig
   });
   if (!conn) {
-    const msg = "Haszno csapat admin-kulcs sz\xFCks\xE9ges. \xC1ll\xEDtsd be: haszno admin login --token haszno_adm_\u2026\nAdmin key required. Configure with: haszno admin login --token haszno_adm_\u2026";
+    const msg = "Haszno csapat admin-kulcs sz\xFCks\xE9ges. \xC1ll\xEDtsd be: haszno admin login --token -\nAdmin key required. Configure with: haszno admin login --token -\nA mentett kulcs csak arra a szerverre k\xFCldhet\u0151, amelyhez mentett\xE9k.";
     failCli(msg, 2, { json, code: "unauthenticated" });
   }
   return conn;
@@ -9698,7 +9748,7 @@ async function cmdAdminLogin(token, opts, json) {
   const r = await adminFetch("GET", "/whoami", void 0, conn, opts);
   assertOk(r, "GET", "/whoami");
   const data = r.json;
-  saveAdminToken(token);
+  saveAdminToken(token, CONFIG_PATH2, conn.baseUrl);
   if (json) {
     printResult({ ok: true, ...data, token: maskAdminToken(token) }, true);
   } else {
@@ -9890,8 +9940,9 @@ function registerAdminCommands(program2, clientOpts) {
   const admin = program2.command("admin").description(
     "Haszno csapat admin-parancsok (haszno_adm_\u2026 token sz\xFCks\xE9ges)\nAdmin commands for the Haszno team \u2014 requires a Haszno team admin key."
   );
-  admin.command("login").description("Admin token valid\xE1l\xE1sa \xE9s ment\xE9se (haszno admin login --token haszno_adm_\u2026)").requiredOption("--token <token>", "admin token (haszno_adm_\u2026)").option("--admin-token <token>", "alias for --token").action(async (opts, cmd) => {
-    const token = opts.token ?? opts.adminToken;
+  admin.command("login").description("Admin token valid\xE1l\xE1sa \xE9s ment\xE9se (aj\xE1nlott: haszno admin login --token -)").requiredOption("--token <token>", 'admin token (haszno_adm_\u2026); "-" = stdinr\u0151l vagy rejtett k\xE9rd\xE9ssel (aj\xE1nlott)').option("--admin-token <token>", "alias for --token").action(async (opts, cmd) => {
+    let token = opts.token ?? opts.adminToken;
+    if (token === "-") token = await readSecret("Admin token: ");
     await cmdAdminLogin(token, { ...clientOpts }, isJsonMode13(cmd));
   });
   admin.command("logout").description("Admin token elt\xE1vol\xEDt\xE1sa a konfigur\xE1ci\xF3b\xF3l").action(async (_opts, cmd) => {
@@ -10150,8 +10201,9 @@ function registerUpdateCommands(program2) {
 }
 
 // src/commands/preview.ts
-import { execFileSync as execFileSync3, spawn as spawn4 } from "child_process";
-import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync4, createWriteStream, mkdirSync as mkdirSync8, mkdtempSync as mkdtempSync2, readFileSync as readFileSync12, renameSync as renameSync3, rmSync as rmSync2 } from "fs";
+import { execFileSync as execFileSync3, spawn as spawn3 } from "child_process";
+import { createHash as createHash2 } from "crypto";
+import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync5, createWriteStream, mkdirSync as mkdirSync8, mkdtempSync as mkdtempSync2, readFileSync as readFileSync12, renameSync as renameSync3, rmSync as rmSync2 } from "fs";
 import { connect } from "net";
 import { homedir as homedir7 } from "os";
 import { delimiter, join as join9 } from "path";
@@ -10159,7 +10211,15 @@ import { Readable, Transform } from "stream";
 import { pipeline } from "stream/promises";
 var COMMON_PORTS = [3e3, 5173, 4321, 8080, 8e3, 4200, 3001];
 var MAX_HOURS = 24;
-var releaseBase2 = "https://github.com/cloudflare/cloudflared/releases/latest/download/";
+var CLOUDFLARED_VERSION = "2026.12.2";
+var releaseBase2 = `https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/`;
+var CLOUDFLARED_SHA256 = {
+  "cloudflared-linux-amd64": "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2",
+  "cloudflared-linux-arm64": "4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947",
+  "cloudflared-darwin-amd64.tgz": "f64432dc7b116f78f70853900cc2bb2fd8bc2d9b38acd704b23dcdce2cacfa97",
+  "cloudflared-darwin-arm64.tgz": "9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3",
+  "cloudflared-windows-amd64.exe": "6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264"
+};
 var checkEveryMs = 3e4;
 var urlTimeoutMs = 6e4;
 var startHint = "Ind\xEDtsd el az alkalmaz\xE1st, vagy add meg: --port";
@@ -10224,7 +10284,7 @@ function executable(path2) {
     return false;
   }
 }
-async function download(asset, target2, dir) {
+async function downloadCloudflared(asset, target2, dir) {
   mkdirSync8(dir, { recursive: true, mode: 448 });
   const stage = mkdtempSync2(join9(dir, ".download-"));
   try {
@@ -10248,12 +10308,15 @@ async function download(asset, target2, dir) {
     const file = join9(stage, asset);
     await pipeline(Readable.fromWeb(response.body), progress, createWriteStream(file));
     process.stderr.write(" k\xE9sz.\n");
+    if (createHash2("sha256").update(readFileSync12(file)).digest("hex") !== CLOUDFLARED_SHA256[asset]) {
+      throw new Error("A let\xF6lt\xF6tt cloudflared ellen\u0151rz\u0151\xF6sszege nem egyezik; nem telep\xEDtettem.");
+    }
     let binary = file;
     if (asset.endsWith(".tgz")) {
       execFileSync3("tar", ["-xzf", file, "-C", stage]);
       binary = join9(stage, "cloudflared");
     }
-    chmodSync4(binary, 493);
+    chmodSync5(binary, 493);
     renameSync3(binary, target2);
   } finally {
     rmSync2(stage, { recursive: true, force: true });
@@ -10264,17 +10327,17 @@ async function findCloudflared() {
   const onPath = (process.env["PATH"] ?? "").split(delimiter).filter(Boolean).map((dir2) => join9(dir2, name)).find(executable);
   if (onPath) return onPath;
   const dir = join9(homedir7(), ".haszno", "bin");
-  const target2 = join9(dir, name);
+  const target2 = join9(dir, `cloudflared-${CLOUDFLARED_VERSION}${process.platform === "win32" ? ".exe" : ""}`);
   if (executable(target2)) return target2;
   const asset = cloudflaredAsset(process.platform, process.arch);
   if (!asset) throw new Error(`Ehhez a platformhoz (${process.platform}/${process.arch}) telep\xEDtsd k\xE9zzel a cloudflared programot.`);
-  await download(asset, target2, dir);
+  await downloadCloudflared(asset, target2, dir);
   return target2;
 }
 var MAX_MISSES = 3;
 function runTunnel({ binary, host, port, hours, json }) {
   return new Promise((resolve2, reject) => {
-    const child = spawn4(binary, ["tunnel", "--url", localUrl(host, port), "--http-host-header", `${host}:${port}`, "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn3(binary, ["tunnel", "--url", localUrl(host, port), "--http-host-header", `${host}:${port}`, "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
     const expiresAt = Date.now() + hours * 36e5;
     let misses = 0;
     let log = "";
@@ -10392,7 +10455,7 @@ function registerPreviewCommands(program2) {
 }
 
 // src/commands/video.ts
-import { spawn as spawn5 } from "child_process";
+import { spawn as spawn4 } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -10405,29 +10468,29 @@ var LOGIN_HINT = "A Higgsfield CLI nincs bejelentkezve. Futtasd: higgsfield auth
 var NO_CREDITS = "A Higgsfield-fi\xF3kodban nincs kredit (0). A vide\xF3gener\xE1l\xE1shoz Higgsfield-el\u0151fizet\xE9s kell: https://higgsfield.ai";
 var MissingBinaryError = class extends Error {
 };
-function resolveWindowsHiggsfield(env, existsSync6) {
+function resolveWindowsHiggsfield(env, existsSync7) {
   const allowCmdShim = (env.PATHEXT ?? ".CMD").split(";").some((ext) => ext.trim().toLowerCase() === ".cmd");
   for (const dir of (env.PATH ?? env.Path ?? "").split(";")) {
     const value = dir.trim().replace(/^"(.*)"$/, "$1");
     if (!value) continue;
     const prefix = path.win32.resolve(value);
     const shim = path.win32.join(prefix, "higgsfield");
-    if (existsSync6(`${shim}.exe`)) return { exe: `${shim}.exe` };
-    if (!existsSync6(shim) && !(allowCmdShim && existsSync6(`${shim}.cmd`))) continue;
+    if (existsSync7(`${shim}.exe`)) return { exe: `${shim}.exe` };
+    if (!existsSync7(shim) && !(allowCmdShim && existsSync7(`${shim}.cmd`))) continue;
     const entry = path.win32.join(prefix, "node_modules", "@higgsfield", "cli", "bin", "higgsfield.js");
-    if (existsSync6(entry)) return { entry };
+    if (existsSync7(entry)) return { entry };
   }
   return void 0;
 }
-function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync6 = fs.existsSync } = {}) {
+function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync7 = fs.existsSync } = {}) {
   return async (args, opts = {}) => {
-    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync6) : void 0;
+    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync7) : void 0;
     const entry = win?.entry;
     if (platform === "win32" && !win) {
       throw new PrereqError("A Higgsfield CLI Windows-ind\xEDt\xF3f\xE1jlja (higgsfield.js) nem tal\xE1lhat\xF3. Ellen\u0151rizd a PATH be\xE1ll\xEDt\xE1s\xE1t, vagy telep\xEDtsd \xFAjra: npm i -g @higgsfield/cli");
     }
     return new Promise((resolve2, reject) => {
-      const child = spawn5(entry ? process.execPath : win?.exe ?? "higgsfield", entry ? [entry, ...args] : args, { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn4(entry ? process.execPath : win?.exe ?? "higgsfield", entry ? [entry, ...args] : args, { stdio: ["ignore", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", (d) => {
@@ -10524,7 +10587,7 @@ function isUrl(s) {
   return /^https?:\/\//i.test(s);
 }
 async function downloadVideo(url, fetchFn, dest) {
-  const res = await fetchFn(url);
+  const res = await fetchFn(url, { signal: AbortSignal.timeout(5 * 6e4) });
   if (!res.ok) throw new Error(`A vide\xF3 let\xF6lt\xE9se nem siker\xFClt (HTTP ${res.status}).`);
   const declared = Number(res.headers.get("content-length") ?? 0);
   if (declared > MAX_VIDEO_BYTES) throw new Error(`A vide\xF3 t\xFAl nagy (${Math.round(declared / 1048576)} MB, max 60 MB).`);
@@ -10544,7 +10607,13 @@ function defaultDeps(http) {
     callTool: (name, args) => callMcpTool(name, args, http),
     putBlob: async (pathname, data, token) => {
       const { put: put2 } = await import("@vercel/blob");
-      return put2(pathname, data, { access: "public", token, contentType: "video/mp4", addRandomSuffix: false });
+      return put2(pathname, data, {
+        access: "public",
+        token,
+        contentType: "video/mp4",
+        addRandomSuffix: false,
+        abortSignal: AbortSignal.timeout(5 * 6e4)
+      });
     },
     fetchFn: fetch
   };
@@ -10733,28 +10802,6 @@ import { stripVTControlCharacters as stripVTControlCharacters3 } from "util";
 import { mkdirSync as mkdirSync9, readFileSync as readFileSync14, renameSync as renameSync4, statSync as statSync5, writeFileSync as writeFileSync8 } from "fs";
 import { homedir as homedir8 } from "os";
 import { isAbsolute as isAbsolute3, join as join11 } from "path";
-
-// src/client/open.ts
-import { spawn as spawn6 } from "child_process";
-function openerCommand(url, platform = process.platform, env = process.env) {
-  if (platform === "darwin") return ["open", [url]];
-  if (platform === "win32") return ["rundll32", ["url.dll,FileProtocolHandler", url]];
-  return env["DISPLAY"] || env["WAYLAND_DISPLAY"] ? ["xdg-open", [url]] : void 0;
-}
-function openUrl(url) {
-  const command = openerCommand(url);
-  if (!command) return Promise.resolve(false);
-  return new Promise((resolve2) => {
-    const child = spawn6(command[0], command[1], { stdio: "ignore", detached: true });
-    child.once("error", () => resolve2(false));
-    child.once("spawn", () => {
-      child.unref();
-      resolve2(true);
-    });
-  });
-}
-
-// src/commands/docs.ts
 var HOST = "https://docs.haszno.com";
 var LANGS = ["hu", "en", "sk", "de", "ro"];
 var TIMEOUT_MS = 1e4;
@@ -10795,7 +10842,7 @@ function writeCache2(dir, path2, entry) {
   } catch {
   }
 }
-async function download2(path2, cache, valid = () => true) {
+async function download(path2, cache, valid = () => true) {
   const unavailable = (reason) => new DocsError(`A dokument\xE1ci\xF3 nem \xE9rhet\u0151 el (${reason}). Pr\xF3b\xE1ld k\xE9s\u0151bb, vagy nyisd meg b\xF6ng\xE9sz\u0151ben: ${HOST}/`);
   const cached = cache.dir ? readCache2(cache.dir, path2, valid) : void 0;
   const age = cached ? Date.now() - cached.fetchedAt : Infinity;
@@ -10855,7 +10902,7 @@ function parseIndex(text) {
   }
 }
 async function loadPages(lang, cache) {
-  const languages = parseIndex(await download2("/docs-index.json", cache, (body) => parseIndex(body) !== void 0));
+  const languages = parseIndex(await download("/docs-index.json", cache, (body) => parseIndex(body) !== void 0));
   if (!languages) throw new DocsError("A dokument\xE1ci\xF3 indexe nem olvashat\xF3.");
   const list = Object.hasOwn(languages, lang) ? languages[lang] : void 0;
   if (!Array.isArray(list)) {
@@ -10863,7 +10910,7 @@ async function loadPages(lang, cache) {
   }
   return list.filter((page) => /^[a-z0-9][a-z0-9-]*$/.test(page?.slug) && Array.isArray(page.sections));
 }
-var loadMarkdown = (lang, page, cache) => download2(`/${lang}/${page.slug}.md`, cache);
+var loadMarkdown = (lang, page, cache) => download(`/${lang}/${page.slug}.md`, cache);
 function split(markdown, sections) {
   const lines = markdown.split("\n");
   const headings = [];
@@ -11132,15 +11179,16 @@ Forr\xE1s: ${cell2(source)} \xB7 ${cell2(cost)} kredit
 }
 
 // src/commands/init.ts
-import { spawn as spawn7 } from "child_process";
-import { existsSync as existsSync5 } from "fs";
+import { spawn as spawn5 } from "child_process";
+import { existsSync as existsSync6 } from "fs";
 import { homedir as homedir9 } from "os";
 import { join as join12 } from "path";
-var SKILL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/main/install.sh | bash";
+var SKILL_REF = "v0.3.0";
+var SKILL_COMMAND = `curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/${SKILL_REF}/install.sh | bash`;
 var tokenAccepted = async (opts) => (await checkDoctor(opts)).auth.status === "ok";
 function runSkillInstaller(json) {
   return new Promise((resolve2, reject) => {
-    const child = spawn7("bash", ["-o", "pipefail", "-c", SKILL_COMMAND], { stdio: json ? ["ignore", 2, 2] : "inherit" });
+    const child = spawn5("bash", ["-o", "pipefail", "-c", SKILL_COMMAND], { stdio: json ? ["ignore", 2, 2] : "inherit" });
     child.on("error", reject);
     child.on("exit", (code) => code === 0 ? resolve2() : reject(new Error(`A skill telep\xEDt\u0151je hib\xE1val \xE1llt le (k\xF3d: ${code}).`)));
   });
@@ -11215,7 +11263,7 @@ A token a konfigur\xE1ci\xF3s f\xE1jlba ker\xFCl; megl\xE9v\u0151 f\xE1jlr\xF3l 
       const skillDir = join12(env["CLAUDE_SKILL_DIR"] || join12(home, ".claude", "skills"), "haszno");
       const step = { target: "skill", status: "skipped", path: skillDir };
       steps.push(step);
-      if (existsSync5(skillDir)) step.status = "exists";
+      if (existsSync6(skillDir)) step.status = "exists";
       else {
         pending.push({
           step,
@@ -11367,7 +11415,7 @@ function registerCompletionCommand(program2) {
 }
 
 // src/index.ts
-var program = new Command3().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--fields <fields>", "keep only these fields of the JSON output, e.g. id,name,current.marginPct (implies --json)").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", "Haszno API key (overrides HASZNO_API_KEY)");
+var program = new Command3().name("haszno").description("Haszno dropshipping CLI").version(package_default.version).option("--json", "output machine-readable JSON").option("--fields <fields>", "keep only these fields of the JSON output, e.g. id,name,current.marginPct (implies --json)").option("--api-url <url>", "Haszno API base URL (overrides HASZNO_API_URL)").option("--api-key <key>", 'Haszno API key (overrides HASZNO_API_KEY); "-" reads it from stdin or a hidden prompt (recommended)');
 function argvFlag(name) {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -11376,6 +11424,7 @@ function argvFlag(name) {
   }
   return void 0;
 }
+await expandSecretFlag(process.argv);
 var sharedOpts = { baseUrl: argvFlag("--api-url"), apiKey: argvFlag("--api-key") };
 var connection = resolveConnection(sharedOpts);
 var { apiKey, basicAuth } = connection;

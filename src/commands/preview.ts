@@ -3,6 +3,7 @@
  * A link addig él, amíg a helyi port válaszol, de legfeljebb 24 óráig.
  */
 import { execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { constants, accessSync, chmodSync, createWriteStream, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { connect } from 'node:net'
 import { homedir } from 'node:os'
@@ -15,7 +16,16 @@ import { resolveConnection } from '../client/config.js'
 
 export const COMMON_PORTS = [3000, 5173, 4321, 8080, 8000, 4200, 3001]
 export const MAX_HOURS = 24
-const releaseBase = 'https://github.com/cloudflare/cloudflared/releases/latest/download/'
+export const CLOUDFLARED_VERSION = '2026.12.2'
+const releaseBase = `https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/`
+/** SHA-256 of the release assets, as published by the GitHub release API. Change together with the version. */
+export const CLOUDFLARED_SHA256: Record<string, string> = {
+  'cloudflared-linux-amd64': '758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2',
+  'cloudflared-linux-arm64': '4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947',
+  'cloudflared-darwin-amd64.tgz': 'f64432dc7b116f78f70853900cc2bb2fd8bc2d9b38acd704b23dcdce2cacfa97',
+  'cloudflared-darwin-arm64.tgz': '9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3',
+  'cloudflared-windows-amd64.exe': '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264',
+}
 const checkEveryMs = 30_000
 const urlTimeoutMs = 60_000
 const startHint = 'Indítsd el az alkalmazást, vagy add meg: --port'
@@ -93,7 +103,7 @@ function executable(path: string): boolean {
   }
 }
 
-async function download(asset: string, target: string, dir: string): Promise<void> {
+export async function downloadCloudflared(asset: string, target: string, dir: string): Promise<void> {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   // Download into a staging directory so an interrupted download never looks installed.
   const stage = mkdtempSync(join(dir, '.download-'))
@@ -118,6 +128,10 @@ async function download(asset: string, target: string, dir: string): Promise<voi
     const file = join(stage, asset)
     await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), progress, createWriteStream(file))
     process.stderr.write(' kész.\n')
+    // Checked before anything is unpacked or made executable.
+    if (createHash('sha256').update(readFileSync(file)).digest('hex') !== CLOUDFLARED_SHA256[asset]) {
+      throw new Error('A letöltött cloudflared ellenőrzőösszege nem egyezik; nem telepítettem.')
+    }
     let binary = file
     if (asset.endsWith('.tgz')) {
       execFileSync('tar', ['-xzf', file, '-C', stage])
@@ -136,11 +150,12 @@ async function findCloudflared(): Promise<string> {
   const onPath = (process.env['PATH'] ?? '').split(delimiter).filter(Boolean).map((dir) => join(dir, name)).find(executable)
   if (onPath) return onPath
   const dir = join(homedir(), '.haszno', 'bin')
-  const target = join(dir, name)
+  // The version is part of the name: a copy downloaded without a check is not reused.
+  const target = join(dir, `cloudflared-${CLOUDFLARED_VERSION}${process.platform === 'win32' ? '.exe' : ''}`)
   if (executable(target)) return target
   const asset = cloudflaredAsset(process.platform, process.arch)
   if (!asset) throw new Error(`Ehhez a platformhoz (${process.platform}/${process.arch}) telepítsd kézzel a cloudflared programot.`)
-  await download(asset, target, dir)
+  await downloadCloudflared(asset, target, dir)
   return target
 }
 

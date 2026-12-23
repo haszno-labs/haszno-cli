@@ -13,11 +13,15 @@ export function openUrl(url: string): Promise<boolean> {
   const command = openerCommand(url)
   if (!command) return Promise.resolve(false)
   return new Promise((resolve) => {
-    const child = spawn(command[0], command[1], { stdio: 'ignore', detached: true })
-    child.once('error', () => resolve(false))
-    child.once('spawn', () => {
-      child.unref()
-      resolve(true)
-    })
+    try {
+      const child = spawn(command[0], command[1], { stdio: 'ignore', detached: true })
+      child.once('error', () => resolve(false))
+      child.once('spawn', () => {
+        child.unref()
+        resolve(true)
+      })
+    } catch {
+      resolve(false)
+    }
   })
 }

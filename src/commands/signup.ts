@@ -10,8 +10,8 @@
  */
 
 import type { Command } from 'commander'
-import { CONFIG_PATH } from '../client/config.js'
-import { resolveConnection } from '../client/config.js'
+import { CONFIG_PATH, readConfigFile, resolveConnection } from '../client/config.js'
+import { assertSecureUrl } from '../client/secure-url.js'
 import { docsUrl, HasznoApiError, lostWriteError, uncertainWrite } from '../client/error.js'
 import { type HttpOptions } from '../client/http.js'
 import { cliLogin } from '../client/shop.js'
@@ -52,12 +52,16 @@ function invalid(message: string): never {
 async function postRegister(body: Record<string, unknown>, opts: HttpOptions): Promise<void> {
   const conn = resolveConnection({ baseUrl: opts.baseUrl }, process.env)
   const fetchFn = opts.fetch ?? fetch
+  const url = `${conn.baseUrl}/api/auth/register`
+  assertSecureUrl(url)
   let response: Response
   try {
-    response = await fetchFn(`${conn.baseUrl}/api/auth/register`, {
+    response = await fetchFn(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 30_000),
     })
   } catch (err) {
     throw lostWriteError(err)
@@ -100,7 +104,9 @@ export function registerSignupCommand(
     .action(async (opts: SignupCliOptions, cmd: Command) => {
       const globals = (cmd?.optsWithGlobals() ?? {}) as { apiUrl?: string; json?: boolean }
       const json = globals.json === true
+      // The saved server counts too: the new key is stored next to it, so it must come from there.
       const apiUrl = opts.apiUrl ?? globals.apiUrl ?? (process.env['HASZNO_API_URL'] || undefined)
+        ?? httpOpts.baseUrl ?? readConfigFile(configPath).apiUrl
 
       // 1) A feltételeket az ügynök nem fogadhatja el csendben.
       if (!opts.acceptTerms) {
@@ -164,13 +170,13 @@ export function registerSignupCommand(
       if (company) Object.assign(body, { companyName, companyAddress, taxNumber, taxAddress })
 
       if (opts.dryRun) {
-        printJson({ dryRun: true, url: `${resolveConnection({ baseUrl: apiUrl ?? httpOpts.baseUrl }, process.env).baseUrl}/api/auth/register`, body: { ...body, password: '***' } })
+        printJson({ dryRun: true, url: `${resolveConnection({ baseUrl: apiUrl }, process.env).baseUrl}/api/auth/register`, body: { ...body, password: '***' } })
         return
       }
 
       const sellerType = company ? 'kereskedo' : 'maganszemely'
       const label = company ? `Cégfiók létrehozva: ${companyName} (${email}).` : `Fiók létrehozva: ${name} (${email}).`
-      const reqOpts: HttpOptions = { ...httpOpts, baseUrl: apiUrl ?? httpOpts.baseUrl }
+      const reqOpts: HttpOptions = { ...httpOpts, baseUrl: apiUrl }
 
       try {
         await postRegister(body, reqOpts)

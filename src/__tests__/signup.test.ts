@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { Command } from 'commander'
 import { registerSignupCommand } from '../commands/signup.js'
 
@@ -178,5 +178,26 @@ describe('haszno signup', () => {
       .rejects.toThrow('process.exit 1')
     expect(io.out()).toContain('Cégfiók létrehozva: Példa Kft.')
     expect(io.out() + io.err()).toContain('haszno login')
+  })
+
+  it('registers and saves the key on the server saved in the config, over https only, without following redirects', async () => {
+    const prog = (fetchFn: unknown) => {
+      const p = new Command().name('haszno').exitOverride()
+      registerSignupCommand(p, { configPath, httpOpts: { fetch: fetchFn as typeof fetch } })
+      return p
+    }
+    capture()
+    writeFileSync(configPath, JSON.stringify({ apiUrl: 'https://own.example.com' }))
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce(json(200, { ok: true }))
+      .mockResolvedValueOnce(json(200, loginResponse))
+    await prog(fetchFn).parseAsync([...companyArgs, '--accept-terms'], { from: 'user' })
+    expect(fetchFn.mock.calls[0]![0]).toBe('https://own.example.com/api/auth/register')
+    expect(fetchFn.mock.calls[0]![1]).toMatchObject({ redirect: 'error' })
+    expect(JSON.parse(readFileSync(configPath, 'utf8'))).toMatchObject({ apiUrl: 'https://own.example.com', apiKey: 'haszno_live_abc123' })
+
+    const none = vi.fn()
+    await expect(prog(none).parseAsync([...companyArgs, '--accept-terms', '--api-url', 'http://own.example.com'], { from: 'user' })).rejects.toThrow('process.exit')
+    expect(none).not.toHaveBeenCalled()
   })
 })

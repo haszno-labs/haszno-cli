@@ -384,6 +384,16 @@ A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitá
 
 ---
 
+## A kulcsok biztonsága
+
+- Kulcs másolása helyett inkább `haszno login` (jóváhagyás a böngészőben). Ha nem kell módosítani, add hozzá: `--read-only`.
+- Ha mégis kulcsot adsz meg, így: `haszno configure --api-key -`. A kulcs a standard bemenetről vagy rejtett kérdésből jön, így nem kerül a shell előzményeibe és a folyamatlistába.
+- A mentett kulcs csak ahhoz a szerverhez megy, amelyhez mentették, és csak https-en (sima http csak `localhost` felé). Ha a `haszno configure --api-url` másik szerverre állít át, a mentett hitelesítés törlődik.
+- A feed-linkek titkos tokent tartalmaznak. Ne tedd közzé őket. A haszno.com csak a webalkalmazásban mutatja őket (https://haszno.com/app/feedek); a `haszno feeds urls` azokon a szervereken működik, amelyek kulcsnak is kiadják.
+- A `haszno logout` visszavonja a mentett tokent.
+
+---
+
 ## Konfiguráció
 
 ### Prioritási sorrend (magasabbtól alacsonyabbig)
@@ -463,7 +473,7 @@ haszno preview                          # megkeresi a futó alkalmazást (packag
 haszno preview --port 5173 --max-hours 2
 ```
 
-Futtasd a projekt mappájában, miközben fut az alkalmazás; be kell jelentkezned (`haszno login`). Cloudflare quick tunnelt nyit, és kiír egy `https://….trycloudflare.com` linket, amelyet **bárki megnyithat, aki ismeri**. A link addig él, amíg az alkalmazásod fut, legfeljebb 24 óráig; Ctrl+C-vel leállítható. Ha a `cloudflared` nincs a `PATH`-on, a hivatalos program a `~/.haszno/bin/` mappába töltődik le. A `--host` a helyi címet adja meg (alapból `localhost`).
+Futtasd a projekt mappájában, miközben fut az alkalmazás; be kell jelentkezned (`haszno login`). Cloudflare quick tunnelt nyit, és kiír egy `https://….trycloudflare.com` linket, amelyet **bárki megnyithat, aki ismeri**. A link addig él, amíg az alkalmazásod fut, legfeljebb 24 óráig; Ctrl+C-vel leállítható. Ha a `cloudflared` nincs a `PATH`-on, a hivatalos program rögzített verziója a `~/.haszno/bin/` mappába töltődik le, SHA-256 ellenőrzéssel. A `--host` a helyi címet adja meg (alapból `localhost`).
 
 ## Étteremoldal
 

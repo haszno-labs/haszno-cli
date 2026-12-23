@@ -32,7 +32,7 @@ import { registerRulesCommands } from './commands/rules.js'
 import { registerOrdersCommands } from './commands/orders.js'
 import { registerIdeasCommands } from './commands/ideas.js'
 import { registerFeedsCommands } from './commands/feeds.js'
-import { registerAccountCommands } from './commands/account.js'
+import { expandSecretFlag, registerAccountCommands } from './commands/account.js'
 import { registerSignupCommand } from './commands/signup.js'
 import { registerCatalogueCommands } from './commands/catalogue.js'
 import { registerPeersCommands } from './commands/peers.js'
@@ -70,7 +70,7 @@ const program = new Command()
   .option('--json', 'output machine-readable JSON')
   .option('--fields <fields>', 'keep only these fields of the JSON output, e.g. id,name,current.marginPct (implies --json)')
   .option('--api-url <url>', 'Haszno API base URL (overrides HASZNO_API_URL)')
-  .option('--api-key <key>', 'Haszno API key (overrides HASZNO_API_KEY)')
+  .option('--api-key <key>', 'Haszno API key (overrides HASZNO_API_KEY); "-" reads it from stdin or a hidden prompt (recommended)')
 
 // Global flags must be known before commands are registered (they receive the client),
 // so read them straight from argv instead of program.opts() (empty until parse()).
@@ -82,6 +82,8 @@ function argvFlag(name: string): string | undefined {
   }
   return undefined
 }
+
+await expandSecretFlag(process.argv)
 
 const sharedOpts = { baseUrl: argvFlag('--api-url'), apiKey: argvFlag('--api-key') }
 const connection = resolveConnection(sharedOpts)
