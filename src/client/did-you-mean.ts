@@ -75,23 +75,42 @@ export function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`
 }
 
-/** The typed words with every secret value replaced by ***. */
-function mask(argv: string[], redact: (value: string) => string): string[] {
-  let secretValue = false
+const allOptions = (command: Command): Option[] => [...command.options, ...command.commands.flatMap(allOptions)]
+
+/**
+ * The typed words with every secret value replaced by ***. The value of a flag no command has is hidden too:
+ * it may be a mistyped secret. Flags are looked up in the whole tree, because the command may be mistyped as well.
+ */
+function mask(root: Command, argv: string[], redact: (value: string) => string): string[] {
+  const options = allOptions(root)
+  const find = (flag: string) => options.filter((o) => o.long === flag || o.short === flag)
+  const secret = (flag: string) => {
+    const found = find(flag)
+    return found.length ? found.some((o) => SECRET_NAME.test(o.long ?? '')) : !['--help', '-h'].includes(flag)
+  }
+  let hideNext: 'any' | 'word' | undefined
   return argv.map((token) => {
-    if (secretValue && !token.startsWith('-')) {
-      secretValue = false
-      return '***'
+    const dashed = token.length > 1 && token.startsWith('-')
+    const hidden = hideNext === 'any' || (hideNext === 'word' && (!dashed || !find(token.split('=')[0]!).length))
+    hideNext = undefined
+    if (hidden) return '***'
+    if (dashed) {
+      const at = token.indexOf('=')
+      if (at > 0) return secret(token.slice(0, at)) ? `${token.slice(0, at)}=***` : hide(token, redact)
+      // A flag that needs a value takes the next word whatever it looks like. "--password hunter2" is hidden too,
+      // although that flag takes no value: it is a likely mistake.
+      if (secret(token)) hideNext = find(token).some((o) => o.required) ? 'any' : 'word'
+      return token
     }
-    const pair = /^([^=\s{["']+)=([\s\S]*)$/.exec(token)
-    if (pair && SECRET_NAME.test(pair[1]!)) return `${pair[1]}=***`
-    // A header, a JSON body or a URL that carries a credential is hidden as a whole.
-    if (/(authorization|cookie|x-api-key)\s*:|bearer\s|"[^"]*(pass|token|secret|api_?key|authorization)[^"]*"\s*:|:\/\/[^/\s]*:[^/\s]*@/i.test(token)) return '***'
-    if (redact(token) !== token) return '***'
-    // Also after a flag that takes no value: "--password hunter2" is a likely mistake.
-    secretValue = token.startsWith('-') && SECRET_NAME.test(token)
-    return token
+    const pair = /^([^=\s{["']+)=/.exec(token)
+    return pair && SECRET_NAME.test(pair[1]!) ? `${pair[1]}=***` : hide(token, redact)
   })
+}
+
+/** A header, a JSON body or a URL that carries a credential is hidden as a whole. */
+function hide(token: string, redact: (value: string) => string): string {
+  const carries = /(authorization|cookie|x-api-key)\s*:|bearer\s|"[^"]*(pass|token|secret|api_?key|authorization)[^"]*"\s*:|:\/\/[^/\s]*:[^/\s]*@/i
+  return carries.test(token) || redact(token) !== token ? '***' : token
 }
 
 const commandLine = (parts: string[]) => ['haszno', ...parts].join(' ')
@@ -115,13 +134,14 @@ export function explainParseError(command: Command, message: string, argv: strin
   // A mistyped flag may be the name of a secret one: decide about its value by the corrected name.
   const unknownFlag = /unknown option '([^'=]+)(?:=[\s\S]*)?'/.exec(message)?.[1]
   const options = lineage(command).reverse().flatMap((c) => c.options).filter((o) => !o.hidden && o.long)
-  const flag = unknownFlag && closest(unknownFlag, [...options.map((o) => [o.long!]), ['--help']])
+  const names = [...new Set(options.map((o) => o.long!))]
+  const flag = unknownFlag && closest(unknownFlag, [...names, '--help'].map((name) => [name]))
   if (flag) {
     const at = typed.findIndex((t) => t === unknownFlag || t.startsWith(`${unknownFlag}=`))
     if (at >= 0) typed[at] = flag + typed[at]!.slice(unknownFlag!.length)
   }
 
-  const safe = mask(typed, redact)
+  const safe = mask(root, typed, redact)
   argv.forEach((raw, i) => {
     if (!safe[i]!.endsWith('***')) return
     const shown = unknownFlag && raw.startsWith(`${unknownFlag}=`) ? `${unknownFlag}=***` : safe[i]!
@@ -134,31 +154,38 @@ export function explainParseError(command: Command, message: string, argv: strin
   const answer = (hint?: string) => ({ message, hint })
 
   if (unknownFlag) {
+    const withValue = typed.some((t) => t.startsWith(`${flag}=`))
+    if (flag && withValue && !options.some((o) => o.long === flag && (o.required || o.optional))) {
+      return answer(`A(z) ${flag} kapcsoló nem vár értéket.`)
+    }
     if (flag) return answer(printable ? didYouMean(quoted) : undefined)
-    const names = [...new Set(options.map((o) => o.long!))]
     return answer(names.length ? `Érvényes kapcsolók: ${names.join(', ')}` : undefined)
   }
 
   if (/unknown command '/.test(message)) {
-    let group = command
-    // The corrected group may be followed by another mistyped subcommand: fix every level.
+    // A corrected word may be followed by another mistyped one: fix every level.
+    let fixed = false
     for (;;) {
-      const word = scan(root, typed).words.find((w) => w.at === group && !w.sub)
+      const word = scan(root, typed).words.find((w) => !w.sub && w.at.commands.length && !w.at.registeredArguments.length)
       if (!word) break
-      const name = closest(typed[word.index]!, commandNames(group))
-      if (!name) return answer(subcommandList(group))
-      typed[word.index] = name
-      quoted[word.index] = name
-      group = group.commands.find((c) => c.name() === name)!
-      if (!group.commands.length || group.registeredArguments.length) break
+      const name = closest(typed[word.index]!, commandNames(word.at))
+      if (!name) return answer(subcommandList(word.at))
+      typed[word.index] = quoted[word.index] = name
+      fixed = true
     }
+    if (!fixed) return answer()
     return answer(printable ? didYouMean(quoted) : undefined)
   }
 
   const choice = /(?:argument|value) '([\s\S]*)' is invalid.* Allowed choices are (.+)\./.exec(message)
   if (choice) {
     const name = closest(choice[1]!, choice[2]!.split(', ').map((c) => [c]))
-    const at = argv.findIndex((t) => t === choice[1] || t.endsWith(`=${choice[1]}`))
+    const option = command.options.concat(root.options).find((o) => message.includes(`option '${o.flags}'`))
+    const argument = command.registeredArguments.findIndex((a) => message.includes(`for argument '${a.name()}'`))
+    const given = scan(root, argv).words.filter((w) => w.at === command && !w.sub)
+    const at = option
+      ? argv.findIndex((t, i) => t === `${option.long}=${choice[1]}` || (t === choice[1] && [option.long, option.short].includes(argv[i - 1])))
+      : given[argument]?.index ?? -1
     if (!name || at < 0 || !printable) return answer()
     quoted[at] = shellQuote(safe[at]!.slice(0, safe[at]!.length - choice[1]!.length) + name)
     return answer(didYouMean(quoted))

@@ -62,3 +62,15 @@ it('rejects hidden and unknown commands with the same structured invalid-input e
     expect(stdout).not.toHaveBeenCalled()
   }
 })
+
+it.each([
+  [['help', 'pai', 'gte', '--json'], 'Erre gondoltál? Futtasd: haszno help api get --json'],
+  [['help', 'api', 'gte', '--json'], 'Erre gondoltál? Futtasd: haszno help api get --json'],
+  [['help', 'pai', 'nothing-like-it', '--json'], undefined],
+])('suggests the whole help path for %j', async (args, hint) => {
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+  vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+  const { program } = setup()
+  await expect(program.parseAsync(args, { from: 'user' })).rejects.toThrow('exit')
+  expect(JSON.parse(String(stderr.mock.lastCall?.[0])).hint).toBe(hint)
+})

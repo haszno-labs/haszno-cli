@@ -11,6 +11,7 @@ async function fail(args: string[], json = false) {
   const products = program.command('products')
   products.command('list').option('--status <status>').action(action)
   products.command('delete <id>').action(action)
+  products.command('images').command('list').action(action)
   program.command('propose').requiredOption('--price <gross>').requiredOption('--reason <text>').action(action)
   program.command('upload <file>').addOption(new Option('--target <target>').choices(['bazaar', 'webshop'])).action(action)
   program.command('login').option('--password').action(action)
@@ -29,6 +30,9 @@ describe('did you mean', () => {
     [['prodcuts', 'lsit', '--status', 'a b'], "Erre gondoltál? Futtasd: haszno products list --status 'a b'"],
     [['products', 'list', '--stauts=new'], 'Erre gondoltál? Futtasd: haszno products list --status=new'],
     [['upload', 'x', '--target', 'baazar'], 'Erre gondoltál? Futtasd: haszno upload x --target bazaar'],
+    [['upload', 'baazar', '--target', 'baazar'], 'Erre gondoltál? Futtasd: haszno upload baazar --target bazaar'],
+    [['prodcuts', 'images', 'lsit'], 'Erre gondoltál? Futtasd: haszno products images list'],
+    [['products', 'list', '--json=true'], 'A(z) --json kapcsoló nem vár értéket.'],
     [['upload', '--target', 'webshop'], 'Helyes forma: haszno upload <file> --target webshop'],
     [['propose', '--price', '10'], 'Helyes forma: haszno propose --price 10 --reason <text>'],
     [['propose', '--price'], 'Helyes forma: haszno propose --price <gross>'],
@@ -39,7 +43,7 @@ describe('did you mean', () => {
   })
 
   it('lists the valid names when nothing is close', async () => {
-    expect(await fail(['products', 'zzzz'])).toContain('Érvényes alparancsok: list, delete')
+    expect(await fail(['products', 'zzzz'])).toContain('Érvényes alparancsok: list, delete, images')
     expect(await fail(['products', 'list', '--limit'])).toContain('Érvényes kapcsolók: --status, --json, --api-key')
   })
 
@@ -54,6 +58,11 @@ describe('did you mean', () => {
     [['products', 'list', '--api-kye', 'hunter2']],
     [['login', '--pasword', 'hunter2']],
     [['products', 'lsit', '--api-key', 'hunter2']],
+    [['products', 'lsit', '--api-kye', 'hunter2']],
+    [['products', 'lsit', '--api-key', '-hunter2']],
+    [['products', 'lsit', '--api-kye', '-hunter2']],
+    [['logn', '--pasword', 'hunter2']],
+    [['products', 'list', '--zzzzzz=hunter2']],
     [['products', 'lsit', 'token=hunter2']],
     [['products', 'lsit', 'Authorization: Bearer hunter2']],
   ])('never echoes a secret: %j', async (args) => {

@@ -1,0 +1,52 @@
+{
+  "locks": {
+    "package-lock.json": {
+      "agent": "",
+      "allow_delete": false,
+      "branch": "agent/claude/did-you-mean",
+      "claimed_at": "2026-12-23T15:30:46.215793+00:00",
+      "pane": "%31",
+      "session_owner": "claude:e368d8b8-8e6a-472f-8bab-5f79cd180913"
+    },
+    "package.json": {
+      "agent": "",
+      "allow_delete": false,
+      "branch": "agent/claude/did-you-mean",
+      "claimed_at": "2026-12-23T15:30:46.215882+00:00",
+      "pane": "%31",
+      "session_owner": "claude:e368d8b8-8e6a-472f-8bab-5f79cd180913"
+    },
+    "src/__tests__/did-you-mean.test.ts": {
+      "agent": "",
+      "allow_delete": false,
+      "branch": "agent/claude/did-you-mean",
+      "claimed_at": "2026-12-23T15:30:46.215957+00:00",
+      "pane": "%31",
+      "session_owner": "claude:e368d8b8-8e6a-472f-8bab-5f79cd180913"
+    },
+    "src/client/cli-error.ts": {
+      "agent": "",
+      "allow_delete": false,
+      "branch": "agent/claude/did-you-mean",
+      "claimed_at": "2026-12-23T15:30:46.216017+00:00",
+      "pane": "%31",
+      "session_owner": "claude:e368d8b8-8e6a-472f-8bab-5f79cd180913"
+    },
+    "src/client/did-you-mean.ts": {
+      "agent": "",
+      "allow_delete": false,
+      "branch": "agent/claude/did-you-mean",
+      "claimed_at": "2026-12-23T15:30:46.216072+00:00",
+      "pane": "%31",
+      "session_owner": "claude:e368d8b8-8e6a-472f-8bab-5f79cd180913"
+    },
+    "src/commands/help.ts": {
+      "agent": "",
+      "allow_delete": false,
+      "branch": "agent/claude/did-you-mean",
+      "claimed_at": "2026-12-23T15:30:46.216124+00:00",
+      "pane": "%31",
+      "session_owner": "claude:e368d8b8-8e6a-472f-8bab-5f79cd180913"
+    }
+  }
+}
