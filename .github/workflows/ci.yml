@@ -13,8 +13,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      # Before the tests: some of them start the built CLI.
       - run: npm run build
+      - run: npm test
       # dist/ is committed so `npm i -g github:haszno-labs/...` works without a build step.
       - name: dist/ is up to date
         run: git diff --exit-code -- dist || (echo "::error::Run npm run build and commit dist/" && exit 1)
