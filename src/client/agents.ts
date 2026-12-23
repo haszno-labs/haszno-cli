@@ -110,7 +110,7 @@ const isSymlink = (path: string): boolean => {
 }
 
 /** A table header line; quoted keys may contain brackets. */
-const TABLE = /^\s*\[\[?\s*((?:"(?:\\.|[^"\\])*"|'[^']*'|[^\[\]"'#])+?)\s*\]\]?\s*(#.*)?$/
+const TABLE = /^\s*\[\[?\s*((?:"(?:\\.|[^"\\])*"|'[^']*'|[^\[\]"'#])+?)\s*\]\]?\s*(#.*)?\r?$/
 const HASZNO_TABLE = /^mcp_servers\.haszno(\.|$)/
 /** `"mcp_servers" . haszno` → `mcp_servers.haszno` */
 const plainKey = (header: string) => header.replace(/(["'])([\w-]+)\1/g, '$2').replace(/\s*\.\s*/g, '.')
@@ -136,7 +136,7 @@ function splitToml(text: string): { own: string[]; rest: string[]; inline: boole
       // Comments right above the next table belong to that table.
       if (wasOwn && !HASZNO_TABLE.test(table)) {
         let from = own.length
-        while (from > 0 && /^\s*(#.*)?$/.test(own[from - 1]!)) from--
+        while (from > 0 && /^\s*(#.*)?\r?$/.test(own[from - 1]!)) from--
         rest.push(...own.splice(from))
       }
     }

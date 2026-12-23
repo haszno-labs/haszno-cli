@@ -59,9 +59,11 @@ export function registerInitCommand(program: Command, options: InitOptions = {})
 
       // 1. Sign in (the flow of `haszno login`), unless a credential is already configured.
       let auth: 'existing' | 'signed_in' = 'existing'
-      if (!connection().apiKey) {
+      if (!connection().apiKey && !connection().basicAuth) {
         say('1. Bejelentkezés')
+        // As in `haszno login`: without a given address the saved server, so a new key never ends up next to another one's.
         const apiUrl = (cmd.optsWithGlobals() as { apiUrl?: string }).apiUrl ?? (env['HASZNO_API_URL'] || undefined)
+          ?? readConfigFile(configPath).apiUrl
         let name: string | null
         if (isUnattended()) name = (await signIn({ apiUrl, json }, { configPath, httpOpts })).user.name
         else {

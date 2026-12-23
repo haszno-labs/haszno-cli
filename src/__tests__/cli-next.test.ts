@@ -76,6 +76,30 @@ describe('haszno init', () => {
     expect(stdout + stderr).not.toContain(TOKEN)
   })
 
+  it('signs in at the saved server, not at haszno.com', async () => {
+    const { register } = setup()
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ apiUrl: 'https://staging.example' }))
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ error: 'x' }, { status: 400 }))
+    vi.stubEnv('HASZNO_EMAIL', 'a@example.com')
+    vi.stubEnv('HASZNO_PASSWORD', 'x')
+    try {
+      await run(register, ['init', '--yes', '--json'])
+      expect(fetch).toHaveBeenCalled()
+      for (const [url] of fetch.mock.calls) expect(String(url)).toMatch(/^https:\/\/staging\.example\//)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('counts a saved HTTP Basic login as signed in', async () => {
+    const { register } = setup()
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ basicAuth: 'user:pass' }))
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+    const { stderr } = await run(register, ['init', '--yes', '--json'])
+    expect(stderr).toContain('már van beállított hitelesítés')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('does not copy a token the server refuses', async () => {
     const { register } = setup({ verifyToken: async () => false })
     await run(register, ['init', '--yes', '--json'])
@@ -122,6 +146,15 @@ describe('MCP entries and doctor fixes', () => {
     expect(text).not.toContain('old.example')
     expect(text).not.toContain('mcp_servers.haszno.env')
     expect(inspectEntry(agent, URL_).status).toBe('ok')
+  })
+
+  it('reads commented table headers with Windows line endings', () => {
+    const agent = codex()
+    writeFileSync(agent.configPath, '[mcp_servers.haszno] # mine\r\nurl = "https://old.example/api/mcp"\r\n\r\n[profiles.x] # note\r\nmodel = "m"\r\n')
+    writeEntry(agent, URL_, TOKEN, { replace: true })
+    const text = readFileSync(agent.configPath, 'utf8')
+    expect(text).toContain('[profiles.x] # note\r\nmodel = "m"')
+    expect(text.match(/mcp_servers\.haszno/g)).toHaveLength(1)
   })
 
   it('keeps bracketed tables, comments and multi-line strings around a replaced entry', () => {
