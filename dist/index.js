@@ -2730,6 +2730,7 @@ function saveLoginResult(result, apiUrl, configPath = CONFIG_PATH) {
 }
 function registerAccountCommands(program2, client2, { configPath = CONFIG_PATH, httpOpts = {}, browser = {} } = {}) {
   const askInBrowser = async (apiUrl, name, scope) => {
+    if (name.length > 80) throw new Error("A kulcs neve legfeljebb 80 karakter lehet.");
     try {
       return await requestKeyInBrowser({
         ...browser,
@@ -2758,10 +2759,11 @@ V\xE1rok a j\xF3v\xE1hagy\xE1sra (legfeljebb 20 perc)\u2026
   const serverUrl = (own, cmd) => own ?? cmd?.optsWithGlobals()?.apiUrl ?? (process.env["HASZNO_API_URL"] || void 0);
   program2.command("login").description("Bejelentkez\xE9s a b\xF6ng\xE9sz\u0151ben; az API-token elment\xE9se (~/.config/haszno/config.json)").option("--api-url <url>", "Haszno API alap URL-je (env: HASZNO_API_URL)").option("--label <name>", 'Token neve (alap\xE9rt.: "CLI")', "CLI").option("--password", "Bejelentkez\xE9s e-mail-c\xEDmmel \xE9s jelsz\xF3val, b\xF6ng\xE9sz\u0151 n\xE9lk\xFCl").option("--read-only", "Csak olvas\xE1si jog\xFA tokent k\xE9r").option("--show-token", "Token megjelen\xEDt\xE9se ment\xE9s ut\xE1n").action(
     async (opts, cmd) => {
-      const apiUrl = serverUrl(opts.apiUrl, cmd);
+      const apiUrl = serverUrl(opts.apiUrl, cmd) ?? readConfigFile(configPath).apiUrl;
       let email = process.env["HASZNO_EMAIL"] ?? "";
       let password = process.env["HASZNO_PASSWORD"] ?? "";
-      if (!opts.password && !(email && password)) {
+      const unattended = Boolean(email || password || process.env["CI"] && !process.stdin.isTTY);
+      if (!opts.password && !unattended) {
         try {
           const key = await askInBrowser(apiUrl, opts.label ?? "CLI", opts.readOnly ? "read" : "write");
           const saved = { ...readConfigFile(configPath), ...readConfigObject(configPath) };

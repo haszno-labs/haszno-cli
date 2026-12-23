@@ -83,6 +83,9 @@ exactly as before. All commands and operations are available.
 haszno login
 ```
 
+It opens an approval page in the browser and waits up to 20 minutes. AI agents can run it in the background and pass
+on the link, which goes to stderr. In CI use `HASZNO_API_TOKEN` (or `haszno login --password`).
+
 This saves your API key and URL to `~/.config/haszno/config.json`.  
 **Config file format:**
 

@@ -111,6 +111,9 @@ továbbításra, pontosan a korábbi módnak megfelelően. Minden parancs elérh
 haszno login
 ```
 
+Megnyit egy jóváhagyó oldalt a böngészőben, és legfeljebb 20 percig vár. AI-ügynök a háttérben is futtathatja, és
+továbbadhatja a linket, ami a stderr-re kerül. CI-ben a `HASZNO_API_TOKEN` való (vagy a `haszno login --password`).
+
 Ez elmenti az API kulcsot és az URL-t a `~/.config/haszno/config.json` fájlba.  
 **A fájl formátuma:**
 

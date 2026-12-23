@@ -22,7 +22,7 @@ beforeEach(() => {
   config = join(dir, 'config.json')
   out = ''
   err = ''
-  for (const key of ['HASZNO_EMAIL', 'HASZNO_PASSWORD', 'HASZNO_API_URL', 'HASZNO_API_KEY', 'HASZNO_API_TOKEN']) vi.stubEnv(key, undefined)
+  for (const key of ['HASZNO_EMAIL', 'HASZNO_PASSWORD', 'HASZNO_API_URL', 'HASZNO_API_KEY', 'HASZNO_API_TOKEN', 'CI']) vi.stubEnv(key, undefined)
   vi.spyOn(process.stdout, 'write').mockImplementation((s) => { out += String(s); return true })
   vi.spyOn(process.stderr, 'write').mockImplementation((s) => { err += String(s); return true })
   vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`) }) as never)
@@ -65,6 +65,21 @@ describe('browser sign-in', () => {
     expect(out).toContain('Bejelentkezve: Tesztbolt')
     expect(out + err).not.toContain(KEY.token)
     expect(err).toContain('/app/asztali-app?cli=')
+  })
+
+  it('login asks the saved server, not haszno.com, so key and address stay together', async () => {
+    writeFileSync(config, JSON.stringify({ apiUrl: 'http://localhost:3000' }))
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(asked()).mockResolvedValueOnce(json(200, KEY))
+    await cli(fetchMock, 'login')
+    expect(fetchMock.mock.calls[0]![0]).toBe('http://localhost:3000/api/auth/terminal-key/request')
+    expect(readConfigFile(config)).toMatchObject({ apiKey: KEY.token, apiUrl: 'http://localhost:3000' })
+  })
+
+  it.each([['CI', 'true'], ['HASZNO_EMAIL', 'a@example.com']])('login does not wait for an approval when %s is set and nobody is there', async (key, value) => {
+    vi.stubEnv(key, value)
+    const fetchMock = vi.fn<typeof fetch>()
+    await expect(cli(fetchMock, 'login')).rejects.toThrow('exit 2')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('tokens create prints only the new key on stdout and leaves the saved sign-in alone', async () => {

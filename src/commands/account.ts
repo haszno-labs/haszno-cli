@@ -172,6 +172,7 @@ export function registerAccountCommands(
 ): void {
   /** Ask the owner for a key in the browser. The link goes to stderr, so stdout stays clean for scripts and agents. */
   const askInBrowser = async (apiUrl: string | undefined, name: string, scope: KeyScope): Promise<IssuedKey> => {
+    if (name.length > 80) throw new Error('A kulcs neve legfeljebb 80 karakter lehet.')
     try {
       return await requestKeyInBrowser({
         ...browser, apiUrl, name, scope, httpOpts,
@@ -206,13 +207,16 @@ export function registerAccountCommands(
         cmd: Command,
       ) => {
         // A token ahhoz a szerverhez tartozik, ahol kiadták: a környezeti változóból jövő URL-t is elmentjük.
-        const apiUrl = serverUrl(opts.apiUrl, cmd)
+        // Without either, the saved server: a new key must not end up next to another server's address.
+        const apiUrl = serverUrl(opts.apiUrl, cmd) ?? readConfigFile(configPath).apiUrl
 
         // Read credentials from env or interactive prompt
         let email = process.env['HASZNO_EMAIL'] ?? ''
         let password = process.env['HASZNO_PASSWORD'] ?? ''
 
-        if (!opts.password && !(email && password)) {
+        // A half-filled environment or a CI job without a terminal has nobody to approve: it stops below with exit code 2.
+        const unattended = Boolean(email || password || (process.env['CI'] && !process.stdin.isTTY))
+        if (!opts.password && !unattended) {
           try {
             const key = await askInBrowser(apiUrl, opts.label ?? 'CLI', opts.readOnly ? 'read' : 'write')
             const saved: HasznoConfig & Record<string, unknown> = { ...readConfigFile(configPath), ...readConfigObject(configPath) }
