@@ -2883,7 +2883,7 @@ var isSymlink = (path2) => {
     return false;
   }
 };
-var TABLE = /^\s*\[\[?\s*((?:"(?:\\.|[^"\\])*"|'[^']*'|[^\[\]"'#])+?)\s*\]\]?\s*(#.*)?$/;
+var TABLE = /^\s*\[\[?\s*((?:"(?:\\.|[^"\\])*"|'[^']*'|[^\[\]"'#])+?)\s*\]\]?\s*(#.*)?\r?$/;
 var HASZNO_TABLE = /^mcp_servers\.haszno(\.|$)/;
 var plainKey = (header) => header.replace(/(["'])([\w-]+)\1/g, "$2").replace(/\s*\.\s*/g, ".");
 function splitToml(text) {
@@ -2905,7 +2905,7 @@ function splitToml(text) {
       table3 = plainKey(header[1]);
       if (wasOwn && !HASZNO_TABLE.test(table3)) {
         let from = own.length;
-        while (from > 0 && /^\s*(#.*)?$/.test(own[from - 1])) from--;
+        while (from > 0 && /^\s*(#.*)?\r?$/.test(own[from - 1])) from--;
         rest.push(...own.splice(from));
       }
     }
@@ -11161,9 +11161,9 @@ function registerInitCommand(program2, options2 = {}) {
     const say = (text) => void (json ? process.stderr : process.stdout).write(text + "\n");
     const connection2 = () => resolveConnection(httpOpts, env, httpOpts.readConfig ?? (() => readConfigFile(configPath)));
     let auth = "existing";
-    if (!connection2().apiKey) {
+    if (!connection2().apiKey && !connection2().basicAuth) {
       say("1. Bejelentkez\xE9s");
-      const apiUrl = cmd.optsWithGlobals().apiUrl ?? (env["HASZNO_API_URL"] || void 0);
+      const apiUrl = cmd.optsWithGlobals().apiUrl ?? (env["HASZNO_API_URL"] || void 0) ?? readConfigFile(configPath).apiUrl;
       let name;
       if (isUnattended()) name = (await signIn({ apiUrl, json }, { configPath, httpOpts })).user.name;
       else {
