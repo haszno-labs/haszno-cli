@@ -127,7 +127,7 @@ async function request(method, path, body, opts) {
       try {
         const json = await response.json();
         docs = docsUrl(json.docs);
-        if (json.error) message = json.error;
+        message = json.error || json.message || message;
         if (json.code) code = json.code;
         if (json.requestId) requestId = json.requestId;
       } catch {
@@ -186,4 +186,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-DZI4633N.js.map
+//# sourceMappingURL=chunk-6TWID74A.js.map
