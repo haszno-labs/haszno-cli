@@ -1,4 +1,5 @@
 import type { Command } from 'commander'
+import { explainParseError } from './did-you-mean.js'
 import { docsUrl, HasznoApiError } from './error.js'
 import { invocationResult } from './invocation-diagnostics.js'
 
@@ -15,18 +16,29 @@ export function configureCliErrors(isJson: () => boolean, secrets: Array<string 
   })
 }
 
+/** The command whose parse failed. Subcommands share one output configuration, so it cannot be captured there. */
+let failing: Command | undefined
+
 /** Manually attached Commander commands do not inherit the parent's output settings. */
-export function configureCommandErrors(command: Command, wantsJson: () => boolean): void {
+export function configureCommandErrors(command: Command, wantsJson: () => boolean, argv = () => process.argv.slice(2)): void {
+  // The hint below replaces Commander's bare "(Did you mean …?)" line with the whole command.
+  command.showSuggestionAfterError(false)
+  const error = command.error.bind(command)
+  command.error = (message, options) => {
+    failing = command
+    return error(message, options)
+  }
   command.configureOutput({
-    outputError: (message, write) => {
+    outputError: (raw, write) => {
+      const { message, hint } = explainParseError(failing ?? command, raw, argv(), redact)
       if (wantsJson()) {
-        writeCliError(message.replace(/^error:\s*/i, ''), { json: true, code: 'invalid_input' })
+        writeCliError(message.replace(/^error:\s*/i, ''), { json: true, code: 'invalid_input', hint })
       } else {
-        write(redactGitHubTokens(message))
+        write(hint ? `${message}${hint}\n` : message)
       }
     },
   })
-  for (const child of command.commands) configureCommandErrors(child, wantsJson)
+  for (const child of command.commands) configureCommandErrors(child, wantsJson, argv)
 }
 
 export function redactGitHubTokens(value: string): string {
