@@ -40,7 +40,7 @@ export function openInBrowser(url: string): void {
 }
 
 export async function requestKeyInBrowser(options: BrowserLoginOptions): Promise<IssuedKey> {
-  const { name, scope, httpOpts = {}, onPrompt, openUrl = openInBrowser, pollMs = 3_000, timeoutMs = 600_000 } = options
+  const { name, scope, httpOpts = {}, onPrompt, openUrl = openInBrowser, pollMs = 3_000, timeoutMs = 1_200_000 } = options
   const { baseUrl } = resolveConnection({ baseUrl: options.apiUrl }, process.env, () => ({}))
   const fetchFn = httpOpts.fetch ?? fetch
   const verifier = randomBytes(32).toString('base64url')

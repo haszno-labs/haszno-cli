@@ -177,7 +177,7 @@ export function registerAccountCommands(
         ...browser, apiUrl, name, scope, httpOpts,
         onPrompt: ({ url, code }) => void process.stderr.write(
           `Hagyd jóvá a böngészőben (ha még nincs fiókod, ott ingyen regisztrálhatsz):\n\n  ${url}\n\n  Kód: ${code}\n\n` +
-          'Várok a jóváhagyásra (legfeljebb 10 perc)…\n',
+          'Várok a jóváhagyásra (legfeljebb 20 perc)…\n',
         ),
       })
     } catch (err) {
