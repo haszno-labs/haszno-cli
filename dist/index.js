@@ -39,7 +39,7 @@ import { Command as Command3, CommanderError } from "commander";
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.17.1",
+  version: "0.18.0",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -2386,6 +2386,60 @@ function createShopClient(opts) {
   };
 }
 
+// src/client/browser-login.ts
+import { spawn } from "child_process";
+import { randomBytes } from "crypto";
+function openInBrowser(url) {
+  if (process.env["HASZNO_NO_BROWSER"]) return;
+  if (process.platform === "linux" && !process.env["DISPLAY"] && !process.env["WAYLAND_DISPLAY"]) return;
+  const [command, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
+  const child = spawn(command, args, { stdio: "ignore", detached: true });
+  child.on("error", () => {
+  });
+  child.unref();
+}
+async function requestKeyInBrowser(options2) {
+  const { name, scope, httpOpts = {}, onPrompt, openUrl = openInBrowser, pollMs = 3e3, timeoutMs = 12e5 } = options2;
+  const { baseUrl } = resolveConnection({ baseUrl: options2.apiUrl }, process.env, () => ({}));
+  const fetchFn = httpOpts.fetch ?? fetch;
+  const verifier = randomBytes(32).toString("base64url");
+  const post2 = async (step, payload) => {
+    const response = await fetchFn(`${baseUrl}/api/auth/terminal-key/${step}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ verifier, ...payload }),
+      signal: AbortSignal.timeout(2e4)
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body) throw new HasznoApiError(response.status, body?.["error"] ?? `HTTP ${response.status}`, body?.["code"]);
+    return { status: response.status, body };
+  };
+  const { body: asked } = await post2("request", { name, scope });
+  if (!asked["request"] || !asked["path"]?.startsWith("/app/")) throw new Error("V\xE1ratlan v\xE1lasz \xE9rkezett a Haszn\xF3t\xF3l.");
+  const url = `${baseUrl}${asked["path"]}`;
+  let failures = 0;
+  const attempt = async () => {
+    try {
+      const { status, body } = await post2("poll", { request: asked["request"] });
+      failures = 0;
+      return status === 200 && body["token"]?.startsWith("haszno_") ? body : null;
+    } catch (err) {
+      if (err instanceof HasznoApiError && err.status >= 400 && err.status < 500 && ![408, 429].includes(err.status)) throw err;
+      if (++failures >= 10) throw err;
+      return null;
+    }
+  };
+  const deadline = Date.now() + timeoutMs;
+  onPrompt({ url, code: asked["code"] ?? "" });
+  openUrl(url);
+  while (Date.now() < deadline) {
+    await new Promise((resolve2) => setTimeout(resolve2, pollMs));
+    const key = await attempt();
+    if (key) return key;
+  }
+  throw new Error("Nem \xE9rkezett j\xF3v\xE1hagy\xE1s. Futtasd \xFAjra a parancsot.");
+}
+
 // src/client/mcp.ts
 var McpToolError = class extends Error {
   constructor(message) {
@@ -2674,13 +2728,64 @@ function saveLoginResult(result, apiUrl, configPath = CONFIG_PATH) {
   existing["shopName"] = result.user.shopName;
   writeConfigFile(existing, configPath);
 }
-function registerAccountCommands(program2, client2, { configPath = CONFIG_PATH, httpOpts = {} } = {}) {
-  program2.command("login").description("Bejelentkez\xE9s e-mail/jelsz\xF3val; az API-token elment\xE9se (~/.config/haszno/config.json)").option("--api-url <url>", "Haszno API alap URL-je (env: HASZNO_API_URL)").option("--label <name>", 'Token neve (alap\xE9rt.: "CLI")', "CLI").option("--show-token", "Token megjelen\xEDt\xE9se ment\xE9s ut\xE1n").action(
+function registerAccountCommands(program2, client2, { configPath = CONFIG_PATH, httpOpts = {}, browser = {} } = {}) {
+  const askInBrowser = async (apiUrl, name, scope) => {
+    if (name.length > 80) throw new Error("A kulcs neve legfeljebb 80 karakter lehet.");
+    try {
+      return await requestKeyInBrowser({
+        ...browser,
+        apiUrl,
+        name,
+        scope,
+        httpOpts,
+        onPrompt: ({ url, code }) => void process.stderr.write(
+          `Hagyd j\xF3v\xE1 a b\xF6ng\xE9sz\u0151ben (ha m\xE9g nincs fi\xF3kod, ott ingyen regisztr\xE1lhatsz):
+
+  ${url}
+
+  K\xF3d: ${code}
+
+V\xE1rok a j\xF3v\xE1hagy\xE1sra (legfeljebb 20 perc)\u2026
+`
+        )
+      });
+    } catch (err) {
+      if (err instanceof HasznoApiError && [401, 403, 404].includes(err.status) && !/^(pair_|demo_)/.test(err.code ?? "")) {
+        throw new Error("Ez a szerver m\xE9g nem tud b\xF6ng\xE9sz\u0151s bejelentkez\xE9st. Haszn\xE1ld ezt: haszno login --password");
+      }
+      throw err;
+    }
+  };
+  const serverUrl = (own, cmd) => own ?? cmd?.optsWithGlobals()?.apiUrl ?? (process.env["HASZNO_API_URL"] || void 0);
+  program2.command("login").description("Bejelentkez\xE9s a b\xF6ng\xE9sz\u0151ben; az API-token elment\xE9se (~/.config/haszno/config.json)").option("--api-url <url>", "Haszno API alap URL-je (env: HASZNO_API_URL)").option("--label <name>", 'Token neve (alap\xE9rt.: "CLI")', "CLI").option("--password", "Bejelentkez\xE9s e-mail-c\xEDmmel \xE9s jelsz\xF3val, b\xF6ng\xE9sz\u0151 n\xE9lk\xFCl").option("--read-only", "Csak olvas\xE1si jog\xFA tokent k\xE9r").option("--show-token", "Token megjelen\xEDt\xE9se ment\xE9s ut\xE1n").action(
     async (opts, cmd) => {
-      const globals = cmd?.optsWithGlobals() ?? {};
-      const apiUrl = opts.apiUrl ?? globals.apiUrl ?? (process.env["HASZNO_API_URL"] || void 0);
+      const apiUrl = serverUrl(opts.apiUrl, cmd) ?? readConfigFile(configPath).apiUrl;
       let email = process.env["HASZNO_EMAIL"] ?? "";
       let password = process.env["HASZNO_PASSWORD"] ?? "";
+      const unattended = Boolean(email || password || process.env["CI"] && !process.stdin.isTTY);
+      if (!opts.password && !unattended) {
+        try {
+          const key = await askInBrowser(apiUrl, opts.label ?? "CLI", opts.readOnly ? "read" : "write");
+          const saved = { ...readConfigFile(configPath), ...readConfigObject(configPath) };
+          delete saved["userEmail"];
+          delete saved["userName"];
+          writeConfigFile({ ...saved, apiKey: key.token, ...apiUrl ? { apiUrl } : {}, shopName: key.shopName }, configPath);
+          if (getJsonFlag(cmd)) {
+            printJson3({ authenticated: true, shopName: key.shopName, scope: key.scope, expiresAt: key.expiresAt, configPath });
+          } else {
+            process.stdout.write(
+              `Bejelentkezve: ${key.shopName} (${key.scope === "write" ? "m\xF3dos\xEDthat is" : "csak olvas\xE1s"})
+Token elmentve: ${configPath} (lej\xE1r: ${key.expiresAt.slice(0, 10)})
+`
+            );
+            if (opts.showToken) process.stdout.write(`Token: ${key.token}
+`);
+          }
+        } catch (err) {
+          handleError2(err);
+        }
+        return;
+      }
       if (!email || !password) {
         if (!process.stdin.isTTY) {
           failCli(
@@ -3163,6 +3268,21 @@ Sikertelen k\xF6telez\u0151 ellen\u0151rz\xE9sek: ${failed.join(", ")}
           process.stdout.write(`  #${t.id}  ${t.name.padEnd(20)}  ${t.scope.padEnd(12)}  lej\xE1r: ${expires}  utolj\xE1ra: ${lastUsed}
 `);
         }
+      }
+    } catch (err) {
+      handleError2(err);
+    }
+  });
+  tokens.command("create").description("\xDAj API-kulcs k\xE9r\xE9se; a tulajdonos a b\xF6ng\xE9sz\u0151ben hagyja j\xF3v\xE1 (AI-\xFCgyn\xF6k is ind\xEDthatja)").requiredOption("--name <name>", 'A kulcs neve, pl. "Rakt\xE1rprogram"').option("--write", "M\xF3dos\xEDthat is (alapb\xF3l csak olvas)").option("--api-url <url>", "Haszno API alap URL-je (env: HASZNO_API_URL)").action(async (opts, cmd) => {
+    try {
+      const apiUrl = serverUrl(opts.apiUrl, cmd) ?? readConfigFile(configPath).apiUrl;
+      const key = await askInBrowser(apiUrl, opts.name, opts.write ? "write" : "read");
+      if (getJsonFlag(cmd)) printJson3({ name: opts.name, ...key });
+      else {
+        process.stderr.write(`A kulcs elk\xE9sz\xFClt (${key.shopName}, lej\xE1r: ${key.expiresAt.slice(0, 10)}). Csak most l\xE1that\xF3, mentsd el:
+`);
+        process.stdout.write(`${key.token}
+`);
       }
     } catch (err) {
       handleError2(err);
@@ -6971,17 +7091,17 @@ function registerOneletrajzCommands(program2, opts) {
 }
 
 // src/commands/vaszon.ts
-import { spawn as spawn2 } from "child_process";
-import { randomBytes as randomBytes2 } from "crypto";
+import { spawn as spawn3 } from "child_process";
+import { randomBytes as randomBytes3 } from "crypto";
 import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync6, writeFileSync as writeFileSync2 } from "fs";
 import { homedir } from "os";
 import { join as join3 } from "path";
 
 // src/bridge/acp.ts
-import { spawn } from "child_process";
+import { spawn as spawn2 } from "child_process";
 import { createInterface as createInterface6 } from "readline";
 function spawnTransport(command, args, env) {
-  const child = spawn(command, args, {
+  const child = spawn2(command, args, {
     stdio: ["pipe", "pipe", "ignore"],
     env,
     shell: process.platform === "win32"
@@ -7373,7 +7493,7 @@ var VaszonAgent = class {
 
 // src/bridge/server.ts
 import { createServer } from "http";
-import { randomBytes, timingSafeEqual } from "crypto";
+import { randomBytes as randomBytes2, timingSafeEqual } from "crypto";
 var MAX_BODY_BYTES = 64 * 1024;
 var HEARTBEAT_MS = 15e3;
 function tokenMatches(given2, expected) {
@@ -7413,7 +7533,7 @@ function readJson(req) {
 function createBridgeServer(opts) {
   const { agent, token, port, shop, version } = opts;
   const allowed = new Set(opts.allowedOrigins);
-  const epoch = randomBytes(8).toString("hex");
+  const epoch = randomBytes2(8).toString("hex");
   const statusBody = () => ({ app: "haszno-vaszon", version, shop, epoch, ...agent.state() });
   const handle = async (req, res) => {
     const origin = req.headers.origin;
@@ -7563,7 +7683,7 @@ function loadOrCreatePairingToken(path2 = PAIRING_PATH) {
     }
   } catch {
   }
-  const token = randomBytes2(24).toString("hex");
+  const token = randomBytes3(24).toString("hex");
   mkdirSync2(join3(path2, ".."), { recursive: true });
   writeFileSync2(path2, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
   return token;
@@ -7588,10 +7708,10 @@ async function fetchShop(conn) {
     return null;
   }
 }
-function openInBrowser(url) {
+function openInBrowser2(url) {
   const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
   try {
-    spawn2(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {
+    spawn3(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {
     }).unref();
   } catch {
   }
@@ -7659,7 +7779,7 @@ Le\xE1ll\xEDt\xE1s: Ctrl+C
 
 `
     );
-    if (opts.open) openInBrowser(link);
+    if (opts.open) openInBrowser2(link);
     void agent.start();
     const shutdown = () => {
       agent.stop();
@@ -9509,7 +9629,7 @@ function registerUpdateCommands(program2) {
 }
 
 // src/commands/preview.ts
-import { execFileSync as execFileSync3, spawn as spawn3 } from "child_process";
+import { execFileSync as execFileSync3, spawn as spawn4 } from "child_process";
 import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync2, createWriteStream, mkdirSync as mkdirSync7, mkdtempSync as mkdtempSync2, readFileSync as readFileSync11, renameSync as renameSync2, rmSync as rmSync2 } from "fs";
 import { connect } from "net";
 import { homedir as homedir6 } from "os";
@@ -9633,7 +9753,7 @@ async function findCloudflared() {
 var MAX_MISSES = 3;
 function runTunnel({ binary, host, port, hours, json }) {
   return new Promise((resolve2, reject) => {
-    const child = spawn3(binary, ["tunnel", "--url", localUrl(host, port), "--http-host-header", `${host}:${port}`, "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn4(binary, ["tunnel", "--url", localUrl(host, port), "--http-host-header", `${host}:${port}`, "--no-autoupdate"], { stdio: ["ignore", "ignore", "pipe"] });
     const expiresAt = Date.now() + hours * 36e5;
     let misses = 0;
     let log = "";
@@ -9751,7 +9871,7 @@ function registerPreviewCommands(program2) {
 }
 
 // src/commands/video.ts
-import { spawn as spawn4 } from "child_process";
+import { spawn as spawn5 } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -9786,7 +9906,7 @@ function createHiggsfieldRunner({ platform = process.platform, env = process.env
       throw new PrereqError("A Higgsfield CLI Windows-ind\xEDt\xF3f\xE1jlja (higgsfield.js) nem tal\xE1lhat\xF3. Ellen\u0151rizd a PATH be\xE1ll\xEDt\xE1s\xE1t, vagy telep\xEDtsd \xFAjra: npm i -g @higgsfield/cli");
     }
     return new Promise((resolve2, reject) => {
-      const child = spawn4(entry ? process.execPath : win?.exe ?? "higgsfield", entry ? [entry, ...args] : args, { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn5(entry ? process.execPath : win?.exe ?? "higgsfield", entry ? [entry, ...args] : args, { stdio: ["ignore", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", (d) => {
