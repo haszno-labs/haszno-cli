@@ -2,7 +2,7 @@
  * CLI commands — account domain.
  *
  * Top-level subcommands:
- *   haszno login                     bejelentkezés e-maillel+jelszóval → token mentése
+ *   haszno login                     bejelentkezés a böngészőben (--password: e-mail+jelszó) → token mentése
  *   haszno logout                    token törlése a konfigurációs fájlból
  *   haszno whoami                    aktuális felhasználó megjelenítése
  *   haszno configure                 API kulcs közvetlen mentése (régi flow, alias-szerű)
@@ -35,6 +35,8 @@ import type { HasznoClient } from '../client/index.js'
 import { CONFIG_PATH, readConfigFile, readConfigObject, type HasznoConfig } from '../client/config.js'
 import { type HttpOptions } from '../client/http.js'
 import { cliLogin, type ShopLoginResult } from '../client/shop.js'
+import { type BrowserLoginOptions, type IssuedKey, type KeyScope, requestKeyInBrowser } from '../client/browser-login.js'
+import { HasznoApiError } from '../client/error.js'
 import { checkDoctor, doctorPermissions } from '../client/doctor.js'
 import { exitCli, failCli, redactSecrets, writeCliError } from '../client/cli-error.js'
 import { type AgentEnv } from '../client/agents.js'
@@ -112,6 +114,8 @@ export interface RegisterAccountOptions {
   agentEnv?: AgentEnv
   /** Latest published CLI version — overridden in tests. */
   latestVersion?: () => Promise<string | undefined>
+  /** Browser opener and polling interval — overridden in tests. */
+  browser?: Pick<BrowserLoginOptions, 'openUrl' | 'pollMs' | 'timeoutMs'>
 }
 
 // ── Password prompt (no echo) ─────────────────────────────────────────────────
@@ -155,7 +159,7 @@ export async function readPasswordNoEcho(prompt: string): Promise<string> {
 }
 
 /**
- * The sign-in of `haszno login` (also used by `haszno init`): credentials from HASZNO_EMAIL /
+ * The password sign-in of `haszno login` (also used by `haszno init`): credentials from HASZNO_EMAIL /
  * HASZNO_PASSWORD or a prompt, then the token is saved. With `json` the prompts leave stdout alone.
  */
 export async function signIn(
@@ -187,6 +191,47 @@ export async function signIn(
   }
 }
 
+/** Ask the owner for a key in the browser. The link goes to stderr, so stdout stays clean for scripts and agents. */
+async function requestKey(
+  { apiUrl, name, scope }: { apiUrl?: string; name: string; scope: KeyScope },
+  { httpOpts = {}, browser = {} }: Pick<RegisterAccountOptions, 'httpOpts' | 'browser'> = {},
+): Promise<IssuedKey> {
+  if (name.length > 80) throw new Error('A kulcs neve legfeljebb 80 karakter lehet.')
+  try {
+    return await requestKeyInBrowser({
+      ...browser, apiUrl, name, scope, httpOpts,
+      onPrompt: ({ url, code }) => void process.stderr.write(
+        `Hagyd jóvá a böngészőben (ha még nincs fiókod, ott ingyen regisztrálhatsz):\n\n  ${url}\n\n  Kód: ${code}\n\n` +
+        'Várok a jóváhagyásra (legfeljebb 20 perc)…\n',
+      ),
+    })
+  } catch (err) {
+    // A server without this endpoint answers with a plain 401/403/404.
+    if (err instanceof HasznoApiError && [401, 403, 404].includes(err.status) && !/^(pair_|demo_)/.test(err.code ?? '')) {
+      throw new Error('Ez a szerver még nem tud böngészős bejelentkezést. Használd ezt: haszno login --password')
+    }
+    throw err
+  }
+}
+
+/** Nobody can approve in a browser: credentials are in the environment, or this is a CI job. */
+export const isUnattended = (): boolean =>
+  Boolean(process.env['HASZNO_EMAIL'] || process.env['HASZNO_PASSWORD'] || (process.env['CI'] && !process.stdin.isTTY))
+
+/** The browser sign-in of `haszno login` (also used by `haszno init`): the approved key is saved. */
+export async function browserSignIn(
+  { apiUrl, name = 'CLI', scope = 'write' }: { apiUrl?: string; name?: string; scope?: KeyScope },
+  { configPath = CONFIG_PATH, httpOpts, browser }: Pick<RegisterAccountOptions, 'configPath' | 'httpOpts' | 'browser'> = {},
+): Promise<IssuedKey> {
+  const key = await requestKey({ apiUrl, name, scope }, { httpOpts, browser })
+  const saved: HasznoConfig & Record<string, unknown> = { ...readConfigFile(configPath), ...readConfigObject(configPath) }
+  // The account behind the new key may be another one: whoami must not show the old name.
+  delete saved['userEmail']
+  delete saved['userName']
+  writeConfigFile({ ...saved, apiKey: key.token, ...(apiUrl ? { apiUrl } : {}), shopName: key.shopName } as HasznoConfig, configPath)
+  return key
+}
+
 /** Persist a successful cli-login result (token + user info) — shared by `login` and `signup`. */
 export function saveLoginResult(result: ShopLoginResult, apiUrl: string | undefined, configPath = CONFIG_PATH): void {
   const existing: HasznoConfig & Record<string, unknown> = {
@@ -205,35 +250,58 @@ export function saveLoginResult(result: ShopLoginResult, apiUrl: string | undefi
 export function registerAccountCommands(
   program: Command,
   client: HasznoClient,
-  { configPath = CONFIG_PATH, httpOpts = {}, agentEnv = {}, latestVersion }: RegisterAccountOptions = {},
+  { configPath = CONFIG_PATH, httpOpts = {}, browser = {}, agentEnv = {}, latestVersion }: RegisterAccountOptions = {},
 ): void {
+  const askInBrowser = (apiUrl: string | undefined, name: string, scope: KeyScope): Promise<IssuedKey> =>
+    requestKey({ apiUrl, name, scope }, { httpOpts, browser })
+  const serverUrl = (own: string | undefined, cmd: Command): string | undefined =>
+    own ?? (cmd?.optsWithGlobals() as { apiUrl?: string } | undefined)?.apiUrl ?? (process.env['HASZNO_API_URL'] || undefined)
 
-  // ── login (top-level, email+password → token) ─────────────────────────────
+  // ── login (top-level, browser approval or email+password → token) ─────────────────────────────
   program
     .command('login')
-    .description('Bejelentkezés e-mail/jelszóval; az API-token elmentése (~/.config/haszno/config.json)')
+    .description('Bejelentkezés a böngészőben; az API-token elmentése (~/.config/haszno/config.json)')
     .option('--api-url <url>', 'Haszno API alap URL-je (env: HASZNO_API_URL)')
     .option('--label <name>', 'Token neve (alapért.: "CLI")', 'CLI')
+    .option('--password', 'Bejelentkezés e-mail-címmel és jelszóval, böngésző nélkül')
+    .option('--read-only', 'Csak olvasási jogú tokent kér')
     .option('--show-token', 'Token megjelenítése mentés után')
     .action(
       async (
-        opts: { apiUrl?: string; label?: string; showToken?: boolean },
+        opts: { apiUrl?: string; label?: string; showToken?: boolean; password?: boolean; readOnly?: boolean },
         cmd: Command,
       ) => {
-        const globals = (cmd?.optsWithGlobals() ?? {}) as { apiUrl?: string }
         // A token ahhoz a szerverhez tartozik, ahol kiadták: a környezeti változóból jövő URL-t is elmentjük.
-        const apiUrl = opts.apiUrl ?? globals.apiUrl ?? (process.env['HASZNO_API_URL'] || undefined)
+        // Without either, the saved server: a new key must not end up next to another server's address.
+        const apiUrl = serverUrl(opts.apiUrl, cmd) ?? readConfigFile(configPath).apiUrl
 
-        // signIn reports its own errors.
+        if (!opts.password && !isUnattended()) {
+          try {
+            const key = await browserSignIn(
+              { apiUrl, name: opts.label, scope: opts.readOnly ? 'read' : 'write' }, { configPath, httpOpts, browser })
+            if (getJsonFlag(cmd)) {
+              printJson({ authenticated: true, shopName: key.shopName, scope: key.scope, expiresAt: key.expiresAt, configPath })
+            } else {
+              process.stdout.write(
+                `Bejelentkezve: ${key.shopName} (${key.scope === 'write' ? 'módosíthat is' : 'csak olvasás'})\n` +
+                `Token elmentve: ${configPath} (lejár: ${key.expiresAt.slice(0, 10)})\n`,
+              )
+              if (opts.showToken) process.stdout.write(`Token: ${key.token}\n`)
+            }
+          } catch (err) {
+            handleError(err)
+          }
+          return
+        }
+
+        // A half-filled environment or a CI job without a terminal stops in signIn with exit code 2; it reports its own errors.
         const result = await signIn({ apiUrl, label: opts.label }, { configPath, httpOpts })
 
         process.stdout.write(
           `Bejelentkezve: ${result.user.name} <${result.user.email}>${result.user.shopName ? ` (${result.user.shopName})` : ''}\n` +
           `Token elmentve: ${configPath}\n`,
         )
-        if (opts.showToken) {
-          process.stdout.write(`Token: ${result.token}\n`)
-        }
+        if (opts.showToken) process.stdout.write(`Token: ${result.token}\n`)
         process.stdout.write(
           '\nMegjegyzés: az MCP szerver (haszno-mcp) is ebből a fájlból olvas,\n' +
           'ezért elegendő egyszer futtatni a `haszno login` parancsot.\n',
@@ -829,6 +897,27 @@ export function registerAccountCommands(
             const lastUsed = t.lastUsedAt ? t.lastUsedAt.slice(0, 10) : 'soha'
             process.stdout.write(`  #${t.id}  ${t.name.padEnd(20)}  ${t.scope.padEnd(12)}  lejár: ${expires}  utoljára: ${lastUsed}\n`)
           }
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+
+  tokens
+    .command('create')
+    .description('Új API-kulcs kérése; a tulajdonos a böngészőben hagyja jóvá (AI-ügynök is indíthatja)')
+    .requiredOption('--name <name>', 'A kulcs neve, pl. "Raktárprogram"')
+    .option('--write', 'Módosíthat is (alapból csak olvas)')
+    .option('--api-url <url>', 'Haszno API alap URL-je (env: HASZNO_API_URL)')
+    .action(async (opts: { name: string; write?: boolean; apiUrl?: string }, cmd: Command) => {
+      try {
+        // A new key for another program belongs to the server this CLI is configured for.
+        const apiUrl = serverUrl(opts.apiUrl, cmd) ?? readConfigFile(configPath).apiUrl
+        const key = await askInBrowser(apiUrl, opts.name, opts.write ? 'write' : 'read')
+        if (getJsonFlag(cmd)) printJson({ name: opts.name, ...key })
+        else {
+          process.stderr.write(`A kulcs elkészült (${key.shopName}, lejár: ${key.expiresAt.slice(0, 10)}). Csak most látható, mentsd el:\n`)
+          process.stdout.write(`${key.token}\n`)
         }
       } catch (err) {
         handleError(err)

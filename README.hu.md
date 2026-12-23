@@ -165,6 +165,9 @@ továbbításra, pontosan a korábbi módnak megfelelően. Minden parancs elérh
 haszno login
 ```
 
+Megnyit egy jóváhagyó oldalt a böngészőben, és legfeljebb 20 percig vár. AI-ügynök a háttérben is futtathatja, és
+továbbadhatja a linket, ami a stderr-re kerül. CI-ben a `HASZNO_API_TOKEN` való (vagy a `haszno login --password`).
+
 Ez elmenti az API kulcsot és az URL-t a `~/.config/haszno/config.json` fájlba.  
 **A fájl formátuma:**
 
@@ -227,7 +230,7 @@ haszno shop reservations
 
 | Parancs | Leírás |
 |---|---|
-| `haszno login` | Bejelentkezés e-mail + jelszóval; token mentése |
+| `haszno login` | Jóváhagyás a böngészőben; token létrehozása és mentése (`--password`: e-mail + jelszó, `--read-only`) |
 | `haszno logout` | Mentett token törlése |
 | `haszno whoami` | Aktuális felhasználó megjelenítése |
 | `haszno shop categories` | Kategóriák és kötelező attribútumok böngészése |
@@ -270,6 +273,7 @@ haszno shop reservations
 | `haszno shop draft clear` | Vázlat törlése |
 | `haszno shop post --remove-bg` | Hirdetés feladása háttéreltávolítással |
 | `haszno shop post-bulk <forrás>` | Tömeges feladás CSV-ből vagy könyvtárból (--dry-run, --yes) |
+| `haszno tokens create --name <név> [--write]` | Új API-kulcs kérése; a tulajdonos a böngészőben hagyja jóvá. AI-ügynök is indíthatja |
 | `haszno tokens list` | Aktív API-tokenek listázása (session-hitelesítés) |
 | `haszno tokens revoke <id>` | API-token visszavonása (session-hitelesítés) |
 | `haszno logout` | Mentett token visszavonása a szerveren és törlése helyben |
@@ -322,6 +326,7 @@ haszno products list --json | jq '.[] | .name'
 | Kapcsoló | Leírás |
 |---|---|
 | `--json` | Gépi olvasható JSON kimenet |
+| `--fields <a,b.c>` | Csak ezek a mezők maradnak a JSON-kimenetben, pl. `haszno products list --fields id,name`. Más nem íródik ki. Lista minden elemére hat, a pont a beágyazott értékhez és listához vezet (`items.sku`), és magától bekapcsolja a `--json`-t. Nem létező névnél figyelmeztet, és kiírja az elérhetőket |
 | `--api-url <url>` | API URL felülírása (env: `HASZNO_API_URL`) |
 | `--api-key <key>` | API kulcs felülírása (env: `HASZNO_API_KEY` vagy `HASZNO_API_TOKEN`) |
 

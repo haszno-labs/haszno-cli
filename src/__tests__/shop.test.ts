@@ -725,7 +725,7 @@ describe('haszno login', () => {
     }
   })
 
-  it('exits 2 when no env credentials and stdin is not a TTY', async () => {
+  it('--password exits 2 when no env credentials and stdin is not a TTY', async () => {
     const { fn } = makeFetch(200, {})
     const prog = new Command().name('haszno').option('--json').exitOverride()
     registerAccountCommands(prog, makeStubClient(), {
@@ -742,7 +742,7 @@ describe('haszno login', () => {
     const exitSpy = mockExit()
     try {
       await expect(
-        prog.parseAsync(['login'], { from: 'user' }),
+        prog.parseAsync(['login', '--password'], { from: 'user' }),
       ).rejects.toThrow('process.exit called')
       expect(exitSpy).toHaveBeenCalledWith(2)
     } finally {

@@ -140,9 +140,10 @@ export async function request<T>(
       let requestId: string | undefined
       let docs: string | undefined
       try {
-        const json = (await response.json()) as { error?: string; code?: string; requestId?: string; docs?: unknown }
+        const json = (await response.json()) as { error?: string; message?: string; code?: string; requestId?: string; docs?: unknown }
         docs = docsUrl(json.docs)
-        if (json.error) message = json.error
+        // The Data API (/api/data/v1) answers with `message`, every other route with `error`.
+        message = json.error || json.message || message
         if (json.code) code = json.code
         if (json.requestId) requestId = json.requestId
       } catch {

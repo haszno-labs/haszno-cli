@@ -20,9 +20,10 @@ import { Command, CommanderError } from 'commander'
 import manifest from '../package.json' with { type: 'json' }
 import { createClient } from './client/index.js'
 import { resolveConnection } from './client/config.js'
-import { CliExit, commandDiagnosticOutcome, configureCliErrors, configureCommandErrors, deferCliExit, writeCliError } from './client/cli-error.js'
+import { CliExit, commandDiagnosticOutcome, configureCliErrors, configureCommandErrors, deferCliExit, failCli, writeCliError } from './client/cli-error.js'
 import { invocationResult, reportCliInvocation } from './client/invocation-diagnostics.js'
 import { setCurrentCommandPath } from './client/tool-context.js'
+import { filterStdout, parseFields } from './client/fields.js'
 
 import { registerCatalogCommands } from './commands/catalog.js'
 import { registerProductsCommands } from './commands/products.js'
@@ -57,6 +58,7 @@ import { registerAdsCommands } from './commands/ads.js'
 import { registerVideoCommands } from './commands/video.js'
 import { registerHelpCommands } from './commands/help.js'
 import { registerDocsCommands } from './commands/docs.js'
+import { registerDataCommands } from './commands/data.js'
 import { registerInitCommand } from './commands/init.js'
 import { registerCompletionCommand } from './commands/completion.js'
 import { createShopClient } from './client/shop.js'
@@ -66,6 +68,7 @@ const program = new Command()
   .description('Haszno dropshipping CLI')
   .version(manifest.version)
   .option('--json', 'output machine-readable JSON')
+  .option('--fields <fields>', 'keep only these fields of the JSON output, e.g. id,name,current.marginPct (implies --json)')
   .option('--api-url <url>', 'Haszno API base URL (overrides HASZNO_API_URL)')
   .option('--api-key <key>', 'Haszno API key (overrides HASZNO_API_KEY)')
 
@@ -103,6 +106,7 @@ registerPeersCommands(program, client)
 registerBlogCommands(program, client)
 registerReportCommands(program, client)
 registerResearchCommands(program, client)
+registerDataCommands(program, sharedOpts)
 registerActionsCommands(program, client)
 registerShopCommands(program, shopClient)
 registerJobsCommands(program, shopClient)
@@ -126,6 +130,7 @@ registerCompletionCommand(program)
 registerHelpCommands(program)
 
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes('--json')))
+program.on('option:fields', () => program.setOptionValue('json', true))
 
 function commandPath(action: Command): string[] {
   const parts: string[] = []
@@ -158,6 +163,12 @@ program.hook('preAction', (_owner, action) => {
   target = path.join('.')
   // Use registered command names, never argv or option values.
   setCurrentCommandPath(`cli ${path.join(' ')}`.trimEnd())
+  const { fields } = program.opts<{ fields?: string }>()
+  if (fields === undefined) return
+  const names = parseFields(fields)
+  if (!names.length) failCli('A --fields után legalább egy mezőnevet adj meg, például: --fields id,name', 2, { json: true })
+  // `ads mcp` speaks a protocol on stdout.
+  if (target !== 'ads.mcp') filterStdout(names)
 })
 
 async function run() {

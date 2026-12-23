@@ -12,7 +12,7 @@ import { failCli, redactSecrets } from '../client/cli-error.js'
 import { checkDoctor } from '../client/doctor.js'
 import { CONFIG_PATH, readConfigFile, resolveConnection } from '../client/config.js'
 import { type HttpOptions, isShopToken } from '../client/http.js'
-import { askConfirm, printJson, signIn } from './account.js'
+import { askConfirm, browserSignIn, isUnattended, printJson, signIn } from './account.js'
 
 export const SKILL_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/main/install.sh | bash'
 
@@ -62,8 +62,16 @@ export function registerInitCommand(program: Command, options: InitOptions = {})
       if (!connection().apiKey) {
         say('1. Bejelentkezés')
         const apiUrl = (cmd.optsWithGlobals() as { apiUrl?: string }).apiUrl ?? (env['HASZNO_API_URL'] || undefined)
-        const result = await signIn({ apiUrl, json }, { configPath, httpOpts })
-        say(`Bejelentkezve: ${result.user.name}. Token elmentve: ${configPath}`)
+        let name: string | null
+        if (isUnattended()) name = (await signIn({ apiUrl, json }, { configPath, httpOpts })).user.name
+        else {
+          try {
+            name = (await browserSignIn({ apiUrl }, { configPath, httpOpts })).shopName
+          } catch (error) {
+            return failCli(error, 1, { json })
+          }
+        }
+        say(`Bejelentkezve: ${name}. Token elmentve: ${configPath}`)
         auth = 'signed_in'
       } else {
         say('1. Bejelentkezés: már van beállított hitelesítés.')

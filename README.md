@@ -136,6 +136,9 @@ exactly as before. All commands and operations are available.
 haszno login
 ```
 
+It opens an approval page in the browser and waits up to 20 minutes. AI agents can run it in the background and pass
+on the link, which goes to stderr. In CI use `HASZNO_API_TOKEN` (or `haszno login --password`).
+
 This saves your API key and URL to `~/.config/haszno/config.json`.  
 **Config file format:**
 
@@ -197,7 +200,7 @@ haszno shop reservations
 
 | Command | Description |
 |---|---|
-| `haszno login` | Log in with e-mail + password; saves token |
+| `haszno login` | Approve in the browser; creates and saves a token (`--password`: e-mail + password, `--read-only`) |
 | `haszno logout` | Remove saved token |
 | `haszno whoami` | Show current user info |
 | `haszno shop categories` | Browse ad categories and required attributes |
@@ -247,6 +250,7 @@ haszno shop reservations
 | `haszno shop partner syndications remove <adId>` | Remove a syndication |
 | `haszno shop moderation list` | List moderation decisions on your ads |
 | `haszno shop moderation appeal <id>` | Appeal a moderation decision (--reason) |
+| `haszno tokens create --name <name> [--write]` | Ask for a new API key; the owner approves in the browser. Agents can run it too |
 | `haszno tokens list` | List active API tokens (session auth required) |
 | `haszno tokens revoke <id>` | Revoke an API token (session auth required) |
 | `haszno logout` | Revoke token server-side and remove from local config |
@@ -349,6 +353,17 @@ haszno report
 # Daily report for a specific day
 haszno report --day 2026-11-10
 
+# SEO and market data (uses Data API credits; the help shows the cost of each command)
+haszno data keyword "téli gumi"                    # difficulty and monthly searches
+haszno data results "téli gumi" --limit 10         # which webshops appear for it
+haszno data ai-shops "téli gumi" --country SK      # which webshops AI assistants recommend
+haszno data domain bolt.hu                         # overview of a domain
+haszno data competitors bolt.hu
+haszno data gap bolt.hu versenytars.hu             # keywords the competitor has and you do not
+haszno data backlinks bolt.hu
+haszno data prices 5901234123457                   # market prices by barcode
+haszno data --help                                 # all 21 commands
+
 # Research brief — fókusz-termékek és kutatási kérdések AI ügynöknek
 haszno research brief
 
@@ -373,6 +388,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | Flag | Description |
 |---|---|
 | `--json` | Machine-readable JSON output |
+| `--fields <a,b.c>` | Keep only these fields of the JSON output, e.g. `haszno products list --fields id,name`. Nothing else is printed. Works on every item of a list, dots reach nested values and lists (`items.sku`), implies `--json`. A name that does not exist gives a warning with the available ones |
 | `--api-url <url>` | Override API URL (env: `HASZNO_API_URL`) |
 | `--api-key <key>` | Override API key (env: `HASZNO_API_KEY` or `HASZNO_API_TOKEN`) |
 
@@ -629,6 +645,7 @@ Strict mode exits with code 1 if any required check does not return `ok` (includ
 | Command | Description |
 |---|---|
 | `haszno report [--day YYYY-MM-DD]` | Print the daily market report (latest by default) |
+| `haszno data <parancs> …` | SEO and market data: keywords, competitors, backlinks, prices, AI recommendations — see below |
 | `haszno research brief` | Fetch the research brief for today (focus products + questions for the agent) |
 | `haszno research post <file\|->` | Post `FindingsInput` JSON from a file or stdin; `--day YYYY-MM-DD` to target a specific day |
 | `haszno actions list [--status <s>] [--limit <n>]` | List agent actions (newest first) |
