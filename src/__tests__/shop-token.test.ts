@@ -218,7 +218,7 @@ describe('createClient() — shop-token mode', () => {
     const fn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       calls.push({ url: String(url), init: init ?? {} })
       attempt++
-      if (attempt === 1) return new Response(JSON.stringify({ error: 'server error' }), { status: 500 })
+      if (attempt === 1) return new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 })
       return new Response(JSON.stringify({ id: 1, status: 'pending', createdAt: '2026-01-01T00:00:00Z' }), { status: 201 })
     }) as unknown as typeof fetch
 

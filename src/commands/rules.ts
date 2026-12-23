@@ -6,12 +6,13 @@
  *   haszno rules list                                       list rules
  *   haszno rules templates                                  list built-in rule templates
  *   haszno rules create --template <key> --name <name>      create a rule from template (write, --yes)
+ *   haszno rules create --trigger <t> --condition <c> --action <a> --name <name>   own rule (write, --yes)
  *   haszno rules enable <id>                                enable a rule (write, --yes)
  *   haszno rules disable <id>                               disable a rule (write, --yes)
  *   haszno rules update <id> [opts]                         update rule fields (write, --yes)
  *   haszno rules delete <id>                                delete a rule (write, --yes)
  *   haszno rules run <id>                                   manually run a single rule (write, --yes)
- *   haszno rules run-all                                    run all manual-trigger rules (write, --yes)
+ *   haszno rules run-all                                    run every enabled rule (write, --yes)
  *   haszno rules trigger <name> [--ids <ids>]               fire a named trigger (write, --yes)
  *   haszno rules runs [--limit <n>]                         show rule execution log
  *   haszno rules automation                                 show automation kill switch status
@@ -23,7 +24,7 @@
  */
 import { exitCli, failCli } from '../client/cli-error.js'
 import { Command } from 'commander'
-import type { HasznoClient, Rule, RuleTemplate, RuleRun, RunResult } from '../client/index.js'
+import type { HasznoClient, Rule, RuleAction, RuleCondition, RuleConditionOp, RuleTemplate, RuleRun, RunResult } from '../client/index.js'
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -166,6 +167,68 @@ function printRunResult(result: RunResult, label: string): void {
   )
 }
 
+// ── own rules ─────────────────────────────────────────────────────────────────
+// The names the server's rule engine knows. `markup_tiers` and `raise_pct` need parameters that only
+// templates and the web app provide, so they are not offered here.
+
+const TRIGGERS = ['feed_import', 'market_price', 'manual']
+const FIELDS = ['stock', 'marginPct', 'priceGross', 'costNet', 'marketMinGross', 'supplierId', 'recommendedChange']
+const OPS = ['lt', 'lte', 'gt', 'gte', 'eq', 'neq', 'changed']
+const ACTIONS = ['propose_price', 'unlist', 'list', 'notify']
+const STRATEGIES = ['quote', 'floor']
+
+interface OwnRuleOptions {
+  trigger?: string
+  condition?: string[]
+  action?: string[]
+  strategy?: string
+  maxChangePct?: string
+  text?: string
+}
+
+const collect = (value: string, previous: string[] = []) => [...previous, value]
+
+/** `marginPct lt 8`; `changed` takes no value. */
+export function parseCondition(input: string): RuleCondition {
+  const [field = '', op = '', raw, ...extra] = input.trim().split(/\s+/)
+  const bad = (why: string): never => die(`Érvénytelen feltétel "${input}": ${why}`, 2)
+  if (!FIELDS.includes(field)) bad(`ismeretlen mező. Lehetséges: ${FIELDS.join(', ')}`)
+  if (!OPS.includes(op)) bad(`ismeretlen operátor. Lehetséges: ${OPS.join(', ')}`)
+  if (op === 'changed') {
+    if (raw !== undefined) bad('a changed operátorhoz nem tartozik érték.')
+    return { field, op: op as RuleConditionOp }
+  }
+  if (raw === undefined || extra.length || !Number.isFinite(Number(raw))) bad('a forma: <mező> <operátor> <szám>.')
+  return { field, op: op as RuleConditionOp, value: Number(raw) }
+}
+
+function ownRule(opts: OwnRuleOptions): { trigger: string; conditions: RuleCondition[]; actions: RuleAction[] } {
+  const { trigger, strategy, maxChangePct, text } = opts
+  const types = opts.action ?? []
+  if (!trigger || !TRIGGERS.includes(trigger)) die(`Saját szabályhoz --trigger kell: ${TRIGGERS.join(', ')} (vagy --template <kulcs>).`, 2)
+  if (!types.length) die(`Saját szabályhoz --action kell: ${ACTIONS.join(', ')}`, 2)
+  const unknown = types.find(type => !ACTIONS.includes(type))
+  if (unknown !== undefined) die(`Ismeretlen művelet: "${unknown}". Lehetséges: ${ACTIONS.join(', ')}`, 2)
+  if (types.includes('notify') !== Boolean(text)) die('A notify művelet és a --text csak együtt adható meg.', 2)
+  if ((strategy !== undefined || maxChangePct !== undefined) && !types.includes('propose_price')) {
+    die('A --strategy és a --max-change-pct csak a propose_price művelethez adható.', 2)
+  }
+  if (strategy !== undefined && !STRATEGIES.includes(strategy)) die(`Ismeretlen stratégia: "${strategy}". Lehetséges: ${STRATEGIES.join(', ')}`, 2)
+  if (maxChangePct !== undefined && !/^\d+(\.\d+)?$/.test(maxChangePct)) die('A --max-change-pct nem negatív szám.', 2)
+
+  const conditions = (opts.condition ?? []).map(parseCondition)
+  const actions = types.map((type): RuleAction => {
+    if (type === 'notify') return { type, params: { text } }
+    if (type !== 'propose_price') return { type }
+    const params = {
+      ...(strategy !== undefined && { strategy }),
+      ...(maxChangePct !== undefined && { maxChangePct: Number(maxChangePct) }),
+    }
+    return Object.keys(params).length ? { type, params } : { type }
+  })
+  return { trigger, conditions, actions }
+}
+
 // ── register ──────────────────────────────────────────────────────────────────
 
 export function registerRulesCommands(program: Command, client: HasznoClient): void {
@@ -225,45 +288,64 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
   // ── rules create ──────────────────────────────────────────────────────────
   rules
     .command('create')
-    .description('Új szabály létrehozása sablon alapján (write)')
-    .requiredOption('--template <key>', 'Sablon kulcsa (ld. haszno rules templates)')
+    .description('Új szabály létrehozása sablonból vagy saját feltételekkel (write)')
+    .option('--template <key>', 'Sablon kulcsa (ld. haszno rules templates)')
     .requiredOption('--name <name>', 'Az új szabály neve')
+    .option('--trigger <trigger>', `Saját szabály triggere: ${TRIGGERS.join(', ')}`)
+    .option('--condition <feltétel>', `Feltétel, ismételhető, pl. 'marginPct lt 8' (mezők: ${FIELDS.join(', ')}; operátorok: ${OPS.join(', ')})`, collect)
+    .option('--action <művelet>', `Művelet, ismételhető: ${ACTIONS.join(', ')}`, collect)
+    .option('--strategy <stratégia>', `propose_price stratégiája: ${STRATEGIES.join(', ')}`)
+    .option('--max-change-pct <n>', 'propose_price: legnagyobb árváltozás százalékban')
+    .option('--text <szöveg>', 'notify üzenete')
     .option('--disabled', 'Inaktív állapotban hozza létre (alapértelmezett: aktív)')
     .option('--yes', 'Megerősítés kihagyása (kötelező automatizáláshoz)')
-    .action(async (opts: { template: string; name: string; disabled?: boolean; yes?: boolean }, cmd: Command) => {
-      // Load template to validate key and get conditions/actions.
-      let templates: RuleTemplate[]
-      try {
-        templates = await client.rules.listTemplates()
-      } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+    .action(async (opts: OwnRuleOptions & { template?: string; name: string; disabled?: boolean; yes?: boolean }, cmd: Command) => {
+      const own = [opts.trigger, opts.condition, opts.action, opts.strategy, opts.maxChangePct, opts.text].some(v => v !== undefined)
+      if (own === (opts.template !== undefined)) {
+        die('Adj meg vagy --template-et, vagy saját szabályt (--trigger, --condition, --action), a kettőt együtt nem.', 2)
       }
 
-      const tpl = templates.find(t => t.key === opts.template)
-      if (!tpl) {
-        const keys = templates.map(t => t.key).join(', ')
-        die(`Ismeretlen sablon: "${opts.template}". Érvényes kulcsok: ${keys || '(nincs sablon)'}`, 2)
+      let body: { name: string; enabled: boolean; trigger: string; conditions: RuleCondition[]; actions: RuleAction[]; template?: string }
+      let source = ''
+      if (opts.template === undefined) {
+        body = { name: opts.name, enabled: !opts.disabled, ...ownRule(opts) }
+      } else {
+        // Load template to validate key and get conditions/actions.
+        let templates: RuleTemplate[]
+        try {
+          templates = await client.rules.listTemplates()
+        } catch (err) {
+          die(err instanceof Error ? err.message : String(err))
+        }
+
+        const tpl = templates.find(t => t.key === opts.template)
+        if (!tpl) {
+          const keys = templates.map(t => t.key).join(', ')
+          die(`Ismeretlen sablon: "${opts.template}". Érvényes kulcsok: ${keys || '(nincs sablon)'}`, 2)
+        }
+        source = ` a "${tpl.name}" sablonból`
+        body = { name: opts.name, enabled: !opts.disabled, trigger: tpl.trigger, conditions: tpl.conditions, actions: tpl.actions, template: tpl.key }
       }
 
       if (!opts.yes) {
-        process.stdout.write(
-          `[DRY-RUN] Létrehoznánk: "${opts.name}" a "${tpl.name}" sablonból` +
-          ` (trigger: ${tpl.trigger}, enabled: ${!opts.disabled}).\n` +
-          `Végrehajtáshoz add meg a --yes kapcsolót.\n`,
-        )
+        if (!source && isJsonMode(cmd)) {
+          printJson({ dryRun: true, rule: body })
+        } else {
+          process.stdout.write(
+            `[DRY-RUN] Létrehoznánk: "${opts.name}"${source}` +
+            ` (trigger: ${body.trigger}, enabled: ${body.enabled}).\n` +
+            (source ? '' :
+              `  Feltételek: ${body.conditions.map(c => [c.field, c.op, c.value].filter(v => v !== undefined).join(' ')).join(' ÉS ') || 'nincs — MINDEN termékre vonatkozik'}\n` +
+              `  Műveletek: ${body.actions.map(a => `${a.type}${a.params ? ` ${JSON.stringify(a.params)}` : ''}`).join(', ')}\n`) +
+            `Végrehajtáshoz add meg a --yes kapcsolót.\n`,
+          )
+        }
         exitCli(0)
       }
 
       let rule: Rule
       try {
-        rule = await client.rules.create({
-          name: opts.name,
-          enabled: !opts.disabled,
-          trigger: tpl.trigger,
-          conditions: tpl.conditions,
-          actions: tpl.actions,
-          template: tpl.key,
-        })
+        rule = await client.rules.create(body)
       } catch (err) {
         die(err instanceof Error ? err.message : String(err))
       }
@@ -454,12 +536,12 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
   // ── rules run-all ─────────────────────────────────────────────────────────
   rules
     .command('run-all')
-    .description('Az összes manuálisan indítható szabály futtatása (write)')
+    .description('Az összes bekapcsolt szabály futtatása (write)')
     .option('--yes', 'Megerősítés kihagyása')
     .action(async (opts: { yes?: boolean }, cmd: Command) => {
       if (!opts.yes) {
         process.stdout.write(
-          `[DRY-RUN] Lefuttatnánk az összes manuális szabályt.\n` +
+          `[DRY-RUN] Lefuttatnánk az összes bekapcsolt szabályt.\n` +
           `Végrehajtáshoz add meg a --yes kapcsolót.\n`,
         )
         exitCli(0)

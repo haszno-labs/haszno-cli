@@ -9,7 +9,7 @@ import {
   post,
   put,
   request
-} from "./chunk-FVBVHVT2.js";
+} from "./chunk-6TWID74A.js";
 import "./chunk-HOIDK4EJ.js";
 export {
   SHOP_TOKEN_PREFIX,
@@ -22,4 +22,4 @@ export {
   put,
   request
 };
-//# sourceMappingURL=http-PPX7352I.js.map
+//# sourceMappingURL=http-VOIIOPSO.js.map

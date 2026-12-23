@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import {
   HasznoApiError,
-  isShopToken
-} from "./chunk-FVBVHVT2.js";
+  docsUrl,
+  isShopToken,
+  uncertainWrite
+} from "./chunk-6TWID74A.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -72,7 +74,7 @@ function redact(value) {
   for (const secret of redactions) value = value.replace(secret, "[kitakarva]");
   return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, "[kitakarva]"));
 }
-function apiHint(status, code, context) {
+function apiHint(status, code, context, message = "") {
   if (context === "repo" && (code === "github_not_connected" || code === "github_token_invalid")) {
     return "Csatlakoztasd a GitHub-fi\xF3kodat itt: https://haszno.com/app/kod-repok";
   }
@@ -82,19 +84,25 @@ function apiHint(status, code, context) {
   if (status === 403 || code === "forbidden") return "Ellen\u0151rizd a token hat\xF3k\xF6r\xE9t (read/write) \xE9s a bolt-token korl\xE1toz\xE1sait.";
   if (status === 404 || code === "not_found") return "Ellen\u0151rizd az azonos\xEDt\xF3t.";
   if (context !== "repo") {
-    if (status === 409 || code === "conflict") return "Ism\xE9telt nonce: k\xE9rj \xFAj azonos\xEDt\xF3t (randomUUID), vagy keresd a GET list\xE1ban az eredeti bejegyz\xE9st.";
-    if (status === 422 || code === "unprocessable") return "Ellen\u0151rizd az \xE1rszintet: a javasolt \xE1r nem lehet az \xE1r-minimum alatt.";
+    if (status === 409 || code === "conflict") {
+      return /\bnonce\b/i.test(message) ? "Ism\xE9telt nonce: k\xE9rj \xFAj azonos\xEDt\xF3t (randomUUID), vagy keresd a GET list\xE1ban az eredeti bejegyz\xE9st." : "A jelenlegi \xE1llapot nem engedi a m\u0171veletet. Olvasd be \xFAjra az adatot, \xE9s csak az alapj\xE1n k\xFCldd \xFAjra.";
+    }
+    if (status === 422 || code === "unprocessable") {
+      return /ár-?minimum|minimális ár|árpadló|price floor/i.test(message) ? "Ellen\u0151rizd az \xE1rszintet: a javasolt \xE1r nem lehet az \xE1r-minimum alatt." : "A k\xE9r\xE9s tartalma szab\xE1lyba \xFCtk\xF6zik: olvasd el a hiba\xFCzenetet, \xE9s m\xF3dos\xEDtsd az \xE9rintett \xE9rt\xE9ket.";
+    }
   }
   if (status === 429 || code === "rate_limited") return "T\xFAl sok k\xE9r\xE9s \u2014 v\xE1rj egy percet \xE9s pr\xF3b\xE1ld \xFAjra.";
 }
 var CliCapturedError = class extends Error {
-  constructor(message, code, hint) {
+  constructor(message, code, hint, docs) {
     super(message);
     this.code = code;
     this.hint = hint;
+    this.docs = docs;
   }
   code;
   hint;
+  docs;
 };
 var captureDepth = 0;
 async function captureCliErrors(fn) {
@@ -105,26 +113,29 @@ async function captureCliErrors(fn) {
     captureDepth--;
   }
 }
-function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint, context } = {}) {
+function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint, context, docs } = {}) {
   if (err instanceof CliExit) throw err;
   if (captureDepth > 0) {
     const apiErr = err instanceof HasznoApiError ? err : void 0;
     const msg = redact(err instanceof Error ? err.message : String(err)).trim().replace(/^Hiba:\s*/, "");
-    throw new CliCapturedError(msg, typeof apiErr?.code === "string" && apiErr.code || code || "command_failed", fallbackHint && redact(fallbackHint));
+    throw new CliCapturedError(msg, typeof apiErr?.code === "string" && apiErr.code || code || "command_failed", fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs));
   }
   if (deferExit) observedFailure = invocationResult(1, err, code);
   const message = redact(err instanceof Error ? err.message : String(err)).trim();
   const api = err instanceof HasznoApiError ? err : void 0;
   const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
   const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
-  const hint = (api && apiHint(api.status, apiCode, context)) ?? (fallbackHint && redact(fallbackHint));
+  const hint = (api && apiHint(api.status, apiCode, context, message)) ?? (fallbackHint && redact(fallbackHint));
+  const link = docsUrl(api?.docs ?? docs);
+  const docsLink = link && redact(link);
   if (json) {
     process.stderr.write(JSON.stringify({
       error: message,
       code: apiCode || code || "command_failed",
       status: api?.status,
       requestId,
-      hint
+      hint,
+      docs: docsLink
     }) + "\n");
     return;
   }
@@ -136,6 +147,8 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
   }
   process.stderr.write(text + "\n");
   if (hint) process.stderr.write(`  \u2192 ${hint}
+`);
+  if (docsLink) process.stderr.write(`  Dokument\xE1ci\xF3: ${docsLink}
 `);
 }
 function failCli(err, exitCode = 1, options) {
@@ -345,6 +358,8 @@ async function adsSend(ctx, method, apiPath, body, json, throws = false) {
   };
   const token = await getAccessToken();
   if (!token) failCli2(NO_TOKEN_MSG, 1, { json, code: "no_token" });
+  const write = method === "POST" && !/:(search|searchStream|generate\w+)$/.test(apiPath) && body?.validateOnly !== true;
+  const outcome = (message) => write ? uncertainWrite(message) : message;
   let res;
   let text;
   try {
@@ -356,7 +371,7 @@ async function adsSend(ctx, method, apiPath, body, json, throws = false) {
     });
     text = await res.text();
   } catch (err) {
-    failCli2(scrub(err instanceof Error ? err.message : String(err), token), 1, { json, code: "network_error" });
+    failCli2(outcome(scrub(err instanceof Error ? err.message : String(err), token)), 1, { json, code: "network_error" });
   }
   let parsed;
   try {
@@ -368,7 +383,8 @@ async function adsSend(ctx, method, apiPath, body, json, throws = false) {
     const e = (Array.isArray(parsed) ? parsed[0] : parsed)?.error;
     const details = (e?.details ?? []).flatMap((d) => d.errors ?? []).map((x) => x.message).filter(Boolean);
     const msg = [e?.message ?? text.slice(0, 300), ...details].join(" \u2014 ");
-    failCli2(`Google Ads API hiba (HTTP ${res.status}): ${scrub(msg, token)}`, 1, { json, code: "google_ads_error" });
+    const failure = `Google Ads API hiba (HTTP ${res.status}): ${scrub(msg, token)}`;
+    failCli2(res.status >= 500 ? outcome(failure) : failure, 1, { json, code: "google_ads_error" });
   }
   return parsed;
 }
@@ -1683,7 +1699,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-N6ISSUV3.js");
+    const { runAdsMcp } = await import("./ads-mcp-MSEKY5TL.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -1748,4 +1764,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-JVP52NDH.js.map
+//# sourceMappingURL=chunk-I34XOEA5.js.map

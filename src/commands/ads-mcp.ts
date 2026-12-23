@@ -59,9 +59,9 @@ const textResult = (data: unknown, isError = false): CallToolResult => ({
 
 function errorResult(e: unknown): CallToolResult {
   if (e instanceof ToolError) return textResult({ error: e.code, message: e.message, ...e.extra }, true)
-  if (e instanceof CliCapturedError) return textResult({ error: e.code, message: e.message, ...(e.hint && { hint: e.hint }) }, true)
+  if (e instanceof CliCapturedError) return textResult({ error: e.code, message: e.message, ...(e.hint && { hint: e.hint }), ...(e.docs && { docs: e.docs }) }, true)
   if (e instanceof AdsCallError) return textResult({ error: e.code, message: e.message }, true)
-  if (e instanceof HasznoApiError) return textResult({ error: (typeof e.code === 'string' && e.code) || 'haszno_api_error', message: e.message, status: e.status }, true)
+  if (e instanceof HasznoApiError) return textResult({ error: (typeof e.code === 'string' && e.code) || 'haszno_api_error', message: e.message, status: e.status, ...(e.docs && { docs: e.docs }) }, true)
   return textResult({ error: 'command_failed', message: e instanceof Error ? e.message : String(e) }, true)
 }
 

@@ -46,10 +46,10 @@ import {
   shapeKeywords,
   toMicros,
   validateWindow
-} from "./chunk-JVP52NDH.js";
+} from "./chunk-I34XOEA5.js";
 import {
   HasznoApiError
-} from "./chunk-FVBVHVT2.js";
+} from "./chunk-6TWID74A.js";
 import "./chunk-HOIDK4EJ.js";
 
 // src/commands/ads-mcp.ts
@@ -100,9 +100,9 @@ var textResult = (data, isError = false) => ({
 });
 function errorResult(e) {
   if (e instanceof ToolError) return textResult({ error: e.code, message: e.message, ...e.extra }, true);
-  if (e instanceof CliCapturedError) return textResult({ error: e.code, message: e.message, ...e.hint && { hint: e.hint } }, true);
+  if (e instanceof CliCapturedError) return textResult({ error: e.code, message: e.message, ...e.hint && { hint: e.hint }, ...e.docs && { docs: e.docs } }, true);
   if (e instanceof AdsCallError) return textResult({ error: e.code, message: e.message }, true);
-  if (e instanceof HasznoApiError) return textResult({ error: typeof e.code === "string" && e.code || "haszno_api_error", message: e.message, status: e.status }, true);
+  if (e instanceof HasznoApiError) return textResult({ error: typeof e.code === "string" && e.code || "haszno_api_error", message: e.message, status: e.status, ...e.docs && { docs: e.docs } }, true);
   return textResult({ error: "command_failed", message: e instanceof Error ? e.message : String(e) }, true);
 }
 async function guarded(fn) {
@@ -417,4 +417,4 @@ export {
   createAdsMcpServer,
   runAdsMcp
 };
-//# sourceMappingURL=ads-mcp-N6ISSUV3.js.map
+//# sourceMappingURL=ads-mcp-MSEKY5TL.js.map

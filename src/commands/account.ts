@@ -6,6 +6,7 @@
  *   haszno logout                    token törlése a konfigurációs fájlból
  *   haszno whoami                    aktuális felhasználó megjelenítése
  *   haszno configure                 API kulcs közvetlen mentése (régi flow, alias-szerű)
+ *   haszno doctor [--fix]            ugyanaz, mint az account doctor
  *
  * account sub-group:
  *   haszno account ping              check API connectivity (exit 0 ok, 1 hiba)
@@ -37,7 +38,10 @@ import { cliLogin, type ShopLoginResult } from '../client/shop.js'
 import { type BrowserLoginOptions, type IssuedKey, type KeyScope, requestKeyInBrowser } from '../client/browser-login.js'
 import { HasznoApiError } from '../client/error.js'
 import { checkDoctor, doctorPermissions } from '../client/doctor.js'
-import { exitCli, failCli } from '../client/cli-error.js'
+import { exitCli, failCli, redactSecrets, writeCliError } from '../client/cli-error.js'
+import { type AgentEnv } from '../client/agents.js'
+import { type Fix, planFixes } from '../client/doctor-fix.js'
+import { resolveConnection } from '../client/config.js'
 
 export { CONFIG_PATH, LEGACY_CONFIG_PATH, readConfigFile, type HasznoConfig } from '../client/config.js'
 
@@ -78,7 +82,7 @@ export function handleError(err: unknown): never {
 
 // ── Interactive helpers ──────────────────────────────────────────────────────
 
-async function askConfirm(message: string): Promise<boolean> {
+export async function askConfirm(message: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false
   const rl = createInterface({ input: process.stdin, output: process.stderr })
   return new Promise<boolean>((resolve) => {
@@ -89,8 +93,8 @@ async function askConfirm(message: string): Promise<boolean> {
   })
 }
 
-async function askInput(message: string): Promise<string> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
+async function askInput(message: string, output: NodeJS.WriteStream = process.stdout): Promise<string> {
+  const rl = createInterface({ input: process.stdin, output })
   return new Promise<string>((resolve) => {
     rl.question(message, (ans) => {
       rl.close()
@@ -106,6 +110,10 @@ export interface RegisterAccountOptions {
   configPath?: string
   /** Override HTTP opts for the login call — useful in tests (inject mock fetch). */
   httpOpts?: HttpOptions
+  /** Where `doctor --fix` looks for agents — overridden in tests. */
+  agentEnv?: AgentEnv
+  /** Latest published CLI version — overridden in tests. */
+  latestVersion?: () => Promise<string | undefined>
   /** Browser opener and polling interval — overridden in tests. */
   browser?: Pick<BrowserLoginOptions, 'openUrl' | 'pollMs' | 'timeoutMs'>
 }
@@ -150,6 +158,80 @@ export async function readPasswordNoEcho(prompt: string): Promise<string> {
   })
 }
 
+/**
+ * The password sign-in of `haszno login` (also used by `haszno init`): credentials from HASZNO_EMAIL /
+ * HASZNO_PASSWORD or a prompt, then the token is saved. With `json` the prompts leave stdout alone.
+ */
+export async function signIn(
+  { apiUrl, label = 'CLI', json = false }: { apiUrl?: string; label?: string; json?: boolean },
+  { configPath = CONFIG_PATH, httpOpts = {} }: { configPath?: string; httpOpts?: HttpOptions } = {},
+): Promise<ShopLoginResult> {
+  let email = process.env['HASZNO_EMAIL'] ?? ''
+  let password = process.env['HASZNO_PASSWORD'] ?? ''
+
+  if (!email || !password) {
+    if (!process.stdin.isTTY) {
+      return failCli(
+        'Interaktív mód TTY nélkül nem elérhető. ' +
+        'Állítsd be a HASZNO_EMAIL és HASZNO_PASSWORD változókat.', 2, { code: 'credentials_required' },
+      )
+    }
+    const output = json ? process.stderr : process.stdout
+    output.write('Haszno bejelentkezés\n')
+    if (!email) email = await askInput('E-mail cím: ', output)
+    if (!password) password = await readPasswordNoEcho('Jelszó: ')
+  }
+
+  try {
+    const result = await cliLogin({ email, password, label }, { ...httpOpts, baseUrl: apiUrl })
+    saveLoginResult(result, apiUrl, configPath)
+    return result
+  } catch (err) {
+    return handleError(err)
+  }
+}
+
+/** Ask the owner for a key in the browser. The link goes to stderr, so stdout stays clean for scripts and agents. */
+async function requestKey(
+  { apiUrl, name, scope }: { apiUrl?: string; name: string; scope: KeyScope },
+  { httpOpts = {}, browser = {} }: Pick<RegisterAccountOptions, 'httpOpts' | 'browser'> = {},
+): Promise<IssuedKey> {
+  if (name.length > 80) throw new Error('A kulcs neve legfeljebb 80 karakter lehet.')
+  try {
+    return await requestKeyInBrowser({
+      ...browser, apiUrl, name, scope, httpOpts,
+      onPrompt: ({ url, code }) => void process.stderr.write(
+        `Hagyd jóvá a böngészőben (ha még nincs fiókod, ott ingyen regisztrálhatsz):\n\n  ${url}\n\n  Kód: ${code}\n\n` +
+        'Várok a jóváhagyásra (legfeljebb 20 perc)…\n',
+      ),
+    })
+  } catch (err) {
+    // A server without this endpoint answers with a plain 401/403/404.
+    if (err instanceof HasznoApiError && [401, 403, 404].includes(err.status) && !/^(pair_|demo_)/.test(err.code ?? '')) {
+      throw new Error('Ez a szerver még nem tud böngészős bejelentkezést. Használd ezt: haszno login --password')
+    }
+    throw err
+  }
+}
+
+/** Nobody can approve in a browser: credentials are in the environment, or this is a CI job. */
+export const isUnattended = (): boolean =>
+  Boolean(process.env['HASZNO_EMAIL'] || process.env['HASZNO_PASSWORD'] || (process.env['CI'] && !process.stdin.isTTY))
+
+/** The browser sign-in of `haszno login` (also used by `haszno init`): the approved key is saved. */
+export async function browserSignIn(
+  { apiUrl, name = 'CLI', scope = 'write' }: { apiUrl?: string; name?: string; scope?: KeyScope },
+  { configPath = CONFIG_PATH, httpOpts, browser }: Pick<RegisterAccountOptions, 'configPath' | 'httpOpts' | 'browser'> = {},
+): Promise<IssuedKey> {
+  const key = await requestKey({ apiUrl, name, scope }, { httpOpts, browser })
+  const saved: HasznoConfig & Record<string, unknown> = { ...readConfigFile(configPath), ...readConfigObject(configPath) }
+  // The account behind the new key may be another one: whoami must not show the old name.
+  delete saved['userEmail']
+  delete saved['userName']
+  writeConfigFile({ ...saved, apiKey: key.token, ...(apiUrl ? { apiUrl } : {}), shopName: key.shopName } as HasznoConfig, configPath)
+  return key
+}
+
 /** Persist a successful cli-login result (token + user info) — shared by `login` and `signup`. */
 export function saveLoginResult(result: ShopLoginResult, apiUrl: string | undefined, configPath = CONFIG_PATH): void {
   const existing: HasznoConfig & Record<string, unknown> = {
@@ -168,27 +250,10 @@ export function saveLoginResult(result: ShopLoginResult, apiUrl: string | undefi
 export function registerAccountCommands(
   program: Command,
   client: HasznoClient,
-  { configPath = CONFIG_PATH, httpOpts = {}, browser = {} }: RegisterAccountOptions = {},
+  { configPath = CONFIG_PATH, httpOpts = {}, browser = {}, agentEnv = {}, latestVersion }: RegisterAccountOptions = {},
 ): void {
-  /** Ask the owner for a key in the browser. The link goes to stderr, so stdout stays clean for scripts and agents. */
-  const askInBrowser = async (apiUrl: string | undefined, name: string, scope: KeyScope): Promise<IssuedKey> => {
-    if (name.length > 80) throw new Error('A kulcs neve legfeljebb 80 karakter lehet.')
-    try {
-      return await requestKeyInBrowser({
-        ...browser, apiUrl, name, scope, httpOpts,
-        onPrompt: ({ url, code }) => void process.stderr.write(
-          `Hagyd jóvá a böngészőben (ha még nincs fiókod, ott ingyen regisztrálhatsz):\n\n  ${url}\n\n  Kód: ${code}\n\n` +
-          'Várok a jóváhagyásra (legfeljebb 20 perc)…\n',
-        ),
-      })
-    } catch (err) {
-      // A server without this endpoint answers with a plain 401/403/404.
-      if (err instanceof HasznoApiError && [401, 403, 404].includes(err.status) && !/^(pair_|demo_)/.test(err.code ?? '')) {
-        throw new Error('Ez a szerver még nem tud böngészős bejelentkezést. Használd ezt: haszno login --password')
-      }
-      throw err
-    }
-  }
+  const askInBrowser = (apiUrl: string | undefined, name: string, scope: KeyScope): Promise<IssuedKey> =>
+    requestKey({ apiUrl, name, scope }, { httpOpts, browser })
   const serverUrl = (own: string | undefined, cmd: Command): string | undefined =>
     own ?? (cmd?.optsWithGlobals() as { apiUrl?: string } | undefined)?.apiUrl ?? (process.env['HASZNO_API_URL'] || undefined)
 
@@ -210,20 +275,10 @@ export function registerAccountCommands(
         // Without either, the saved server: a new key must not end up next to another server's address.
         const apiUrl = serverUrl(opts.apiUrl, cmd) ?? readConfigFile(configPath).apiUrl
 
-        // Read credentials from env or interactive prompt
-        let email = process.env['HASZNO_EMAIL'] ?? ''
-        let password = process.env['HASZNO_PASSWORD'] ?? ''
-
-        // A half-filled environment or a CI job without a terminal has nobody to approve: it stops below with exit code 2.
-        const unattended = Boolean(email || password || (process.env['CI'] && !process.stdin.isTTY))
-        if (!opts.password && !unattended) {
+        if (!opts.password && !isUnattended()) {
           try {
-            const key = await askInBrowser(apiUrl, opts.label ?? 'CLI', opts.readOnly ? 'read' : 'write')
-            const saved: HasznoConfig & Record<string, unknown> = { ...readConfigFile(configPath), ...readConfigObject(configPath) }
-            // The account behind the new key may be another one: whoami must not show the old name.
-            delete saved['userEmail']
-            delete saved['userName']
-            writeConfigFile({ ...saved, apiKey: key.token, ...(apiUrl ? { apiUrl } : {}), shopName: key.shopName } as HasznoConfig, configPath)
+            const key = await browserSignIn(
+              { apiUrl, name: opts.label, scope: opts.readOnly ? 'read' : 'write' }, { configPath, httpOpts, browser })
             if (getJsonFlag(cmd)) {
               printJson({ authenticated: true, shopName: key.shopName, scope: key.scope, expiresAt: key.expiresAt, configPath })
             } else {
@@ -239,42 +294,18 @@ export function registerAccountCommands(
           return
         }
 
-        if (!email || !password) {
-          if (!process.stdin.isTTY) {
-            failCli(
-              'Interaktív mód TTY nélkül nem elérhető. ' +
-              'Állítsd be a HASZNO_EMAIL és HASZNO_PASSWORD változókat.', 2, { code: 'credentials_required' },
-            )
-            return
-          }
-          process.stdout.write('Haszno bejelentkezés\n')
-          if (!email) email = await askInput('E-mail cím: ')
-          if (!password) password = await readPasswordNoEcho('Jelszó: ')
-        }
+        // A half-filled environment or a CI job without a terminal stops in signIn with exit code 2; it reports its own errors.
+        const result = await signIn({ apiUrl, label: opts.label }, { configPath, httpOpts })
 
-        try {
-          const loginOpts: HttpOptions = { ...httpOpts, baseUrl: apiUrl }
-          const result = await cliLogin(
-            { email, password, label: opts.label ?? 'CLI' },
-            loginOpts,
-          )
-
-          saveLoginResult(result, apiUrl, configPath)
-
-          process.stdout.write(
-            `Bejelentkezve: ${result.user.name} <${result.user.email}>${result.user.shopName ? ` (${result.user.shopName})` : ''}\n` +
-            `Token elmentve: ${configPath}\n`,
-          )
-          if (opts.showToken) {
-            process.stdout.write(`Token: ${result.token}\n`)
-          }
-          process.stdout.write(
-            '\nMegjegyzés: az MCP szerver (haszno-mcp) is ebből a fájlból olvas,\n' +
-            'ezért elegendő egyszer futtatni a `haszno login` parancsot.\n',
-          )
-        } catch (err) {
-          handleError(err)
-        }
+        process.stdout.write(
+          `Bejelentkezve: ${result.user.name} <${result.user.email}>${result.user.shopName ? ` (${result.user.shopName})` : ''}\n` +
+          `Token elmentve: ${configPath}\n`,
+        )
+        if (opts.showToken) process.stdout.write(`Token: ${result.token}\n`)
+        process.stdout.write(
+          '\nMegjegyzés: az MCP szerver (haszno-mcp) is ebből a fájlból olvas,\n' +
+          'ezért elegendő egyszer futtatni a `haszno login` parancsot.\n',
+        )
       },
     )
 
@@ -665,14 +696,16 @@ export function registerAccountCommands(
     })
 
   // doctor ──────────────────────────────────────────────────────────────────
-  account
+  for (const parent of [account, program]) parent
     .command('doctor')
     .description('API-kapcsolat, hitelesítés, token hatókör és MCP ellenőrzése')
     .option('--redact', 'Fiók- és boltazonosítók kihagyása a megosztható diagnózisból')
     .option('--deep', 'Az MCP-eszközlista ellenőrzése eszközök futtatása nélkül')
     .option('--strict', 'Kilépés 1-es kóddal, ha valamelyik kötelező ellenőrzés sikertelen')
     .option('--require <checks>', 'Vesszővel elválasztott kötelező ellenőrzések: api,auth,mcp,mcpTools (bekapcsolja a strict módot)')
-    .action(async (opts: { redact?: boolean; deep?: boolean; strict?: boolean; require?: string }, cmd: Command) => {
+    .option('--fix', 'A biztonságosan javítható hibák javítása (előbb megmutatja)')
+    .option('--yes', 'A --fix javításainak jóváhagyása kérdés nélkül')
+    .action(async (opts: { redact?: boolean; deep?: boolean; strict?: boolean; require?: string; fix?: boolean; yes?: boolean }, cmd: Command) => {
       const possible = ['api', 'auth', 'mcp', 'mcpTools'] as const
       type RequiredCheck = typeof possible[number]
       const required: RequiredCheck[] = opts.strict ? ['api', 'auth', 'mcp', ...(opts.deep ? ['mcpTools'] as const : [])] : []
@@ -720,6 +753,22 @@ export function registerAccountCommands(
         ? ['proposals approve/reject/rollback', 'rules', 'feeds', 'settings', 'import-list', 'billing']
         : []
 
+      let fixes: Fix[] | undefined
+      if (opts.fix) {
+        let root: Command = cmd
+        while (root.parent) root = root.parent
+        fixes = await planFixes({
+          ...agentEnv,
+          configPath,
+          connection: resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))),
+          authOk: auth.status === 'ok',
+          version: root.version() ?? '',
+          latestVersion,
+        })
+      }
+      const json = getJsonFlag(cmd)
+      const needsConfirmation = !opts.yes && !process.stdin.isTTY && Boolean(fixes?.some(fix => fix.apply))
+
       const data = {
         ...checks,
         me,
@@ -731,9 +780,7 @@ export function registerAccountCommands(
         ...(required.length > 0 && { strict: { required, failed } }),
       }
 
-      if (getJsonFlag(cmd)) {
-        printJson(data)
-      } else {
+      if (!json) {
         process.stdout.write(`Hitelesítési mód: ${credentialMode}\n`)
         const status = (check: typeof api) => check.httpStatus ? `${check.status} (HTTP ${check.httpStatus})` : check.status
         process.stdout.write(`API kapcsolat:   ${status(api)}\n`)
@@ -763,8 +810,36 @@ export function registerAccountCommands(
         }
         if (failed.length) process.stdout.write(`\nSikertelen kötelező ellenőrzések: ${failed.join(', ')}\n`)
       }
+
+      // Each repair is shown, then confirmed. With --json the preview goes to stderr and stdout stays JSON.
+      const applied: { id: string; status: string; description: string; command?: string }[] = []
+      const out = json ? process.stderr : process.stdout
+      if (fixes && !fixes.length) out.write('\nNincs javítandó.\n')
+      for (const fix of fixes ?? []) {
+        out.write(`\n${fix.description}\n${fix.detail ? `${fix.detail}\n` : ''}${fix.command ? `Futtasd: ${fix.command}\n` : ''}`)
+        let status = 'manual'
+        if (fix.apply && needsConfirmation) status = 'needs_confirmation'
+        else if (fix.apply && !opts.yes && !(await askConfirm('Javítsam?'))) status = 'skipped'
+        else if (fix.apply) {
+          try {
+            const note = fix.apply()
+            out.write(`Javítva.${note ? ` ${note}` : ''}\n`)
+            status = 'fixed'
+          } catch (error) {
+            process.stderr.write(`Hiba: ${redactSecrets(error instanceof Error ? error.message : String(error))}\n`)
+            status = 'failed'
+          }
+        }
+        applied.push({ id: fix.id, status, description: fix.description, command: fix.command })
+      }
+      if (json) printJson(fixes ? { ...data, fixes: applied } : data)
+      if (applied.some(fix => fix.status === 'failed')) process.exitCode = 1
+      if (needsConfirmation) {
+        writeCliError('Irasi muvelethez --yes szukseges nem-interaktiv modban.', { json, code: 'confirmation_required' })
+        process.exitCode = 2
+      }
       // Let piped stdout drain before the process exits.
-      if (failed.length) process.exitCode = 1
+      if (failed.length && !needsConfirmation) process.exitCode = 1
     })
 
   // version ──────────────────────────────────────────────────────────────────

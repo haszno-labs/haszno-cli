@@ -46,6 +46,7 @@ import {
   type ResolveAdminOpts,
 } from '../client/admin-config.js'
 import { failCli } from '../client/cli-error.js'
+import { docsUrl, isReadMethod, lostWriteError, uncertainWrite } from '../client/error.js'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -88,9 +89,16 @@ export async function adminFetch(
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
   } catch (e) {
-    throw new Error(`Nem sikerült elérni: ${conn.baseUrl} — ${e instanceof Error ? e.message : e}`)
+    const message = `Nem sikerült elérni: ${conn.baseUrl} — ${e instanceof Error ? e.message : e}`
+    throw new Error(isReadMethod(method) ? message : uncertainWrite(message))
   }
-  const text = await res.text()
+  let text: string
+  try {
+    text = await res.text()
+  } catch (e) {
+    if (!isReadMethod(method)) throw lostWriteError(e)
+    throw e
+  }
   let json: unknown = null
   try { if (text) json = JSON.parse(text) } catch { /* not JSON */ }
   return { status: res.status, json, text }
@@ -124,12 +132,14 @@ function assertOk(
   const apiMsg = r.json && typeof r.json === 'object' && r.json !== null
     ? (r.json as Record<string, unknown>)['error'] ?? (r.json as Record<string, unknown>)['message']
     : undefined
-  const detail = typeof apiMsg === 'string' ? apiMsg : r.text.slice(0, 300)
+  let detail = typeof apiMsg === 'string' ? apiMsg : r.text.slice(0, 300)
+  const docs = docsUrl((r.json as Record<string, unknown> | null)?.['docs'])
+  if (r.status >= 500 && !isReadMethod(method)) detail = uncertainWrite(detail)
   const prefix = `${method} ${path} → ${r.status}`
   if (r.status === 401 || r.status === 403) {
-    failCli(`${prefix}: ${detail}\nEllenőrizd az admin tokent: haszno admin whoami`, 2, { code: 'unauthenticated' })
+    failCli(`${prefix}: ${detail}\nEllenőrizd az admin tokent: haszno admin whoami`, 2, { code: 'unauthenticated', docs })
   }
-  failCli(`${prefix}: ${detail}`, 1)
+  failCli(`${prefix}: ${detail}`, 1, { docs })
 }
 
 // ── Output helpers ────────────────────────────────────────────────────────────

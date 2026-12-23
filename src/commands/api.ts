@@ -164,6 +164,36 @@ export function extractServerPrefix(spec: OpenApiSpec): string {
   }
 }
 
+/**
+ * Agents often pass the full path (/api/agent/products), while the spec lists it without the server prefix.
+ * Strips the prefix, so the endpoint is found with its real risk level and is not prefixed twice.
+ */
+export function toSpecPath(spec: OpenApiSpec, path: string): string {
+  const server = extractServerPrefix(spec)
+  if (!/^\/api(\/|$)/.test(server)) return path
+  // Repeated, because the request would drop a doubled prefix too.
+  for (;;) {
+    const prefix = [server, '/api/v1', '/api'].find((p) => path.startsWith(p + '/'))
+    if (!prefix) return path
+    path = path.slice(prefix.length)
+  }
+}
+
+/**
+ * False for spellings the URL parser or the server rewrites ("..", "//", "\\", "?", "#", control characters):
+ * the risk level would be looked up for a different path than the one that is called.
+ */
+export function isPlainPath(path: string): boolean {
+  if (!path.startsWith('/') || path.includes('//')) return false
+  // Template braces and accented letters are only escaped, never resolved to another path.
+  const probe = path.replace(/[{}]|[^\x00-\x7f]/g, 'x')
+  try {
+    return new URL(probe, 'https://haszno.com').pathname === probe
+  } catch {
+    return false
+  }
+}
+
 /** Derive risk level for an operation, defaulting gracefully when x-haszno-risk is absent. */
 export function deriveRisk(method: string, op: OpenApiOperation): RiskLevel {
   if (op['x-haszno-risk']) return op['x-haszno-risk']
@@ -335,7 +365,7 @@ export async function cmdApiDescribe(
 ): Promise<void> {
   const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig })
   const entries = specEntries(spec)
-  const match = findEntry(entries, method, path)
+  const match = findEntry(entries, method, toSpecPath(spec, path))
 
   if (!match) {
     const message = `Ismeretlen végpont: ${method.toUpperCase()} ${path}`
@@ -393,6 +423,11 @@ export async function cmdApiCall(
   const isTtyFn = opts._isTTY ?? isTTY
   const askFn = opts._askConfirm ?? askConfirm
 
+  if (!isPlainPath(path)) {
+    failCli('Érvénytelen útvonal: teljes, egyszerű alak kell (pl. /network/products). A lekérdezési paramétereket a --query kapcsolóval add meg.', 1,
+      { json: opts.json, code: 'invalid_input' })
+  }
+
   // Fetch spec; allow missing (old server), but warn
   let entry: SpecEntry | null = null
   let pathParams: Record<string, string> = {}
@@ -402,6 +437,7 @@ export async function cmdApiCall(
   try {
     const spec = await fetchSpec({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, _fetch: opts._fetch, _readConfig: opts._readConfig })
     serverPrefix = extractServerPrefix(spec)
+    path = toSpecPath(spec, path)
     const entries = specEntries(spec)
     const match = findEntry(entries, method, path)
     if (match) {
