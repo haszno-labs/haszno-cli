@@ -144,7 +144,7 @@ haszno shop reservations
 
 | Command | Description |
 |---|---|
-| `haszno login` | Log in with e-mail + password; saves token |
+| `haszno login` | Approve in the browser; creates and saves a token (`--password`: e-mail + password, `--read-only`) |
 | `haszno logout` | Remove saved token |
 | `haszno whoami` | Show current user info |
 | `haszno shop categories` | Browse ad categories and required attributes |
@@ -194,6 +194,7 @@ haszno shop reservations
 | `haszno shop partner syndications remove <adId>` | Remove a syndication |
 | `haszno shop moderation list` | List moderation decisions on your ads |
 | `haszno shop moderation appeal <id>` | Appeal a moderation decision (--reason) |
+| `haszno tokens create --name <name> [--write]` | Ask for a new API key; the owner approves in the browser. Agents can run it too |
 | `haszno tokens list` | List active API tokens (session auth required) |
 | `haszno tokens revoke <id>` | Revoke an API token (session auth required) |
 | `haszno logout` | Revoke token server-side and remove from local config |

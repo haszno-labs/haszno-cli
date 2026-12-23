@@ -173,7 +173,7 @@ haszno shop reservations
 
 | Parancs | Leírás |
 |---|---|
-| `haszno login` | Bejelentkezés e-mail + jelszóval; token mentése |
+| `haszno login` | Jóváhagyás a böngészőben; token létrehozása és mentése (`--password`: e-mail + jelszó, `--read-only`) |
 | `haszno logout` | Mentett token törlése |
 | `haszno whoami` | Aktuális felhasználó megjelenítése |
 | `haszno shop categories` | Kategóriák és kötelező attribútumok böngészése |
@@ -216,6 +216,7 @@ haszno shop reservations
 | `haszno shop draft clear` | Vázlat törlése |
 | `haszno shop post --remove-bg` | Hirdetés feladása háttéreltávolítással |
 | `haszno shop post-bulk <forrás>` | Tömeges feladás CSV-ből vagy könyvtárból (--dry-run, --yes) |
+| `haszno tokens create --name <név> [--write]` | Új API-kulcs kérése; a tulajdonos a böngészőben hagyja jóvá. AI-ügynök is indíthatja |
 | `haszno tokens list` | Aktív API-tokenek listázása (session-hitelesítés) |
 | `haszno tokens revoke <id>` | API-token visszavonása (session-hitelesítés) |
 | `haszno logout` | Mentett token visszavonása a szerveren és törlése helyben |
