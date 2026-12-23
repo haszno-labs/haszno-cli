@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import {
   CliExit,
+  closest,
   commandDiagnosticOutcome,
+  commandNames,
   configureCliErrors,
   configureCommandErrors,
   deferCliExit,
@@ -12,8 +14,9 @@ import {
   redactSecrets,
   registerAdsCommands,
   reportCliInvocation,
+  shellQuote,
   writeCliError
-} from "./chunk-FSDDIXDC.js";
+} from "./chunk-ZXAJWHZI.js";
 import {
   CLI_VERSION,
   HasznoApiError,
@@ -32,7 +35,7 @@ import {
   request,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-ARGYYV4O.js";
+} from "./chunk-R7OOQYXW.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -3299,7 +3302,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-V7AIPFLT.js");
+        const { post: httpPost } = await import("./http-UZBWAISM.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -3389,12 +3392,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
-    const { isShopToken: isShopToken2 } = await import("./http-V7AIPFLT.js");
+    const { isShopToken: isShopToken2 } = await import("./http-UZBWAISM.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-V7AIPFLT.js");
+        const { get: httpGet } = await import("./http-UZBWAISM.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson3(me);
@@ -3572,7 +3575,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-V7AIPFLT.js");
+      const { get: httpGet } = await import("./http-UZBWAISM.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(me);
@@ -3768,7 +3771,7 @@ ${fix.detail ? `${fix.detail}
   const tokens = program2.command("tokens").description("API tokenek kezel\xE9se");
   tokens.command("list").description("Akt\xEDv API tokenek list\xE1ja (session-alap\xFA hiteles\xEDt\xE9s sz\xFCks\xE9ges)").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-V7AIPFLT.js");
+      const { get: httpGet } = await import("./http-UZBWAISM.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(items);
@@ -3811,7 +3814,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-V7AIPFLT.js");
+      const { del: httpDel } = await import("./http-UZBWAISM.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson3(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -10742,15 +10745,34 @@ function options(command) {
     ...option.argChoices && { choices: option.argChoices }
   }));
 }
+function correctPath(from, path2) {
+  let target2 = from;
+  const names = [];
+  for (const part of path2) {
+    const name = target2 && closest(part, commandNames(target2));
+    if (!name) return void 0;
+    names.push(name);
+    target2 = target2?.commands.find((child) => child.name() === name);
+  }
+  return names;
+}
 function registerHelpCommands(program2) {
   program2.addHelpText("before", () => "Kezd\xE9shez: haszno help\nAgenteknek: haszno help --json\n");
   program2.command("help [command...]").description("Gyors \xFAtmutat\xF3 \xE9s parancss\xFAg\xF3; agenteknek: --json").action((path2, _opts, cmd) => {
     const json = cmd.optsWithGlobals().json === true;
     const canonical = [];
     let target2 = program2;
-    for (const part of path2) {
+    for (const [index, part] of path2.entries()) {
       const next = visibleCommands(target2).find((child) => child.name() === part || child.aliases().includes(part));
-      if (!next) failCli("Ismeretlen parancs a s\xFAg\xF3ban. A parancslist\xE1hoz futtasd: haszno help", 2);
+      if (!next) {
+        const rest = correctPath(target2, path2.slice(index));
+        const fixed = rest && ["haszno", "help", ...canonical, ...rest, ...json ? ["--json"] : []];
+        failCli(
+          "Ismeretlen parancs a s\xFAg\xF3ban. A parancslist\xE1hoz futtasd: haszno help",
+          2,
+          { hint: fixed ? `Erre gondolt\xE1l? Futtasd: ${fixed.map(shellQuote).join(" ")}` : void 0 }
+        );
+      }
       canonical.push(next.name());
       target2 = next;
     }
