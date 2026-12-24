@@ -532,12 +532,12 @@ export function registerAccountCommands(
           } else {
             process.stdout.write('Kapcsolat:\n')
             printKv([['API:', health.ok ? 'OK' : 'HIBA']])
-            process.stdout.write('\nArazasi beallitasok:\n')
+            process.stdout.write('\nÁrazási beállítások:\n')
             printKv([
-              ['Alacınzas (undercutPct):', `${settings.undercutPct}%`],
+              ['Alákínálás (undercutPct):', `${settings.undercutPct}%`],
               ['Min. haszon (minMarginPct):', `${settings.minMarginPct}%`],
-              ['AFA (vatPct):', `${settings.vatPct}%`],
-              ['Automatizmus:', settings.automationPaused ? 'szunet' : 'aktiv'],
+              ['ÁFA (vatPct):', `${settings.vatPct}%`],
+              ['Automatizmus:', settings.automationPaused ? 'szünetel' : 'aktív'],
             ])
           }
         }
@@ -549,7 +549,7 @@ export function registerAccountCommands(
   // stats ────────────────────────────────────────────────────────────────────
   account
     .command('stats')
-    .description('Iranyitopult osszefoglalo / dashboard product & order counts')
+    .description('Irányítópult összefoglaló / dashboard product & order counts')
     .action(async (_opts: Record<string, unknown>, cmd: Command) => {
       try {
         const stats = await client.stats.get()
@@ -631,19 +631,19 @@ export function registerAccountCommands(
   // settings (view; also parent for update) ─────────────────────────────────
   const settingsCmd = account
     .command('settings')
-    .description('Arazasi beallitasok megtekintese / show current pricing settings')
+    .description('Árazási beállítások megtekintése / show current pricing settings')
     .action(async (_opts: Record<string, unknown>, cmd: Command) => {
       try {
         const s = await client.settings.get()
         if (getJsonFlag(cmd)) {
           printJson(s)
         } else {
-          process.stdout.write('Arazasi beallitasok:\n')
+          process.stdout.write('Árazási beállítások:\n')
           printKv([
-            ['Alacınzas (undercutPct):', `${s.undercutPct}%`],
+            ['Alákínálás (undercutPct):', `${s.undercutPct}%`],
             ['Min. haszon (minMarginPct):', `${s.minMarginPct}%`],
-            ['AFA (vatPct):', `${s.vatPct}%`],
-            ['Automatizmus:', s.automationPaused ? 'szunet' : 'aktiv'],
+            ['ÁFA (vatPct):', `${s.vatPct}%`],
+            ['Automatizmus:', s.automationPaused ? 'szünetel' : 'aktív'],
           ])
         }
       } catch (err) {
@@ -653,10 +653,10 @@ export function registerAccountCommands(
 
   settingsCmd
     .command('update')
-    .description('Arazasi beallitasok frissitese (irasi muvelet)')
-    .option('--undercut-pct <n>', 'Alacınzasi szazalek (pl. 2 = 2%-kal ar ala)')
+    .description('Árazási beállítások frissítése (írási művelet)')
+    .option('--undercut-pct <n>', 'Alákínálás százaléka (pl. 2 = 2%-kal a piaci ár alá)')
     .option('--min-margin-pct <n>', 'Minimalis haszon % (pl. 10)')
-    .option('--vat-pct <n>', 'AFA % (pl. 27)')
+    .option('--vat-pct <n>', 'ÁFA % (pl. 27)')
     .option('--yes', 'Megerosites keres nelkul / skip confirmation')
     .action(async (
       opts: { undercutPct?: string; minMarginPct?: string; vatPct?: string; yes?: boolean },
@@ -688,7 +688,7 @@ export function registerAccountCommands(
           failCli('Irasi muvelethez --yes szukseges nem-interaktiv modban.', 2, { code: 'confirmation_required' })
           return
         }
-        const ok = await askConfirm('Biztosan frissited az arazasi beallitasokat?')
+        const ok = await askConfirm('Biztosan frissíted az árazási beállításokat?')
         if (!ok) {
           process.stdout.write('Megszakitva.\n')
           exitCli(0)
