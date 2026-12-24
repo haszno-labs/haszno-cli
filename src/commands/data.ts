@@ -1,6 +1,6 @@
 /**
  * CLI commands — SEO and market data (Haszno Data API, /api/data/v1/*).
- * Everything only reads, except `data watch add|remove|settings`.
+ * Everything only reads, except `data check` (starts a page check) and `data watch add|remove|settings`.
  *
  *   haszno data keyword|results|related|trend|seasonality|history|first-place|ai-shops <keyword>
  *   haszno data domain|domain-keywords|backlinks|competitors|audit|company|ai-domain <domain>
@@ -14,12 +14,17 @@
  *   haszno data price-gaps
  *   haszno data usage
  *   haszno data watch list|events|add|remove|settings
+ *   haszno data check <url>
+ *   haszno data task <id>
  *
  * Exit codes: 0 OK, 1 runtime error (also when there is no measurement), 2 usage error.
  */
+import { randomUUID } from 'node:crypto'
 import type { Command } from 'commander'
 import { failCli } from '../client/cli-error.js'
+import { HasznoApiError } from '../client/error.js'
 import { del, get, post, put, type HttpOptions } from '../client/http.js'
+import { localDateTime } from '../client/time.js'
 
 type Option = 'limit' | 'country' | 'days' | 'offset' | 'city' | 'category' | 'sort' | 'group'
 interface DataCommand {
@@ -98,12 +103,28 @@ const MAX_ROWS = 100
 /** Names and titles come from scraped pages: no control characters may reach the terminal. */
 const clean = (v: string) => v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ')
 
-function cell(v: unknown): string {
+const IDENTIFIER = /Id$|(^|_)([Ii]ds?|[Ee]ans?|gtin|years?|days?)$/
+const COORDINATE = /^(lat|lng|lon|latitude|longitude)$/i
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/
+
+function number(v: number, key: string): string {
+  if (IDENTIFIER.test(key)) return String(v)
+  // hu-HU leaves four-digit numbers ungrouped by default; the ES2022 types do not know 'always'.
+  return v.toLocaleString('hu-HU', { maximumFractionDigits: COORDINATE.test(key) ? 5 : 2, useGrouping: 'always' as unknown as boolean })
+}
+
+function cell(v: unknown, key = ''): string {
   if (v === null || v === undefined) return '–'
-  if (typeof v === 'number') return v.toLocaleString('hu-HU', { maximumFractionDigits: 2 })
+  if (typeof v === 'number') return number(v, key)
   if (typeof v === 'boolean') return v ? 'igen' : 'nem'
-  if (typeof v === 'string') return clean(v)
-  if (Array.isArray(v) && v.every((x) => typeof x !== 'object')) return clean(v.join(', '))
+  if (typeof v === 'string') {
+    const time = ISO_TIMESTAMP.test(v) ? new Date(v) : undefined
+    return time && !Number.isNaN(time.getTime()) ? localDateTime(time) : clean(v)
+  }
+  if (Array.isArray(v) && v.every((x) => typeof x !== 'object')) {
+    // A comma is the decimal mark of numbers, so they are separated by semicolons.
+    return v.map((x) => cell(x, key)).join(v.some((x) => typeof x === 'number') ? '; ' : ', ')
+  }
   return clean(JSON.stringify(v))
 }
 
@@ -119,7 +140,7 @@ export function formatData(data: unknown, indent = '', blocks = false): string {
     // The address goes last and stays whole, so that it can be opened.
     const found = [...new Set(rows.flatMap(Object.keys))]
     const keys = [...found.filter((k) => k !== 'url').slice(0, 13), ...found.filter((k) => k === 'url')]
-    const lines = [keys, ...rows.map((r) => keys.map((k) => cell(r[k])))]
+    const lines = [keys, ...rows.map((r) => keys.map((k) => cell(r[k], k)))]
       .map((line) => line.map((v, i) => (v.length > 48 && keys[i] !== 'url' ? v.slice(0, 47) + '…' : v)))
     const widths = keys.map((_, i) => Math.max(...lines.map((line) => line[i]!.length)))
     const table = lines.map((line) => indent + line.map((v, i) => v.padEnd(widths[i]!)).join('  ').trimEnd())
@@ -129,11 +150,46 @@ export function formatData(data: unknown, indent = '', blocks = false): string {
   if (!isRow(data)) return indent + cell(data)
   return Object.entries(data).map(([key, v]) => {
     const nested = (isRow(v) && Object.keys(v).length > 0) || (Array.isArray(v) && v.some(isRow))
-    return nested ? `${indent}${clean(key)}:\n${formatData(v, indent + '  ', blocks)}` : `${indent}${clean(key)}: ${cell(v)}`
+    return nested ? `${indent}${clean(key)}:\n${formatData(v, indent + '  ', blocks)}` : `${indent}${clean(key)}: ${cell(v, key)}`
   }).join('\n')
 }
 
+const CSV_LISTS = ['items', 'offers', 'results', 'history', 'listings', 'monthly']
+const isTable = (v: unknown): v is Record<string, unknown>[] => Array.isArray(v) && v.every(isRow)
+
+/** One CSV field (RFC 4180). The text comes from scraped pages: it must not run as a spreadsheet formula. */
+function csvField(v: unknown): string {
+  if (v === null || v === undefined) return ''
+  let text = typeof v === 'object' ? JSON.stringify(v) : String(v)
+  text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '')
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`
+  // The semicolon too: Hungarian spreadsheets split at it, and the rest could start a formula.
+  return /[",;\t\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+const csvLines = (lines: unknown[][]) => lines.map((line) => line.map(csvField).join(',') + '\r\n').join('')
+
+/** The main list of an answer as CSV; an answer without a list as key,value lines. */
+export function formatCsv(data: unknown): string {
+  let list: unknown[] | undefined = Array.isArray(data) ? data : undefined
+  if (isRow(data)) {
+    const named = CSV_LISTS.map((key) => data[key]).find(isTable)
+    const others = Object.values(data).filter((v): v is Record<string, unknown>[] => isTable(v) && v.length > 0)
+    list = named ?? (others.length === 1 ? others[0] : undefined)
+  }
+  if (!list) {
+    return isRow(data) ? csvLines([['key', 'value'], ...Object.entries(data)]) : csvLines([['value'], [data]])
+  }
+  if (!list.length) return ''
+  if (!isTable(list)) return csvLines([['value'], ...list.map((v) => [v])])
+  const keys = [...new Set(list.flatMap(Object.keys))]
+  return csvLines([keys, ...list.map((row) => keys.map((key) => row[key]))])
+}
+
 interface DataAnswer { source?: string; cost?: number; data?: unknown }
+interface TaskInfo { id: string; status: string; [key: string]: unknown }
+interface TaskAnswer extends DataAnswer { task?: TaskInfo; code?: string; message?: string }
+type Output = { json: boolean; csv: boolean }
 
 function wholeNumber(value: string, name: string, min: number, max: number, json: boolean): string {
   if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) {
@@ -151,14 +207,20 @@ async function readStdin(): Promise<string> {
 
 const isJson = (cmd: Command) => cmd.optsWithGlobals<{ json?: boolean }>().json === true
 
+const outputOf = (cmd: Command): Output => ({ json: isJson(cmd), csv: cmd.optsWithGlobals<{ csv?: boolean }>().csv === true })
+const sourceLine = (source: unknown, cost: unknown) => `Forrás: ${cell(source)} · ${cell(cost)} kredit\n`
+
 /** Sends the request and prints the answer envelope; `pick` narrows the data shown. */
-async function show(json: boolean, send: () => Promise<DataAnswer>, pick: (data: unknown) => unknown = (data) => data, blocks = false): Promise<void> {
+async function show(out: Output, send: () => Promise<DataAnswer>, pick: (data: unknown) => unknown = (data) => data, blocks = false): Promise<void> {
   try {
     const { source, cost, data } = await send()
-    if (json) process.stdout.write(JSON.stringify({ source, cost, data: pick(data) }, null, 2) + '\n')
-    else process.stdout.write(`${formatData(pick(data), '', blocks)}\n\nForrás: ${cell(source)} · ${cell(cost)} kredit\n`)
+    if (out.json) process.stdout.write(JSON.stringify({ source, cost, data: pick(data) }, null, 2) + '\n')
+    else if (out.csv) {
+      process.stdout.write(formatCsv(pick(data)))
+      process.stderr.write(sourceLine(source, cost))
+    } else process.stdout.write(`${formatData(pick(data), '', blocks)}\n\n${sourceLine(source, cost)}`)
   } catch (error) {
-    failCli(error, 1, { json })
+    failCli(error, 1, { json: out.json })
   }
 }
 
@@ -170,7 +232,7 @@ function registerWatchCommands(data: Command, httpOpts: HttpOptions): void {
   const watch = data.command('watch').description('Árfigyelés vonalkód alapján (nem használ kreditet; a módosításhoz write kulcs kell)')
 
   watch.command('list').description('A figyelt termékek és a beállítások')
-    .action((_options: object, cmd: Command) => show(isJson(cmd), () => get<DataAnswer>(base, httpOpts)))
+    .action((_options: object, cmd: Command) => show(outputOf(cmd), () => get<DataAnswer>(base, httpOpts)))
 
   watch.command('events').description('Az árfigyelés eseményei')
     .option(...OPTIONS.limit)
@@ -181,7 +243,7 @@ function registerWatchCommands(data: Command, httpOpts: HttpOptions): void {
       if (options.limit !== undefined) query.set('limit', wholeNumber(options.limit, 'limit', 1, 100, json))
       if (options.offset !== undefined) query.set('offset', wholeNumber(options.offset, 'offset', 0, 999_999, json))
       const suffix = query.size ? `?${query}` : ''
-      return show(json, () => get<DataAnswer>(`${base}/events${suffix}`, httpOpts))
+      return show(outputOf(cmd), () => get<DataAnswer>(`${base}/events${suffix}`, httpOpts))
     })
 
   watch.command('add').description('Vonalkódok figyelése (egyszerre 1–500)')
@@ -189,7 +251,7 @@ function registerWatchCommands(data: Command, httpOpts: HttpOptions): void {
     .action((values: string[], _options: object, cmd: Command) => {
       const json = isJson(cmd)
       const eans = barcodes(values, 500, json)
-      return show(json, () => post<DataAnswer>(base, { eans }, httpOpts))
+      return show(outputOf(cmd), () => post<DataAnswer>(base, { eans }, httpOpts))
     })
 
   watch.command('remove').description('Egy vonalkód figyelésének megszüntetése')
@@ -199,7 +261,7 @@ function registerWatchCommands(data: Command, httpOpts: HttpOptions): void {
       const ean = value.trim()
       // Digits only: the value becomes part of the path.
       if (!/^\d+$/.test(ean)) failCli('A vonalkód csak számjegyekből állhat.', 2, { json, code: 'invalid_input' })
-      return show(json, () => del<DataAnswer>(`${base}/${ean}`, httpOpts))
+      return show(outputOf(cmd), () => del<DataAnswer>(`${base}/${ean}`, httpOpts))
     })
 
   watch.command('settings').description('Értesítési beállítások; kapcsoló nélkül kiírja őket')
@@ -215,20 +277,117 @@ function registerWatchCommands(data: Command, httpOpts: HttpOptions): void {
         failCli('A --postback https:// kezdetű cím vagy none legyen.', 2, { json, code: 'invalid_option' })
       }
       if (email === undefined && postback === undefined) {
-        return show(json, () => get<DataAnswer>(base, httpOpts), settingsOf)
+        return show(outputOf(cmd), () => get<DataAnswer>(base, httpOpts), settingsOf)
       }
       // A setting left out of the body keeps its value on the server.
       const body = {
         ...(email !== undefined && { email: email === 'on' }),
         ...(postback !== undefined && { postback_url: postback === 'none' ? null : postback }),
       }
-      return show(json, () => put<DataAnswer>(`${base}/settings`, body, httpOpts))
+      return show(outputOf(cmd), () => put<DataAnswer>(`${base}/settings`, body, httpOpts))
+    })
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+const running = (status: string) => status === 'queued' || status === 'running'
+const laterLine = (id: string) => `haszno data task ${id}`
+
+/** Prints a task answer; a failed task is an error. `cost` is what starting it took. */
+function showTask(out: Output, answer: TaskAnswer, cost: unknown = answer.cost): void {
+  const { source, task, data } = answer
+  if (!task) return failCli('A szerver nem adott feladatot a válaszban.', 1, { json: out.json })
+  if (task.status === 'failed') {
+    return failCli(answer.message ?? 'A feladat végrehajtása sikertelen.', 1, {
+      json: out.json, code: answer.code ?? 'task_failed', hint: 'A sikertelen feladat kreditje visszajár.',
+    })
+  }
+  if (out.json) process.stdout.write(JSON.stringify({ source, cost, task, data }, null, 2) + '\n')
+  else if (out.csv) {
+    process.stdout.write(formatCsv(data ?? task))
+    process.stderr.write(sourceLine(source, cost))
+  } else process.stdout.write(`${formatData(data == null ? { task } : { task, data })}\n\n${sourceLine(source, cost)}`)
+  // Starting a check never brings the result, not even of a cached one.
+  if (running(task.status) || data == null) process.stderr.write(`Később így olvasható ki: ${laterLine(task.id)}\n`)
+}
+
+/** `haszno data check` and `data task`: page checks run as tasks on the server. */
+function registerTaskCommands(data: Command, httpOpts: HttpOptions): void {
+  const read = (id: string, opts: HttpOptions) => get<TaskAnswer>(`/api/data/v1/tasks/${encodeURIComponent(id)}`, opts)
+
+  data.command('task').description('Egy feladat (pl. oldalellenőrzés) állapota és eredménye (0 kredit)')
+    .argument('<id>')
+    .action(async (value: string, _options: object, cmd: Command) => {
+      const out = outputOf(cmd)
+      const id = value.trim()
+      // The value becomes part of the path.
+      if (!/^[A-Za-z0-9-]+$/.test(id)) failCli('Érvénytelen feladatazonosító.', 2, { json: out.json, code: 'invalid_input' })
+      let answer: TaskAnswer
+      try {
+        answer = await read(id, httpOpts)
+      } catch (error) {
+        return failCli(error, 1, { json: out.json })
+      }
+      showTask(out, answer)
+    })
+
+  data.command('check').description('Friss oldalellenőrzést indít egy URL-re és megvárja (1 kredit, write kulcs kell)')
+    .argument('<url>')
+    .option('--timeout <mp>', 'legfeljebb ennyi másodpercig vár (1–3600)', '120')
+    .option('--no-wait', 'csak elindítja, nem várja meg')
+    .action(async (url: string, options: { timeout: string; wait: boolean }, cmd: Command) => {
+      const out = outputOf(cmd)
+      const seconds = Number(wholeNumber(options.timeout, 'timeout', 1, 3600, out.json))
+      let started: TaskAnswer
+      try {
+        // The key makes a repeat safe: a lost answer is not charged twice.
+        started = await post<TaskAnswer>('/api/data/v1/on-page/page/task_post', { url: url.trim() }, { ...httpOpts, idempotencyKey: randomUUID() })
+      } catch (error) {
+        return failCli(error, 1, { json: out.json })
+      }
+      const task = started.task
+      if (!options.wait || !task) return showTask(out, started)
+
+      // At once: the check is paid for, and an interrupted wait must not lose its id.
+      const later = laterLine(task.id)
+      process.stderr.write(out.json ? JSON.stringify({ task_id: task.id, read: later }) + '\n' : `Elindult. Ha megszakad, így olvasható ki: ${later}\n`)
+      const deadline = Date.now() + seconds * 1000
+      let status = task.status
+      // A cached task is done at once.
+      let pause = running(status) ? 2000 : 0
+      for (;;) {
+        const left = deadline - Date.now()
+        if (left <= 0) break
+        await sleep(Math.min(pause, left))
+        pause = Math.min(pause * 2 || 2000, 10_000)
+        let answer: TaskAnswer
+        try {
+          const timeoutMs = Math.max(1000, Math.min(30_000, deadline - Date.now()))
+          answer = await read(task.id, { ...httpOpts, retry: false, timeoutMs })
+        } catch (error) {
+          // The task is paid for: a passing failure must not lose it.
+          if (!(error instanceof HasznoApiError) || error.status === 429 || error.status >= 500) continue
+          return failCli(error, 1, { json: out.json })
+        }
+        status = answer.task?.status ?? status
+        if (!running(status)) return showTask(out, answer, started.cost)
+      }
+      failCli(`A feladat ${seconds} mp alatt nem készült el (állapot: ${status}). Azonosító: ${task.id}`, 1, {
+        json: out.json, code: 'task_timeout', hint: `Később így olvasható ki: ${later}`,
+      })
     })
 }
 
 export function registerDataCommands(program: Command, httpOpts: HttpOptions, stdin: () => Promise<string> = readStdin): void {
   const group = program.command('data')
     .description('SEO- és piaci adatok: kulcsszavak, versenytársak, linkek, árak, AI-ajánlások (Data API-kreditet használ)')
+    .option('--csv', 'a válasz fő listája CSV-ben a stdout-ra (a forrás és a költség a stderr-re)')
+  // Refused before the request: it would cost credits.
+  group.hook('preAction', (_group, action) => {
+    const { csv, json, fields } = action.optsWithGlobals<{ csv?: boolean; json?: boolean; fields?: string }>()
+    if (csv && (json || fields !== undefined)) {
+      failCli('A --csv nem használható együtt a --json vagy a --fields kapcsolóval.', 2, { json: json === true, code: 'invalid_option' })
+    }
+  })
 
   for (const def of COMMANDS) {
     const sub = group.command(def.name).description(`${def.about} (${def.cost} kredit)`)
@@ -259,8 +418,9 @@ export function registerDataCommands(program: Command, httpOpts: HttpOptions, st
       }
       const suffix = query.size ? `?${query}` : ''
       const send = def.once ? { ...httpOpts, retry: false as const } : httpOpts
-      await show(json, () => get<DataAnswer>(`/api/data/v1${def.path}${suffix}`, send), undefined, def.blocks)
+      await show(outputOf(cmd), () => get<DataAnswer>(`/api/data/v1${def.path}${suffix}`, send), undefined, def.blocks)
     })
   }
   registerWatchCommands(group, httpOpts)
+  registerTaskCommands(group, httpOpts)
 }

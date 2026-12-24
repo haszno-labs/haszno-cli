@@ -10,13 +10,14 @@ import {
   exitCli,
   failCli,
   invocationResult,
+  localDateTime,
   redactGitHubTokens,
   redactSecrets,
   registerAdsCommands,
   reportCliInvocation,
   shellQuote,
   writeCliError
-} from "./chunk-YSEL4IGE.js";
+} from "./chunk-4MMYHHPL.js";
 import {
   CLI_VERSION,
   HasznoApiError,
@@ -35,7 +36,7 @@ import {
   request,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-WHOZBN2E.js";
+} from "./chunk-LT24C4IK.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -1925,7 +1926,7 @@ function abortableSleep(ms, signal) {
 }
 var safe = (value) => stripVTControlCharacters(String(value)).replace(/[\p{Cc}\p{Cf}]/gu, " ");
 var temporary = (error) => !(error instanceof HasznoApiError) || error.status === 429 || error.status >= 500;
-async function watchOrders(client2, intervalMs, json, sleep) {
+async function watchOrders(client2, intervalMs, json, sleep2) {
   const stop = new AbortController();
   const onSignal = () => stop.abort();
   process.once("SIGINT", onSignal);
@@ -1963,7 +1964,7 @@ async function watchOrders(client2, intervalMs, json, sleep) {
         process.stderr.write(`A lek\xE9r\xE9s nem siker\xFClt (${reason}). \xDAjra ${Math.round(delay / 1e3)} m\xE1sodperc m\xFAlva.
 `);
       }
-      await sleep(delay, stop.signal);
+      await sleep2(delay, stop.signal);
     }
   } finally {
     process.removeListener("SIGINT", onSignal);
@@ -1971,7 +1972,7 @@ async function watchOrders(client2, intervalMs, json, sleep) {
   }
 }
 var VALID_STATUSES = ["received", "forwarded", "shipped", "error"];
-function registerOrdersCommands(program2, client2, { watchClient = client2, sleep = abortableSleep } = {}) {
+function registerOrdersCommands(program2, client2, { watchClient = client2, sleep: sleep2 = abortableSleep } = {}) {
   const orders = program2.command("orders").description("Rendel\xE9sek kezel\xE9se");
   orders.command("list").description("Az utols\xF3 50 rendel\xE9s list\xE1z\xE1sa").option(
     "--status <\xE1llapot>",
@@ -2000,7 +2001,7 @@ function registerOrdersCommands(program2, client2, { watchClient = client2, slee
     if (!/^\d+$/.test(opts.interval) || seconds < MIN_INTERVAL_S || seconds > 86400) {
       failCli(`Hiba: az --interval ${MIN_INTERVAL_S} \xE9s 86400 k\xF6z\xF6tti eg\xE9sz sz\xE1m.`, 2);
     }
-    await watchOrders(watchClient, seconds * 1e3, isJsonMode3(cmd), sleep);
+    await watchOrders(watchClient, seconds * 1e3, isJsonMode3(cmd), sleep2);
   });
   orders.command("show <id>").description("Egy rendel\xE9s r\xE9szletes adatai t\xE9telekkel \xE9s esem\xE9nynapl\xF3val").action(async (idStr, _opts, cmd) => {
     const id = parseInt(idStr, 10);
@@ -3397,7 +3398,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-BIRWR6KE.js");
+        const { post: httpPost } = await import("./http-Q47E2FUI.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -3501,12 +3502,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
-    const { isShopToken: isShopToken2 } = await import("./http-BIRWR6KE.js");
+    const { isShopToken: isShopToken2 } = await import("./http-Q47E2FUI.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-BIRWR6KE.js");
+        const { get: httpGet } = await import("./http-Q47E2FUI.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson3(me);
@@ -3684,7 +3685,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-BIRWR6KE.js");
+      const { get: httpGet } = await import("./http-Q47E2FUI.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(me);
@@ -3883,7 +3884,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-BIRWR6KE.js");
+      const { get: httpGet } = await import("./http-Q47E2FUI.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(items);
@@ -3926,7 +3927,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-BIRWR6KE.js");
+      const { del: httpDel } = await import("./http-Q47E2FUI.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson3(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -9241,12 +9242,14 @@ import { stripVTControlCharacters as stripVTControlCharacters2 } from "util";
 function terminalText(value) {
   return typeof value === "string" ? stripVTControlCharacters2(value).replace(/[\p{Cc}\p{Cf}]/gu, "") : "";
 }
+var LIMIT = ["--limit <n>", "Tal\xE1latok sz\xE1ma (1\u20135, alap\xE9rtelmezett: 3)", (value) => {
+  if (!/^[1-5]$/.test(value)) throw new InvalidArgumentError2("A limit 1 \xE9s 5 k\xF6z\xF6tti eg\xE9sz sz\xE1m.");
+  return Number(value);
+}];
 function registerCapabilityCommands(program2, httpOpts) {
-  program2.command("capabilities").description("Haszno k\xE9pess\xE9gek keres\xE9se feladat alapj\xE1n").command("search <query>").description("Javasolt MCP-eszk\xF6z, CLI-parancs, sz\xFCks\xE9ges jogosults\xE1g \xE9s kock\xE1zat").option("--limit <n>", "Tal\xE1latok sz\xE1ma (1\u20135, alap\xE9rtelmezett: 3)", (value) => {
-    if (!/^[1-5]$/.test(value)) throw new InvalidArgumentError2("A limit 1 \xE9s 5 k\xF6z\xF6tti eg\xE9sz sz\xE1m.");
-    return Number(value);
-  }).action(async (query, opts, cmd) => {
-    const json = cmd.optsWithGlobals().json === true;
+  const run2 = async (query, cmd) => {
+    const opts = cmd.optsWithGlobals();
+    const json = opts.json === true;
     const q = query.trim();
     if (!q || q.length > 160) return failCli("A keres\xE9s 1\u2013160 karakter lehet.", 2, { json });
     const params = new URLSearchParams({ q });
@@ -9283,7 +9286,12 @@ function registerCapabilityCommands(program2, httpOpts) {
       }
       return failCli(error, 1, { json });
     }
+  };
+  const capabilities = program2.command("capabilities").description("Haszno k\xE9pess\xE9gek keres\xE9se feladat alapj\xE1n").argument("[question...]", "a feladat saj\xE1t szavakkal").option(...LIMIT).action(async (question, _options, cmd) => {
+    if (!question.length) cmd.help({ error: true });
+    await run2(question.join(" "), cmd);
   });
+  capabilities.command("search <query>").description("Javasolt MCP-eszk\xF6z, CLI-parancs, sz\xFCks\xE9ges jogosults\xE1g \xE9s kock\xE1zat").option(...LIMIT).action((query, _options, cmd) => run2(query, cmd));
 }
 
 // src/commands/api.ts
@@ -11209,6 +11217,7 @@ function registerDocsCommands(program2, { fetch: fetchFn, cacheDir = defaultDocs
 }
 
 // src/commands/data.ts
+import { randomUUID as randomUUID2 } from "crypto";
 function barcodes(values, max, json) {
   const list = values.flatMap((v) => v.split(/[\s,;]+/)).filter(Boolean);
   if (!list.length || list.length > max) {
@@ -11279,12 +11288,24 @@ var OPTIONS = {
 var CHOICES = { sort: ["amount", "percent"], group: ["products", "tyres"] };
 var MAX_ROWS = 100;
 var clean2 = (v) => v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ");
-function cell2(v) {
+var IDENTIFIER = /Id$|(^|_)([Ii]ds?|[Ee]ans?|gtin|years?|days?)$/;
+var COORDINATE = /^(lat|lng|lon|latitude|longitude)$/i;
+var ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
+function number(v, key) {
+  if (IDENTIFIER.test(key)) return String(v);
+  return v.toLocaleString("hu-HU", { maximumFractionDigits: COORDINATE.test(key) ? 5 : 2, useGrouping: "always" });
+}
+function cell2(v, key = "") {
   if (v === null || v === void 0) return "\u2013";
-  if (typeof v === "number") return v.toLocaleString("hu-HU", { maximumFractionDigits: 2 });
+  if (typeof v === "number") return number(v, key);
   if (typeof v === "boolean") return v ? "igen" : "nem";
-  if (typeof v === "string") return clean2(v);
-  if (Array.isArray(v) && v.every((x) => typeof x !== "object")) return clean2(v.join(", "));
+  if (typeof v === "string") {
+    const time = ISO_TIMESTAMP.test(v) ? new Date(v) : void 0;
+    return time && !Number.isNaN(time.getTime()) ? localDateTime(time) : clean2(v);
+  }
+  if (Array.isArray(v) && v.every((x) => typeof x !== "object")) {
+    return v.map((x) => cell2(x, key)).join(v.some((x) => typeof x === "number") ? "; " : ", ");
+  }
   return clean2(JSON.stringify(v));
 }
 var isRow = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -11296,7 +11317,7 @@ function formatData(data, indent = "", blocks = false) {
     if (blocks) return rows2.map((row) => formatData(row, indent)).join("\n\n");
     const found = [...new Set(rows2.flatMap(Object.keys))];
     const keys = [...found.filter((k) => k !== "url").slice(0, 13), ...found.filter((k) => k === "url")];
-    const lines = [keys, ...rows2.map((r) => keys.map((k) => cell2(r[k])))].map((line) => line.map((v, i) => v.length > 48 && keys[i] !== "url" ? v.slice(0, 47) + "\u2026" : v));
+    const lines = [keys, ...rows2.map((r) => keys.map((k) => cell2(r[k], k)))].map((line) => line.map((v, i) => v.length > 48 && keys[i] !== "url" ? v.slice(0, 47) + "\u2026" : v));
     const widths = keys.map((_, i) => Math.max(...lines.map((line) => line[i].length)));
     const table3 = lines.map((line) => indent + line.map((v, i) => v.padEnd(widths[i])).join("  ").trimEnd());
     if (data.length > MAX_ROWS) table3.push(`${indent}\u2026 \xE9s m\xE9g ${data.length - MAX_ROWS} sor (--json mindet ki\xEDrja)`);
@@ -11306,8 +11327,33 @@ function formatData(data, indent = "", blocks = false) {
   return Object.entries(data).map(([key, v]) => {
     const nested = isRow(v) && Object.keys(v).length > 0 || Array.isArray(v) && v.some(isRow);
     return nested ? `${indent}${clean2(key)}:
-${formatData(v, indent + "  ", blocks)}` : `${indent}${clean2(key)}: ${cell2(v)}`;
+${formatData(v, indent + "  ", blocks)}` : `${indent}${clean2(key)}: ${cell2(v, key)}`;
   }).join("\n");
+}
+var CSV_LISTS = ["items", "offers", "results", "history", "listings", "monthly"];
+var isTable = (v) => Array.isArray(v) && v.every(isRow);
+function csvField(v) {
+  if (v === null || v === void 0) return "";
+  let text = typeof v === "object" ? JSON.stringify(v) : String(v);
+  text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",;\t\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+var csvLines = (lines) => lines.map((line) => line.map(csvField).join(",") + "\r\n").join("");
+function formatCsv(data) {
+  let list = Array.isArray(data) ? data : void 0;
+  if (isRow(data)) {
+    const named = CSV_LISTS.map((key) => data[key]).find(isTable);
+    const others = Object.values(data).filter((v) => isTable(v) && v.length > 0);
+    list = named ?? (others.length === 1 ? others[0] : void 0);
+  }
+  if (!list) {
+    return isRow(data) ? csvLines([["key", "value"], ...Object.entries(data)]) : csvLines([["value"], [data]]);
+  }
+  if (!list.length) return "";
+  if (!isTable(list)) return csvLines([["value"], ...list.map((v) => [v])]);
+  const keys = [...new Set(list.flatMap(Object.keys))];
+  return csvLines([keys, ...list.map((row) => keys.map((key) => row[key]))]);
 }
 function wholeNumber2(value, name, min, max, json) {
   if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) {
@@ -11322,41 +11368,46 @@ async function readStdin2() {
   return text;
 }
 var isJson2 = (cmd) => cmd.optsWithGlobals().json === true;
-async function show2(json, send, pick = (data) => data, blocks = false) {
+var outputOf = (cmd) => ({ json: isJson2(cmd), csv: cmd.optsWithGlobals().csv === true });
+var sourceLine = (source, cost) => `Forr\xE1s: ${cell2(source)} \xB7 ${cell2(cost)} kredit
+`;
+async function show2(out, send, pick = (data) => data, blocks = false) {
   try {
     const { source, cost, data } = await send();
-    if (json) process.stdout.write(JSON.stringify({ source, cost, data: pick(data) }, null, 2) + "\n");
-    else process.stdout.write(`${formatData(pick(data), "", blocks)}
+    if (out.json) process.stdout.write(JSON.stringify({ source, cost, data: pick(data) }, null, 2) + "\n");
+    else if (out.csv) {
+      process.stdout.write(formatCsv(pick(data)));
+      process.stderr.write(sourceLine(source, cost));
+    } else process.stdout.write(`${formatData(pick(data), "", blocks)}
 
-Forr\xE1s: ${cell2(source)} \xB7 ${cell2(cost)} kredit
-`);
+${sourceLine(source, cost)}`);
   } catch (error) {
-    failCli(error, 1, { json });
+    failCli(error, 1, { json: out.json });
   }
 }
 var settingsOf = (data) => isRow(data) && isRow(data["settings"]) ? data["settings"] : data;
 function registerWatchCommands(data, httpOpts) {
   const base = "/api/data/v1/price-watches";
   const watch = data.command("watch").description("\xC1rfigyel\xE9s vonalk\xF3d alapj\xE1n (nem haszn\xE1l kreditet; a m\xF3dos\xEDt\xE1shoz write kulcs kell)");
-  watch.command("list").description("A figyelt term\xE9kek \xE9s a be\xE1ll\xEDt\xE1sok").action((_options, cmd) => show2(isJson2(cmd), () => get(base, httpOpts)));
+  watch.command("list").description("A figyelt term\xE9kek \xE9s a be\xE1ll\xEDt\xE1sok").action((_options, cmd) => show2(outputOf(cmd), () => get(base, httpOpts)));
   watch.command("events").description("Az \xE1rfigyel\xE9s esem\xE9nyei").option(...OPTIONS.limit).option(...OPTIONS.offset).action((options2, cmd) => {
     const json = isJson2(cmd);
     const query = new URLSearchParams();
     if (options2.limit !== void 0) query.set("limit", wholeNumber2(options2.limit, "limit", 1, 100, json));
     if (options2.offset !== void 0) query.set("offset", wholeNumber2(options2.offset, "offset", 0, 999999, json));
     const suffix = query.size ? `?${query}` : "";
-    return show2(json, () => get(`${base}/events${suffix}`, httpOpts));
+    return show2(outputOf(cmd), () => get(`${base}/events${suffix}`, httpOpts));
   });
   watch.command("add").description("Vonalk\xF3dok figyel\xE9se (egyszerre 1\u2013500)").argument("<ean...>").action((values, _options, cmd) => {
     const json = isJson2(cmd);
     const eans = barcodes(values, 500, json);
-    return show2(json, () => post(base, { eans }, httpOpts));
+    return show2(outputOf(cmd), () => post(base, { eans }, httpOpts));
   });
   watch.command("remove").description("Egy vonalk\xF3d figyel\xE9s\xE9nek megsz\xFCntet\xE9se").argument("<ean>").action((value, _options, cmd) => {
     const json = isJson2(cmd);
     const ean = value.trim();
     if (!/^\d+$/.test(ean)) failCli("A vonalk\xF3d csak sz\xE1mjegyekb\u0151l \xE1llhat.", 2, { json, code: "invalid_input" });
-    return show2(json, () => del(`${base}/${ean}`, httpOpts));
+    return show2(outputOf(cmd), () => del(`${base}/${ean}`, httpOpts));
   });
   watch.command("settings").description("\xC9rtes\xEDt\xE9si be\xE1ll\xEDt\xE1sok; kapcsol\xF3 n\xE9lk\xFCl ki\xEDrja \u0151ket").option("--email <on|off>", "e-mail \xE9rtes\xEDt\xE9s").option("--postback <url|none>", "https c\xEDm, amelyre az esem\xE9nyeket k\xFCldj\xFCk; none: kikapcsol\xE1s").action((options2, cmd) => {
     const json = isJson2(cmd);
@@ -11368,17 +11419,100 @@ function registerWatchCommands(data, httpOpts) {
       failCli("A --postback https:// kezdet\u0171 c\xEDm vagy none legyen.", 2, { json, code: "invalid_option" });
     }
     if (email === void 0 && postback === void 0) {
-      return show2(json, () => get(base, httpOpts), settingsOf);
+      return show2(outputOf(cmd), () => get(base, httpOpts), settingsOf);
     }
     const body = {
       ...email !== void 0 && { email: email === "on" },
       ...postback !== void 0 && { postback_url: postback === "none" ? null : postback }
     };
-    return show2(json, () => put(`${base}/settings`, body, httpOpts));
+    return show2(outputOf(cmd), () => put(`${base}/settings`, body, httpOpts));
+  });
+}
+var sleep = (ms) => new Promise((resolve2) => setTimeout(resolve2, ms));
+var running = (status) => status === "queued" || status === "running";
+var laterLine = (id) => `haszno data task ${id}`;
+function showTask(out, answer, cost = answer.cost) {
+  const { source, task, data } = answer;
+  if (!task) return failCli("A szerver nem adott feladatot a v\xE1laszban.", 1, { json: out.json });
+  if (task.status === "failed") {
+    return failCli(answer.message ?? "A feladat v\xE9grehajt\xE1sa sikertelen.", 1, {
+      json: out.json,
+      code: answer.code ?? "task_failed",
+      hint: "A sikertelen feladat kreditje visszaj\xE1r."
+    });
+  }
+  if (out.json) process.stdout.write(JSON.stringify({ source, cost, task, data }, null, 2) + "\n");
+  else if (out.csv) {
+    process.stdout.write(formatCsv(data ?? task));
+    process.stderr.write(sourceLine(source, cost));
+  } else process.stdout.write(`${formatData(data == null ? { task } : { task, data })}
+
+${sourceLine(source, cost)}`);
+  if (running(task.status) || data == null) process.stderr.write(`K\xE9s\u0151bb \xEDgy olvashat\xF3 ki: ${laterLine(task.id)}
+`);
+}
+function registerTaskCommands(data, httpOpts) {
+  const read2 = (id, opts) => get(`/api/data/v1/tasks/${encodeURIComponent(id)}`, opts);
+  data.command("task").description("Egy feladat (pl. oldalellen\u0151rz\xE9s) \xE1llapota \xE9s eredm\xE9nye (0 kredit)").argument("<id>").action(async (value, _options, cmd) => {
+    const out = outputOf(cmd);
+    const id = value.trim();
+    if (!/^[A-Za-z0-9-]+$/.test(id)) failCli("\xC9rv\xE9nytelen feladatazonos\xEDt\xF3.", 2, { json: out.json, code: "invalid_input" });
+    let answer;
+    try {
+      answer = await read2(id, httpOpts);
+    } catch (error) {
+      return failCli(error, 1, { json: out.json });
+    }
+    showTask(out, answer);
+  });
+  data.command("check").description("Friss oldalellen\u0151rz\xE9st ind\xEDt egy URL-re \xE9s megv\xE1rja (1 kredit, write kulcs kell)").argument("<url>").option("--timeout <mp>", "legfeljebb ennyi m\xE1sodpercig v\xE1r (1\u20133600)", "120").option("--no-wait", "csak elind\xEDtja, nem v\xE1rja meg").action(async (url, options2, cmd) => {
+    const out = outputOf(cmd);
+    const seconds = Number(wholeNumber2(options2.timeout, "timeout", 1, 3600, out.json));
+    let started;
+    try {
+      started = await post("/api/data/v1/on-page/page/task_post", { url: url.trim() }, { ...httpOpts, idempotencyKey: randomUUID2() });
+    } catch (error) {
+      return failCli(error, 1, { json: out.json });
+    }
+    const task = started.task;
+    if (!options2.wait || !task) return showTask(out, started);
+    const later = laterLine(task.id);
+    process.stderr.write(out.json ? JSON.stringify({ task_id: task.id, read: later }) + "\n" : `Elindult. Ha megszakad, \xEDgy olvashat\xF3 ki: ${later}
+`);
+    const deadline = Date.now() + seconds * 1e3;
+    let status = task.status;
+    let pause = running(status) ? 2e3 : 0;
+    for (; ; ) {
+      const left = deadline - Date.now();
+      if (left <= 0) break;
+      await sleep(Math.min(pause, left));
+      pause = Math.min(pause * 2 || 2e3, 1e4);
+      let answer;
+      try {
+        const timeoutMs = Math.max(1e3, Math.min(3e4, deadline - Date.now()));
+        answer = await read2(task.id, { ...httpOpts, retry: false, timeoutMs });
+      } catch (error) {
+        if (!(error instanceof HasznoApiError) || error.status === 429 || error.status >= 500) continue;
+        return failCli(error, 1, { json: out.json });
+      }
+      status = answer.task?.status ?? status;
+      if (!running(status)) return showTask(out, answer, started.cost);
+    }
+    failCli(`A feladat ${seconds} mp alatt nem k\xE9sz\xFClt el (\xE1llapot: ${status}). Azonos\xEDt\xF3: ${task.id}`, 1, {
+      json: out.json,
+      code: "task_timeout",
+      hint: `K\xE9s\u0151bb \xEDgy olvashat\xF3 ki: ${later}`
+    });
   });
 }
 function registerDataCommands(program2, httpOpts, stdin = readStdin2) {
-  const group = program2.command("data").description("SEO- \xE9s piaci adatok: kulcsszavak, versenyt\xE1rsak, linkek, \xE1rak, AI-aj\xE1nl\xE1sok (Data API-kreditet haszn\xE1l)");
+  const group = program2.command("data").description("SEO- \xE9s piaci adatok: kulcsszavak, versenyt\xE1rsak, linkek, \xE1rak, AI-aj\xE1nl\xE1sok (Data API-kreditet haszn\xE1l)").option("--csv", "a v\xE1lasz f\u0151 list\xE1ja CSV-ben a stdout-ra (a forr\xE1s \xE9s a k\xF6lts\xE9g a stderr-re)");
+  group.hook("preAction", (_group, action) => {
+    const { csv, json, fields } = action.optsWithGlobals();
+    if (csv && (json || fields !== void 0)) {
+      failCli("A --csv nem haszn\xE1lhat\xF3 egy\xFCtt a --json vagy a --fields kapcsol\xF3val.", 2, { json: json === true, code: "invalid_option" });
+    }
+  });
   for (const def of COMMANDS) {
     const sub = group.command(def.name).description(`${def.about} (${def.cost} kredit)`);
     for (const arg of def.args) sub.argument(`<${arg}>`);
@@ -11405,10 +11539,11 @@ function registerDataCommands(program2, httpOpts, stdin = readStdin2) {
       }
       const suffix = query.size ? `?${query}` : "";
       const send = def.once ? { ...httpOpts, retry: false } : httpOpts;
-      await show2(json, () => get(`/api/data/v1${def.path}${suffix}`, send), void 0, def.blocks);
+      await show2(outputOf(cmd), () => get(`/api/data/v1${def.path}${suffix}`, send), void 0, def.blocks);
     });
   }
   registerWatchCommands(group, httpOpts);
+  registerTaskCommands(group, httpOpts);
 }
 
 // src/commands/init.ts

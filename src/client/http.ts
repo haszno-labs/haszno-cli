@@ -12,8 +12,9 @@
  * Never logs or exposes credentials.
  * GET/HEAD: retries network errors, timeouts, 5xx and 429 with exponential back-off (max 3 attempts).
  * Writes: retried only on 429 (the server refused them); a lost answer or a 5xx may have been carried out.
+ * A write with an Idempotency-Key is retried like a read. A spent daily allowance is never retried.
  */
-import { docsUrl, HasznoApiError, isReadMethod, lostWriteError, uncertainWrite } from './error.js'
+import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError, isReadMethod, lostWriteError, uncertainWrite } from './error.js'
 import { type Connection, type HasznoConfig, resolveConnection } from './config.js'
 import { currentToolName } from './tool-context.js'
 import { assertSecureUrl } from './secure-url.js'
@@ -39,6 +40,8 @@ export interface HttpOptions {
   maxRetries?: number
   /** Set to false to send the request exactly once. */
   retry?: false
+  /** Sent as Idempotency-Key: the server answers a repeated write without carrying it out again. */
+  idempotencyKey?: string
   /** request timeout ms */
   timeoutMs?: number
   /** config-file reader; defaults to ~/.config/haszno/config.json (override in tests) */
@@ -97,9 +100,11 @@ export async function request<T>(
     'User-Agent': `haszno-cli/${CLI_VERSION}`,
     ...buildAuthHeader(conn),
     ...(toolName ? { 'X-Haszno-Tool': toolName } : {}),
+    ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
   }
 
   const read = isReadMethod(method)
+  const repeatable = read || opts.idempotencyKey !== undefined
   let lastError: unknown
   let retryAfter: number | undefined
   for (let attempt = 0; attempt < maxRetries; attempt++) {
@@ -117,17 +122,9 @@ export async function request<T>(
         signal: AbortSignal.timeout(timeoutMs),
       })
     } catch (err) {
-      if (!read) throw lostWriteError(err)
+      if (!repeatable) throw lostWriteError(err)
       lastError = err
       // Network errors (not HTTP errors) are retried
-      continue
-    }
-
-    // 429 was refused, so any method may be sent again; a 5xx only repeats a read.
-    if ((response.status === 429 || (read && response.status >= 500)) && attempt < maxRetries - 1) {
-      const asked = retryAfterMs(response)
-      retryAfter = asked === undefined ? undefined : Math.min(asked, MAX_RETRY_AFTER_MS)
-      lastError = new HasznoApiError(response.status, `HTTP ${response.status}`)
       continue
     }
 
@@ -137,6 +134,7 @@ export async function request<T>(
       let requestId: string | undefined
       let docs: string | undefined
       try {
+        // Read once: the code decides about a retry and the same body gives the error message.
         const json = (await response.json()) as { error?: string; message?: string; code?: string; requestId?: string; docs?: unknown }
         docs = docsUrl(json.docs)
         // The Data API (/api/data/v1) answers with `message`, every other route with `error`.
@@ -145,6 +143,16 @@ export async function request<T>(
         if (json.requestId) requestId = json.requestId
       } catch {
         // ignore parse errors — keep generic message
+      }
+      // 429 was refused, so any method may be sent again; a 5xx only repeats a read.
+      const again = response.status === 429
+        ? !DAILY_LIMIT_CODES.includes(code ?? '')
+        : (repeatable && response.status >= 500) || code === 'idempotency_in_progress'
+      if (again && attempt < maxRetries - 1) {
+        const asked = retryAfterMs(response)
+        retryAfter = asked === undefined ? undefined : Math.min(asked, MAX_RETRY_AFTER_MS)
+        lastError = new HasznoApiError(response.status, message, code, requestId, docs)
+        continue
       }
       // Fall back to X-Request-Id response header if not in body
       if (!requestId) {
@@ -163,12 +171,14 @@ export async function request<T>(
       if (!text) return undefined as unknown as T
       return JSON.parse(text) as T
     } catch (err) {
-      if (!read) throw lostWriteError(err)
-      throw err
+      if (read) throw err
+      if (!repeatable || attempt >= maxRetries - 1) throw lostWriteError(err)
+      lastError = err
     }
   }
 
   if (lastError instanceof HasznoApiError) throw lastError
+  if (!read) throw lostWriteError(lastError)
   throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`)
 }
 

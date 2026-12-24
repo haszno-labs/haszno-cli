@@ -68,6 +68,15 @@ haszno data offers-bulk 5901234123457 4006381333931 # 1–100 vonalkód, megtal�
 cat eans.txt | haszno data offers-bulk -           # ugyanez, vonalkódok a stdin-ről
 haszno data price-gaps --sort percent --limit 20   # legnagyobb árkülönbségek (--group products|tyres)
 haszno data usage                                  # kreditfelhasználás (ingyenes)
+haszno data offers 5901234123457 --csv > arak.csv  # a fő lista CSV-ben; a forrás és a költség a stderr-re
+
+# Friss oldalellenőrzés (1 kredit, write kulcs kell)
+haszno data check https://bolt.hu/termek           # elindítja és megvárja (--timeout 120, másodperc)
+haszno data check https://bolt.hu/termek --no-wait # csak elindítja
+haszno data task <id>                              # állapot és eredmény, ingyenes
+
+# Parancs keresése feladat alapján, saját szavakkal (a `capabilities search <q>` is működik)
+haszno capabilities "versenytárs árak"
 
 # Árfigyelés (nem használ kreditet; az add, a remove és a beállítás módosítása write kulcsot kér, --yes nélkül fut)
 haszno data watch add 5901234123457                # 1–500 vonalkód
@@ -76,6 +85,10 @@ haszno data watch events --limit 20
 haszno data watch remove 5901234123457
 haszno data watch settings --email on --postback https://bolt.hu/hook   # --postback none: kikapcsolás
 ```
+
+A szöveges kimenetben az időbélyegek helyi időben, az ezresek tagolva jelennek meg; a `--json` és a `--csv` nyers marad.
+A `--csv` nem használható a `--json` vagy a `--fields` mellett. Az `= + - @` jellel kezdődő szöveges cellák elé `'` kerül
+(táblázatkezelő-képlet elleni védelem).
 
 ## Modulok be- és kikapcsolása agenttel
 
@@ -163,7 +176,9 @@ triggerek `feed_import`, `market_price`, `manual`; mezők `stock`, `marginPct`, 
 
 A `GET` kéréseket hálózati hiba, időtúllépés, `5xx` és `429` után a CLI megismétli. Írást csak `429` után küld újra
 (a szerver ilyenkor elutasította; a `Retry-After` értéket legfeljebb 10 mp-ig várja ki). Ha egy írás hálózati hibával,
-időtúllépéssel vagy `5xx`-szel végződik, az eredménye bizonytalan: ismétlés előtt olvasással ellenőrizd.
+időtúllépéssel vagy `5xx`-szel végződik, az eredménye bizonytalan: ismétlés előtt olvasással ellenőrizd. A `data check`
+`Idempotency-Key`-t küld, ezért biztonságosan ismételhető. Az elfogyott napi keret miatti `429`-et (`credit_limit`,
+`daily_spend_cap`) a CLI nem ismétli: kiírja, mikor újul meg (UTC éjfél, helyi időben).
 
 ## Hitelesítés — kétféle mód
 

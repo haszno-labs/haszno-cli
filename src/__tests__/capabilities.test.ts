@@ -29,6 +29,15 @@ it('fetches the shared catalogue with a read-only request and preserves its agen
   }
 })
 
+it('takes a plain question without `search`, all words joined', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ schemaVersion: 1, matches: [] }))
+  const program = new Command().option('--json').exitOverride()
+  registerCapabilityCommands(program, { baseUrl: 'https://catalogue.example', apiKey: 'fixture', fetch })
+  await program.parseAsync(['capabilities', 'versenytárs', 'árak', '--limit', '2'], { from: 'user' })
+  const url = new URL(String(fetch.mock.calls[0]![0]))
+  expect([url.searchParams.get('q'), url.searchParams.get('limit')]).toEqual(['versenytárs árak', '2'])
+})
+
 it('does not present an unknown risk as read-only or emit terminal escapes', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({
     schemaVersion: 1, matches: [{ title: '\u001b[31mSzerkesztés\u001b[0m', access: 'allowed', risk: 'unknown' }, null],
