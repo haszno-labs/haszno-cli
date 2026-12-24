@@ -2,6 +2,9 @@
 
 [English](README.md) | **Magyar**
 
+[![@haszno/cli on npm](https://img.shields.io/npm/v/%40haszno%2Fcli)](https://www.npmjs.com/package/@haszno/cli)
+[![GitHub stars](https://img.shields.io/github/stars/haszno-labs/haszno-cli)](https://github.com/haszno-labs/haszno-cli)
+
 **Haszno** parancssori felület — kezeld a dropshipping adataidat a terminalból.
 
 > Egyszeri bejelentkezés konfigurálja a CLI-t **és** az MCP szervert egyaránt.  

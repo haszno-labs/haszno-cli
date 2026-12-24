@@ -2,6 +2,9 @@
 
 **English** | [Magyar](README.hu.md)
 
+[![@haszno/cli on npm](https://img.shields.io/npm/v/%40haszno%2Fcli)](https://www.npmjs.com/package/@haszno/cli)
+[![GitHub stars](https://img.shields.io/github/stars/haszno-labs/haszno-cli)](https://github.com/haszno-labs/haszno-cli)
+
 **Haszno** command-line interface — manage your dropshipping data from the terminal.
 
 > A single `haszno login` configures both the CLI **and** the MCP server.  
