@@ -45,6 +45,7 @@ describe('new version notice', () => {
   it.each<[string, NoticeOptions]>([
     ['--json', { argv: ['orders', 'list', '--json'] }],
     ['--fields', { argv: ['--fields=id', 'orders', 'list'] }],
+    ['shell completion', { argv: ['completion', 'bash'] }],
     ['no terminal', { isTTY: false }],
     ['CI', { env: { CI: 'true' } }],
     ['opt-out', { env: { HASZNO_NO_UPDATE_NOTICE: '' } }],

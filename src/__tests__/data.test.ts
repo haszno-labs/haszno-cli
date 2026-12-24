@@ -118,6 +118,29 @@ describe('haszno data', () => {
     expect(JSON.parse(stdout).data).toEqual({ email: true, postback_url: null })
   })
 
+  const offer = { seller_host: 'bolt.hu', price_gross: 100, currency: 'HUF', url: `https://bolt.hu/${'a'.repeat(60)}`, seen_at: '2026-12-24', shipping_gross: 5, in_stock: true, stock_qty: 3, stock_at_least: true, low_stock: true, total_gross: 105, age_days: 0, outlier: true }
+
+  it('shows every column of an offer, with the whole address last', async () => {
+    const { stdout } = await run(['offers', '111'], answer({ offers: [offer] }))
+    for (const key of Object.keys(offer)) expect(stdout).toContain(key)
+    expect(stdout).toContain(`${offer.url}\n`)
+  })
+
+  it.each([
+    [['offers-bulk', '111'], { items: [{ ean: '111', summary: { lowest: 100 }, offers: [offer] }, { ean: '222', offers: [] }] }],
+    [['price-gaps'], { items: [{ ean: '111', cheapest: [{ seller_host: 'bolt.hu', price_gross: 100 }] }] }],
+  ])('%j prints the shops of every product', async (args, data) => {
+    const { stdout } = await run(args, answer(data))
+    expect(stdout).toContain('ean: 111')
+    expect(stdout).toMatch(/seller_host\s+price_gross/)
+    expect(stdout).not.toContain('{"')
+  })
+
+  it('does not repeat a bulk call by itself: it may have been charged', async () => {
+    const { fetch, exit } = await run(['offers-bulk', '111'], () => Response.json({}, { status: 502 }))
+    expect([exit, fetch.mock.calls.length]).toEqual([1, 1])
+  })
+
   it('shows the refusal of a read-only key', async () => {
     const { exit, stderr, stdout } = await run(['watch', 'add', '111'], () =>
       Response.json({ code: 'write_scope_required', message: 'Ehhez write kulcs kell.' }, { status: 403 }))

@@ -58,7 +58,8 @@ export function startUpdateNotice(current: string, options: NoticeOptions = {}):
     } = options
     // --fields implies --json.
     const json = argv.some((a) => a === '--json' || a === '--fields' || a.startsWith('--fields='))
-    if (json || !isTTY || env['CI'] || env['HASZNO_NO_UPDATE_NOTICE'] !== undefined || !stable.test(current)) return nothing
+    // `haszno completion` runs from shell start-up files.
+    if (json || argv[0] === 'completion' || !isTTY || env['CI'] || env['HASZNO_NO_UPDATE_NOTICE'] !== undefined || !stable.test(current)) return nothing
 
     const state = readState(file)
     if (checkedRecently(state)) return nothing

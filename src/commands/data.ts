@@ -24,6 +24,10 @@ import { del, get, post, put, type HttpOptions } from '../client/http.js'
 type Option = 'limit' | 'country' | 'days' | 'offset' | 'city' | 'category' | 'sort' | 'group'
 interface DataCommand {
   name: string; args: string[]; path: string; cost: number | string; about: string; options?: Option[]; maxDays?: number; maxLimit?: number
+  /** The items hold lists of their own: print each as a block. */
+  blocks?: boolean
+  /** Each call may cost many credits: a lost answer is not asked for again by itself. */
+  once?: boolean
   /** Query of a command whose arguments are not sent under their own names. */
   query?: (values: unknown[], json: boolean, stdin: () => Promise<string>) => Record<string, string> | Promise<Record<string, string>>
 }
@@ -68,13 +72,13 @@ const COMMANDS: DataCommand[] = [
     },
   },
   {
-    name: 'offers-bulk', args: ['ean...'], path: '/merchant/offers/bulk', cost: 'megtalált termékenként 1', about: 'Ajánlatok 1–100 vonalkódra; „-” esetén a stdin-ről olvassa őket',
+    name: 'offers-bulk', args: ['ean...'], path: '/merchant/offers/bulk', blocks: true, once: true, cost: 'megtalált termékenként 1', about: 'Ajánlatok 1–100 vonalkódra; „-” esetén a stdin-ről olvassa őket',
     query: async ([value], json, stdin) => {
       const given = value as string[]
       return { eans: barcodes(given.length === 1 && given[0] === '-' ? [await stdin()] : given, 100, json).join(',') }
     },
   },
-  { name: 'price-gaps', args: [], path: '/merchant/price-gaps/live', cost: 1, about: 'A legnagyobb árkülönbségek a boltok között', options: ['sort', 'group', 'limit'] },
+  { name: 'price-gaps', args: [], path: '/merchant/price-gaps/live', cost: 1, about: 'A legnagyobb árkülönbségek a boltok között', options: ['sort', 'group', 'limit'], blocks: true },
   { name: 'usage', args: [], path: '/usage', cost: 0, about: 'Data API-kreditfelhasználás' },
 ]
 
@@ -105,15 +109,18 @@ function cell(v: unknown): string {
 
 const isRow = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** Any Data API answer as text: single values as `name: value`, lists of objects as a table. */
-export function formatData(data: unknown, indent = ''): string {
+/** Any Data API answer as text: single values as `name: value`, lists of objects as a table, or with `blocks` one block each. */
+export function formatData(data: unknown, indent = '', blocks = false): string {
   if (Array.isArray(data)) {
     if (!data.length) return `${indent}(nincs adat)`
     if (!data.every(isRow)) return data.slice(0, MAX_ROWS).map((v) => `${indent}- ${cell(v)}`).join('\n')
     const rows = data.slice(0, MAX_ROWS) as Record<string, unknown>[]
-    const keys = [...new Set(rows.flatMap(Object.keys))].slice(0, 8)
+    if (blocks) return rows.map((row) => formatData(row, indent)).join('\n\n')
+    // The address goes last and stays whole, so that it can be opened.
+    const found = [...new Set(rows.flatMap(Object.keys))]
+    const keys = [...found.filter((k) => k !== 'url').slice(0, 13), ...found.filter((k) => k === 'url')]
     const lines = [keys, ...rows.map((r) => keys.map((k) => cell(r[k])))]
-      .map((line) => line.map((v) => (v.length > 48 ? v.slice(0, 47) + '…' : v)))
+      .map((line) => line.map((v, i) => (v.length > 48 && keys[i] !== 'url' ? v.slice(0, 47) + '…' : v)))
     const widths = keys.map((_, i) => Math.max(...lines.map((line) => line[i]!.length)))
     const table = lines.map((line) => indent + line.map((v, i) => v.padEnd(widths[i]!)).join('  ').trimEnd())
     if (data.length > MAX_ROWS) table.push(`${indent}… és még ${data.length - MAX_ROWS} sor (--json mindet kiírja)`)
@@ -122,7 +129,7 @@ export function formatData(data: unknown, indent = ''): string {
   if (!isRow(data)) return indent + cell(data)
   return Object.entries(data).map(([key, v]) => {
     const nested = (isRow(v) && Object.keys(v).length > 0) || (Array.isArray(v) && v.some(isRow))
-    return nested ? `${indent}${clean(key)}:\n${formatData(v, indent + '  ')}` : `${indent}${clean(key)}: ${cell(v)}`
+    return nested ? `${indent}${clean(key)}:\n${formatData(v, indent + '  ', blocks)}` : `${indent}${clean(key)}: ${cell(v)}`
   }).join('\n')
 }
 
@@ -145,11 +152,11 @@ async function readStdin(): Promise<string> {
 const isJson = (cmd: Command) => cmd.optsWithGlobals<{ json?: boolean }>().json === true
 
 /** Sends the request and prints the answer envelope; `pick` narrows the data shown. */
-async function show(json: boolean, send: () => Promise<DataAnswer>, pick: (data: unknown) => unknown = (data) => data): Promise<void> {
+async function show(json: boolean, send: () => Promise<DataAnswer>, pick: (data: unknown) => unknown = (data) => data, blocks = false): Promise<void> {
   try {
     const { source, cost, data } = await send()
     if (json) process.stdout.write(JSON.stringify({ source, cost, data: pick(data) }, null, 2) + '\n')
-    else process.stdout.write(`${formatData(pick(data))}\n\nForrás: ${cell(source)} · ${cell(cost)} kredit\n`)
+    else process.stdout.write(`${formatData(pick(data), '', blocks)}\n\nForrás: ${cell(source)} · ${cell(cost)} kredit\n`)
   } catch (error) {
     failCli(error, 1, { json })
   }
@@ -251,7 +258,8 @@ export function registerDataCommands(program: Command, httpOpts: HttpOptions, st
         } else query.set(key, value)
       }
       const suffix = query.size ? `?${query}` : ''
-      await show(json, () => get<DataAnswer>(`/api/data/v1${def.path}${suffix}`, httpOpts))
+      const send = def.once ? { ...httpOpts, retry: false as const } : httpOpts
+      await show(json, () => get<DataAnswer>(`/api/data/v1${def.path}${suffix}`, send), undefined, def.blocks)
     })
   }
   registerWatchCommands(group, httpOpts)
