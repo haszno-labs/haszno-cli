@@ -3467,12 +3467,12 @@ Token elmentve: ${configPath}
         } else {
           process.stdout.write("Kapcsolat:\n");
           printKv([["API:", health.ok ? "OK" : "HIBA"]]);
-          process.stdout.write("\nArazasi beallitasok:\n");
+          process.stdout.write("\n\xC1raz\xE1si be\xE1ll\xEDt\xE1sok:\n");
           printKv([
-            ["Alac\u0131nzas (undercutPct):", `${settings.undercutPct}%`],
+            ["Al\xE1k\xEDn\xE1l\xE1s (undercutPct):", `${settings.undercutPct}%`],
             ["Min. haszon (minMarginPct):", `${settings.minMarginPct}%`],
-            ["AFA (vatPct):", `${settings.vatPct}%`],
-            ["Automatizmus:", settings.automationPaused ? "szunet" : "aktiv"]
+            ["\xC1FA (vatPct):", `${settings.vatPct}%`],
+            ["Automatizmus:", settings.automationPaused ? "sz\xFCnetel" : "akt\xEDv"]
           ]);
         }
       }
@@ -3480,7 +3480,7 @@ Token elmentve: ${configPath}
       handleError2(err);
     }
   });
-  account.command("stats").description("Iranyitopult osszefoglalo / dashboard product & order counts").action(async (_opts, cmd) => {
+  account.command("stats").description("Ir\xE1ny\xEDt\xF3pult \xF6sszefoglal\xF3 / dashboard product & order counts").action(async (_opts, cmd) => {
     try {
       const stats = await client2.stats.get();
       if (getJsonFlag(cmd)) {
@@ -3549,25 +3549,25 @@ Token elmentve: ${configPath}
       handleError2(err);
     }
   });
-  const settingsCmd = account.command("settings").description("Arazasi beallitasok megtekintese / show current pricing settings").action(async (_opts, cmd) => {
+  const settingsCmd = account.command("settings").description("\xC1raz\xE1si be\xE1ll\xEDt\xE1sok megtekint\xE9se / show current pricing settings").action(async (_opts, cmd) => {
     try {
       const s = await client2.settings.get();
       if (getJsonFlag(cmd)) {
         printJson3(s);
       } else {
-        process.stdout.write("Arazasi beallitasok:\n");
+        process.stdout.write("\xC1raz\xE1si be\xE1ll\xEDt\xE1sok:\n");
         printKv([
-          ["Alac\u0131nzas (undercutPct):", `${s.undercutPct}%`],
+          ["Al\xE1k\xEDn\xE1l\xE1s (undercutPct):", `${s.undercutPct}%`],
           ["Min. haszon (minMarginPct):", `${s.minMarginPct}%`],
-          ["AFA (vatPct):", `${s.vatPct}%`],
-          ["Automatizmus:", s.automationPaused ? "szunet" : "aktiv"]
+          ["\xC1FA (vatPct):", `${s.vatPct}%`],
+          ["Automatizmus:", s.automationPaused ? "sz\xFCnetel" : "akt\xEDv"]
         ]);
       }
     } catch (err) {
       handleError2(err);
     }
   });
-  settingsCmd.command("update").description("Arazasi beallitasok frissitese (irasi muvelet)").option("--undercut-pct <n>", "Alac\u0131nzasi szazalek (pl. 2 = 2%-kal ar ala)").option("--min-margin-pct <n>", "Minimalis haszon % (pl. 10)").option("--vat-pct <n>", "AFA % (pl. 27)").option("--yes", "Megerosites keres nelkul / skip confirmation").action(async (opts, cmd) => {
+  settingsCmd.command("update").description("\xC1raz\xE1si be\xE1ll\xEDt\xE1sok friss\xEDt\xE9se (\xEDr\xE1si m\u0171velet)").option("--undercut-pct <n>", "Al\xE1k\xEDn\xE1l\xE1s sz\xE1zal\xE9ka (pl. 2 = 2%-kal a piaci \xE1r al\xE1)").option("--min-margin-pct <n>", "Minimalis haszon % (pl. 10)").option("--vat-pct <n>", "\xC1FA % (pl. 27)").option("--yes", "Megerosites keres nelkul / skip confirmation").action(async (opts, cmd) => {
     if (!opts.undercutPct && !opts.minMarginPct && !opts.vatPct) {
       failCli("Legalabb egy opci\xF3t adj meg: --undercut-pct, --min-margin-pct, --vat-pct", 2);
       return;
@@ -3584,7 +3584,7 @@ Token elmentve: ${configPath}
         failCli("Irasi muvelethez --yes szukseges nem-interaktiv modban.", 2, { code: "confirmation_required" });
         return;
       }
-      const ok = await askConfirm3("Biztosan frissited az arazasi beallitasokat?");
+      const ok = await askConfirm3("Biztosan friss\xEDted az \xE1raz\xE1si be\xE1ll\xEDt\xE1sokat?");
       if (!ok) {
         process.stdout.write("Megszakitva.\n");
         exitCli(0);
