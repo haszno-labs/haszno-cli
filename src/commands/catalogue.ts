@@ -48,9 +48,8 @@ function fmtPct(n: number | null | undefined): string {
 function pushStatusLabel(s: ImportListItem['pushStatus']): string {
   switch (s) {
     case 'varakozik': return 'várakozik'
-    case 'kuldve': return 'küldve'
-    case 'kesz': return 'kész'
-    case 'hiba': return 'hiba'
+    case 'feltoltve': return 'feltöltve'
+    case 'elvetve': return 'elvetve'
     default: return s
   }
 }
@@ -128,11 +127,11 @@ function printConnectionsTable(conns: StoreConnection[]): void {
 export function registerCatalogueCommands(program: Command, client: HasznoClient): void {
   const catalogue = program
     .command('catalogue')
-    .description('Partnerkatekógus böngésző')
+    .description('Partnerkatalógus böngésző')
 
   catalogue
     .command('search')
-    .description('Termékek keresése a partnerkatekógusban')
+    .description('Termékek keresése a partnerkatalógusban')
     .option('--q <szöveg>', 'Szabad-szöveges keresés (név vagy kategória)')
     .option('--cats <kulcsok>', 'Kategória-kulcsok vesszővel elválasztva, pl. "elektronika,ruházat"')
     .option('--partner <id>', 'Szállító/partner azonosítója', (v) => parseInt(v, 10))
@@ -183,7 +182,7 @@ export function registerCatalogueCommands(program: Command, client: HasznoClient
   importCmd
     .command('list')
     .description('Import lista megjelenítése')
-    .option('--status <állapot>', 'Szűrés állapotra: varakozik, kuldve, kesz, hiba')
+    .option('--status <állapot>', 'Szűrés állapotra: varakozik, feltoltve, elvetve')
     .option('--partner <id>', 'Szűrés szállítóra', (v) => parseInt(v, 10))
     .option('--q <szöveg>', 'Szabad-szöveges keresés')
     .action(async (opts, cmd) => {

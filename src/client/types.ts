@@ -349,9 +349,7 @@ export interface ImportListItem {
   wholesaleNet: number | null
   rrpGross: number | null
   stock: number
-  pushStatus: 'varakozik' | 'kuldve' | 'kesz' | 'hiba'
-  targetConnectionId: number | null
-  targetExternalId: string | null
+  pushStatus: 'varakozik' | 'feltoltve' | 'elvetve'
   addedAt: string
 }
 

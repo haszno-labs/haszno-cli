@@ -276,12 +276,12 @@ describe('createClient() — disabled operations in shop-token mode', () => {
     { label: 'proposals.approve', call: (c) => c.proposals.approve({}) },
     { label: 'proposals.reject', call: (c) => c.proposals.reject({ ids: [1] }) },
     { label: 'proposals.rollback', call: (c) => c.proposals.rollback({ batchId: 'b-1' }) },
-    { label: 'rules.list', call: (c) => c.rules.list() },
+    { label: 'rules.delete', call: (c) => c.rules.delete(1) },
     { label: 'feeds.importFeed', call: (c) => c.feeds.importFeed({ supplierId: 1, format: 'csv', content: '' }) },
-    { label: 'settings.get', call: (c) => c.settings.get() },
+    { label: 'settings.update', call: (c) => c.settings.update({}) },
     { label: 'orders.ship', call: (c) => c.orders.ship(1) },
     { label: 'automation.get', call: (c) => c.automation.get() },
-    { label: 'connections.list', call: (c) => c.connections.list() },
+    { label: 'connections.get', call: (c) => c.connections.get(1) },
   ]
 
   it.each(disabledOps)('$label throws ShopTokenNotSupportedError with zero HTTP calls', async ({ call }) => {
@@ -289,6 +289,54 @@ describe('createClient() — disabled operations in shop-token mode', () => {
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
     await expect(call(client)).rejects.toThrow(ShopTokenNotSupportedError)
     expect(fn).not.toHaveBeenCalled()
+  })
+})
+
+describe('createClient() — reads through the hosted MCP tools in shop-token mode', () => {
+  const answer = (value: unknown) => ({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify(value) }] } })
+  const make = (value: unknown) => {
+    const { fn, calls } = makeFetch(200, answer(value))
+    const client = createClient({ apiKey: SHOP_TOKEN, baseUrl: 'https://api.example', fetch: fn, readConfig: noConfig })
+    const sent = () => ({ url: calls[0]!.url, params: JSON.parse(String(calls[0]!.init.body)).params as unknown })
+    return { client, sent }
+  }
+  const url = 'https://api.example/api/mcp'
+  const row = {
+    id: 5, addedAt: '2026-11-01T10:00:00Z', status: 'varakozik',
+    networkProduct: { id: 7, name: 'Widget', sku: 'W-1', supplierName: 'Alfa', wholesaleNet: 3000, rrpGross: 7000, stock: 2 },
+  }
+
+  it('rules.list unwraps the list', async () => {
+    const { client, sent } = make({ rules: [{ id: 1 }] })
+    expect(await client.rules.list()).toEqual([{ id: 1 }])
+    expect(sent()).toEqual({ url, params: { name: 'haszno_catalog_list_rules', arguments: {} } })
+  })
+
+  it('catalogue.search leaves out the filters that were not given', async () => {
+    const { client, sent } = make({ items: [], total: 0 })
+    await client.catalogue.search({ q: 'gumi', partner: undefined, pageSize: 5 })
+    expect(sent()).toEqual({ url, params: { name: 'haszno_catalog_search_catalogue', arguments: { q: 'gumi', pageSize: 5 } } })
+  })
+
+  it('importList.list flattens the product and warns about a cut list', async () => {
+    const { client } = make({ items: [row], total: 130, truncated: true })
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    try {
+      expect(await client.importList.list()).toEqual([{
+        id: 5, networkProductId: 7, name: 'Widget', sku: 'W-1', partnerName: 'Alfa', wholesaleNet: 3000, rrpGross: 7000,
+        stock: 2, pushStatus: 'varakozik', addedAt: '2026-11-01T10:00:00Z',
+      }])
+      expect(String(stderr.mock.calls[0]?.[0])).toContain('130')
+    } finally { stderr.mockRestore() }
+  })
+
+  it('connections.list and settings.get call their tools', async () => {
+    const connections = make([{ id: 1 }])
+    expect(await connections.client.connections.list()).toEqual([{ id: 1 }])
+    expect(connections.sent().params).toEqual({ name: 'haszno_list_shop_connections', arguments: {} })
+    const settings = make({ vatPct: 27 })
+    expect(await settings.client.settings.get()).toEqual({ vatPct: 27 })
+    expect(settings.sent().params).toEqual({ name: 'haszno_get_shop_settings', arguments: {} })
   })
 })
 

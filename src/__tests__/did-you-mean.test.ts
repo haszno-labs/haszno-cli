@@ -47,6 +47,10 @@ describe('did you mean', () => {
     expect(await fail(['products', 'list', '--limit'])).toContain('Érvényes kapcsolók: --status, --json, --api-key')
   })
 
+  it('knows other names of the same command', async () => {
+    expect(await fail(['products', 'ls'])).toContain('Erre gondoltál? Futtasd: haszno products list')
+  })
+
   it('keeps the JSON error shape and adds a hint', async () => {
     expect(JSON.parse(await fail(['products', 'lsit', '--json'], true))).toEqual({
       error: "unknown command 'lsit'", code: 'invalid_input', hint: 'Erre gondoltál? Futtasd: haszno products list --json',

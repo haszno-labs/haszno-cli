@@ -42,6 +42,14 @@ export function closest(typed: string, candidates: string[][]): string | undefin
   return best.name
 }
 
+/** Other names people and agents use for the same thing. */
+const SAME_MEANING = [['list', 'ls'], ['show', 'get', 'view'], ['search', 'find']]
+
+function synonym(typed: string, candidates: string[][]): string | undefined {
+  const words = SAME_MEANING.find((group) => group.includes(norm(typed)))
+  return words && candidates.find((names) => names.some((name) => words.includes(name)))?.[0]
+}
+
 const visible = (command: Command) => command.commands.filter((c) => !(c as unknown as { _hidden?: boolean })._hidden)
 export const commandNames = (command: Command) => visible(command).map((c) => [c.name(), ...c.aliases()])
 
@@ -168,7 +176,7 @@ export function explainParseError(command: Command, message: string, argv: strin
     for (;;) {
       const word = scan(root, typed).words.find((w) => !w.sub && w.at.commands.length && !w.at.registeredArguments.length)
       if (!word) break
-      const name = closest(typed[word.index]!, commandNames(word.at))
+      const name = closest(typed[word.index]!, commandNames(word.at)) ?? synonym(typed[word.index]!, commandNames(word.at))
       if (!name) return answer(subcommandList(word.at))
       typed[word.index] = quoted[word.index] = name
       fixed = true

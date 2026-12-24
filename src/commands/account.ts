@@ -31,9 +31,9 @@ import { chmodSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Command } from 'commander'
-import type { HasznoClient } from '../client/index.js'
+import { ShopTokenNotSupportedError, type HasznoClient } from '../client/index.js'
 import { CONFIG_PATH, readConfigFile, readConfigObject, type HasznoConfig } from '../client/config.js'
-import { type HttpOptions } from '../client/http.js'
+import { get, isShopToken, type HttpOptions } from '../client/http.js'
 import { cliLogin, type ShopLoginResult } from '../client/shop.js'
 import { type BrowserLoginOptions, type IssuedKey, type KeyScope, requestKeyInBrowser } from '../client/browser-login.js'
 import { HasznoApiError } from '../client/error.js'
@@ -384,11 +384,23 @@ export function registerAccountCommands(
     .description('Aktuális felhasználó és bejelentkezési állapot')
     .action(async (_opts: Record<string, unknown>, cmd: Command) => {
       const cfg = readConfigObject(configPath) as Record<string, unknown>
-      const apiKey = cfg['apiKey'] as string | undefined
-      const userEmail = cfg['userEmail'] as string | undefined
-      const userName = cfg['userName'] as string | undefined
-      const shopName = cfg['shopName'] as string | undefined
-      const apiUrl = (cfg['apiUrl'] as string | undefined) ?? 'https://haszno.com'
+      const conn = resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath)))
+      const { apiKey, baseUrl: apiUrl } = conn
+      // The saved name belongs to the saved key. A key from the environment or a flag may be of another shop.
+      const saved = apiKey === cfg['apiKey']
+      let userEmail = saved ? cfg['userEmail'] as string | undefined : undefined
+      let userName = saved ? cfg['userName'] as string | undefined : undefined
+      let shopName = saved ? cfg['shopName'] as string | undefined : undefined
+      if (isShopToken(apiKey) && !userEmail) {
+        try {
+          const me = await get<{ email?: string; name?: string; shopName?: string }>('/api/v1/auth/me', { ...httpOpts, baseUrl: apiUrl, apiKey })
+          userEmail = me.email
+          userName = me.name
+          shopName = me.shopName
+        } catch (err) {
+          handleError(err)
+        }
+      }
 
       const data = { userEmail, userName, shopName, apiUrl, authenticated: !!apiKey }
       if (getJsonFlag(cmd)) {
@@ -789,10 +801,10 @@ export function registerAccountCommands(
 
       // Legacy coarse-grained fields; permissions is the scope-aware replacement.
       const groups = isShop
-        ? ['products (read)', 'orders (read)', 'proposals list/propose', 'shop (scope-gated)', 'account me/doctor']
+        ? ['products (read)', 'orders (read)', 'proposals list/propose', 'shop (scope-gated)', 'account me/doctor', 'rules/import/connections list', 'catalogue search']
         : ['products', 'orders', 'proposals (all)', 'shop', 'account', 'rules', 'feeds', 'settings', 'catalogue']
       const blocked = isShop
-        ? ['proposals approve/reject/rollback', 'rules', 'feeds', 'settings', 'import-list', 'billing']
+        ? ['proposals approve/reject/rollback', 'rules (write)', 'feeds', 'settings (write)', 'import-list (write)', 'tokens list', 'billing']
         : []
 
       let fixes: Fix[] | undefined
@@ -924,6 +936,9 @@ export function registerAccountCommands(
     .description('Aktív API tokenek listája (session-alapú hitelesítés szükséges)')
     .action(async (_opts: Record<string, unknown>, cmd: Command) => {
       try {
+        if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
+          throw new ShopTokenNotSupportedError('tokens list')
+        }
         const { get: httpGet } = await import('../client/http.js')
         const items = await httpGet<Array<{ id: number; name: string; scope: string; createdAt: string; lastUsedAt: string | null; expiresAt: string | null }>>('/api/v1/auth/tokens', httpOpts)
         if (getJsonFlag(cmd)) {
