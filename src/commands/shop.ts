@@ -196,7 +196,7 @@ export function registerShopCommands(
           for (const cat of cats) {
             process.stdout.write(`${cat.key}  ${cat.label}\n`)
             for (const sub of cat.subcategories ?? []) {
-              const reqAttrs = sub.attrs?.filter((a) => a.required).map((a) => a.key).join(', ') ?? ''
+              const reqAttrs = cat.attrs?.filter((a) => a.required && sub.attrs?.includes(a.key)).map((a) => a.key).join(', ') ?? ''
               process.stdout.write(
                 `  └─ ${sub.key.padEnd(30)} ${sub.label}${reqAttrs ? `  [köt.: ${reqAttrs}]` : ''}\n`,
               )

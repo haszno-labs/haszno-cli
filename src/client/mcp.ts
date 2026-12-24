@@ -30,7 +30,7 @@ export function parseRpcBody(text: string): unknown {
 }
 
 /** Tools that only read. Every other tool counts as a write when its answer is lost. */
-const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill)$/
+const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings)$/
 
 async function errorDocs(response: Response): Promise<string | undefined> {
   try {

@@ -133,9 +133,9 @@ export async function checkDoctor(opts: HttpOptions, { deep = false } = {}) {
 }
 
 export function doctorPermissions(isShop: boolean, auth: Check & { scope: Identity['tokenScope'] | null }) {
-  const read = ['products list', 'orders list', 'proposals list', 'shop my']
+  const read = ['products list', 'orders list', 'proposals list', 'shop my', 'rules list', 'rules automation', 'catalogue search', 'import list', 'connections list', 'account settings']
   const write = ['proposals propose', 'shop post', 'shop edit', 'shop pause', 'shop activate', 'shop sold', 'shop renew', 'shop delete']
-  const restricted = ['proposals approve', 'proposals reject', 'proposals rollback', 'rules', 'feeds', 'account settings', 'import']
+  const restricted = ['proposals approve', 'proposals reject', 'proposals rollback', 'rules create', 'rules update', 'rules delete', 'rules run', 'import add', 'import push', 'feeds', 'tokens list']
   function capabilities(commands: string[], access: 'read' | 'write' | 'restricted') {
     const reason = access === 'restricted' && isShop ? 'shop_token_restricted'
       : auth.status !== 'ok' ? 'identity_unverified'

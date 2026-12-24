@@ -16,7 +16,7 @@ import {
   reportCliInvocation,
   shellQuote,
   writeCliError
-} from "./chunk-ZXAJWHZI.js";
+} from "./chunk-TKWXNVHE.js";
 import {
   CLI_VERSION,
   HasznoApiError,
@@ -35,7 +35,7 @@ import {
   request,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-R7OOQYXW.js";
+} from "./chunk-I6VH37DB.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -84,13 +84,91 @@ async function postRepoWrite(path2, body, opts) {
   return post(path2, body, opts);
 }
 
+// src/client/mcp.ts
+var McpToolError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "McpToolError";
+  }
+};
+function parseRpcBody(text) {
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith("{")) return JSON.parse(trimmed);
+  const data = text.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).pop();
+  if (!data) throw new Error("A Haszno MCP szerver \xFCres v\xE1laszt adott.");
+  return JSON.parse(data);
+}
+var READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings)$/;
+async function errorDocs(response) {
+  try {
+    return docsUrl((await response.json()).docs);
+  } catch {
+    return void 0;
+  }
+}
+async function callMcpTool(name, args, opts = {}) {
+  const conn = resolveConnection(opts, process.env, opts.readConfig);
+  if (!isShopToken(conn.apiKey)) {
+    throw new Error("Ehhez bolt-kulcs (haszno_\u2026) kell: `haszno configure --api-key <kulcs>` vagy HASZNO_API_TOKEN.");
+  }
+  const fetchFn = opts.fetch ?? fetch;
+  assertSecureUrl(conn.baseUrl);
+  const read2 = READ_TOOL.test(name);
+  const lost = (err) => read2 ? err : lostWriteError(err);
+  let response;
+  try {
+    response = await fetchFn(`${conn.baseUrl}/api/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: `Bearer ${conn.apiKey}`
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 6e4),
+      redirect: "manual"
+    });
+  } catch (err) {
+    throw lost(err);
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new HasznoApiError(
+      response.status,
+      "A kulcsot a szerver elutas\xEDtotta. Ellen\u0151rizd: haszno account doctor",
+      response.status === 401 ? "unauthenticated" : "forbidden",
+      response.headers.get("x-request-id") ?? void 0,
+      await errorDocs(response)
+    );
+  }
+  if (!response.ok) {
+    const message = "A Haszno MCP szerver hib\xE1t adott.";
+    throw new HasznoApiError(
+      response.status,
+      !read2 && response.status >= 500 ? uncertainWrite(message) : message,
+      response.status === 429 ? "rate_limited" : "mcp_http_error",
+      response.headers.get("x-request-id") ?? void 0,
+      await errorDocs(response)
+    );
+  }
+  let answer;
+  try {
+    answer = parseRpcBody(await response.text());
+  } catch (err) {
+    throw lost(err);
+  }
+  if (answer.error) throw new McpToolError(answer.error.message ?? "Ismeretlen hiba");
+  const text = (answer.result?.content ?? []).map((part) => part.text ?? "").join("\n");
+  if (answer.result?.isError) throw new McpToolError(text || "Ismeretlen hiba");
+  return text;
+}
+
 // src/client/index.ts
 var ShopTokenNotSupportedError = class extends Error {
   isShopTokenNotSupported = true;
   operation;
   constructor(operation) {
     super(
-      `"${operation}" nem \xE9rhet\u0151 el bolt API-tokennel \u2014 haszn\xE1lja a Haszno webalkalmaz\xE1st (https://haszno.com). Az \xFCgyn\xF6k-token csak olvas\xE1si (GET /api/agent/*) \xE9s javaslat-bek\xFCld\xE9si (POST /api/agent/proposals) m\u0171veletekre jogosult.`
+      `"${operation}" nem \xE9rhet\u0151 el bolt API-tokennel: ehhez a bolt tulajdonos\xE1nak be kell jelentkeznie a Haszno webalkalmaz\xE1sba (https://haszno.com). M\xE1s kulcs vagy \xFAj bejelentkez\xE9s a CLI-ben nem seg\xEDt. Hogy a kulcsod mire j\xF3: haszno doctor`
     );
     this.name = "ShopTokenNotSupportedError";
     this.operation = operation;
@@ -128,6 +206,33 @@ function notSupportedLegacy(op) {
     return Promise.reject(new LegacyKeyNotSupportedError(op));
   };
 }
+async function readTool(name, args, opts) {
+  return JSON.parse(await callMcpTool(name, args, opts));
+}
+function importListItem({ id, addedAt, status, networkProduct: p }) {
+  return {
+    id,
+    networkProductId: p.id,
+    name: p.name,
+    sku: p.sku,
+    partnerName: p.supplierName,
+    wholesaleNet: p.wholesaleNet,
+    rrpGross: p.rrpGross,
+    stock: p.stock,
+    pushStatus: status,
+    addedAt
+  };
+}
+function blogList(o) {
+  return (params) => {
+    const qs = new URLSearchParams();
+    if (params?.period) qs.set("period", params.period);
+    if (params?.page != null) qs.set("page", String(params.page));
+    if (params?.perPage != null) qs.set("perPage", String(params.perPage));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return get(`/api/blog${suffix}`, o);
+  };
+}
 function createClient(opts = {}) {
   const conn = resolveConnection(opts, process.env, opts.readConfig);
   if (isShopToken(conn.apiKey)) {
@@ -144,7 +249,7 @@ function createShopTokenClient(opts) {
       check: () => checkHealth(o)
     },
     settings: {
-      get: notSupported("settings.get"),
+      get: () => readTool("haszno_get_shop_settings", {}, o),
       update: notSupported("settings.update")
     },
     products: {
@@ -181,7 +286,7 @@ function createShopTokenClient(opts) {
     },
     rules: {
       listTemplates: notSupported("rules.listTemplates"),
-      list: notSupported("rules.list"),
+      list: async () => (await readTool("haszno_catalog_list_rules", {}, o)).rules,
       create: notSupported("rules.create"),
       update: notSupported("rules.update"),
       delete: notSupported("rules.delete"),
@@ -199,7 +304,11 @@ function createShopTokenClient(opts) {
       propose: (body) => post("/api/agent/proposals", body, o)
     },
     automation: {
-      get: notSupported("automation.get"),
+      get: async () => {
+        const { automationPaused } = await readTool("haszno_get_shop_settings", {}, o);
+        if (typeof automationPaused !== "boolean") throw new Error("A szerver nem adta meg, hogy sz\xFCnetel-e az automatizmus.");
+        return { paused: automationPaused };
+      },
       set: notSupported("automation.set")
     },
     network: {
@@ -211,15 +320,24 @@ function createShopTokenClient(opts) {
       getSupplierView: notSupported("network.getSupplierView")
     },
     catalogue: {
-      search: notSupported("catalogue.search")
+      search: (params) => readTool("haszno_catalog_search_catalogue", params, o)
     },
     importList: {
-      list: notSupported("importList.list"),
+      list: async (params) => {
+        const { items, total, truncated } = await readTool(
+          "haszno_catalog_list_import_list",
+          params ?? {},
+          o
+        );
+        if (truncated) process.stderr.write(`Figyelem: csak az els\u0151 ${items.length} t\xE9tel l\xE1tszik a(z) ${total} k\xF6z\xFCl. Sz\u0171k\xEDtsd: --status, --partner vagy --q
+`);
+        return items.map(importListItem);
+      },
       add: notSupported("importList.add"),
       push: notSupported("importList.push")
     },
     connections: {
-      list: notSupported("connections.list"),
+      list: () => readTool("haszno_list_shop_connections", {}, o),
       get: notSupported("connections.get")
     },
     peers: {
@@ -232,8 +350,8 @@ function createShopTokenClient(opts) {
       setVisibility: notSupported("peers.setVisibility")
     },
     blog: {
-      list: notSupported("blog.list"),
-      get: notSupported("blog.get")
+      list: blogList(o),
+      get: (slug) => get(`/api/blog/${encodeURIComponent(slug)}`, o)
     },
     manager: {
       listReports: () => get("/api/daily-reports", o),
@@ -427,7 +545,7 @@ function createLegacyClient(opts) {
         if (params?.partner != null) qs.set("partner", String(params.partner));
         if (params?.q) qs.set("q", params.q);
         const suffix = qs.toString() ? `?${qs.toString()}` : "";
-        return get(`/api/import-list${suffix}`, o);
+        return get(`/api/import-list${suffix}`, o).then((rows2) => rows2.map(importListItem));
       },
       add: (body) => post("/api/import-list", body, o),
       push: ((body) => {
@@ -455,14 +573,7 @@ function createLegacyClient(opts) {
       setVisibility: (id, body) => put(`/api/peers/suppliers/${id}/visibility`, body, o)
     },
     blog: {
-      list: (params) => {
-        const qs = new URLSearchParams();
-        if (params?.period) qs.set("period", params.period);
-        if (params?.page != null) qs.set("page", String(params.page));
-        if (params?.perPage != null) qs.set("perPage", String(params.perPage));
-        const suffix = qs.toString() ? `?${qs.toString()}` : "";
-        return get(`/api/blog${suffix}`, o);
-      },
+      list: blogList(o),
       get: (slug) => get(`/api/blog/${encodeURIComponent(slug)}`, o)
     },
     // manager.* requires a shop token (haszno_…). In legacy mode these endpoints
@@ -2594,84 +2705,6 @@ async function requestKeyInBrowser(options2) {
   throw new Error("Nem \xE9rkezett j\xF3v\xE1hagy\xE1s. Futtasd \xFAjra a parancsot.");
 }
 
-// src/client/mcp.ts
-var McpToolError = class extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "McpToolError";
-  }
-};
-function parseRpcBody(text) {
-  const trimmed = text.trimStart();
-  if (trimmed.startsWith("{")) return JSON.parse(trimmed);
-  const data = text.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).pop();
-  if (!data) throw new Error("A Haszno MCP szerver \xFCres v\xE1laszt adott.");
-  return JSON.parse(data);
-}
-var READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill)$/;
-async function errorDocs(response) {
-  try {
-    return docsUrl((await response.json()).docs);
-  } catch {
-    return void 0;
-  }
-}
-async function callMcpTool(name, args, opts = {}) {
-  const conn = resolveConnection(opts, process.env, opts.readConfig);
-  if (!isShopToken(conn.apiKey)) {
-    throw new Error("Ehhez bolt-kulcs (haszno_\u2026) kell: `haszno configure --api-key <kulcs>` vagy HASZNO_API_TOKEN.");
-  }
-  const fetchFn = opts.fetch ?? fetch;
-  assertSecureUrl(conn.baseUrl);
-  const read2 = READ_TOOL.test(name);
-  const lost = (err) => read2 ? err : lostWriteError(err);
-  let response;
-  try {
-    response = await fetchFn(`${conn.baseUrl}/api/mcp`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-        Authorization: `Bearer ${conn.apiKey}`
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 6e4),
-      redirect: "manual"
-    });
-  } catch (err) {
-    throw lost(err);
-  }
-  if (response.status === 401 || response.status === 403) {
-    throw new HasznoApiError(
-      response.status,
-      "A kulcsot a szerver elutas\xEDtotta. Ellen\u0151rizd: haszno account doctor",
-      response.status === 401 ? "unauthenticated" : "forbidden",
-      response.headers.get("x-request-id") ?? void 0,
-      await errorDocs(response)
-    );
-  }
-  if (!response.ok) {
-    const message = "A Haszno MCP szerver hib\xE1t adott.";
-    throw new HasznoApiError(
-      response.status,
-      !read2 && response.status >= 500 ? uncertainWrite(message) : message,
-      response.status === 429 ? "rate_limited" : "mcp_http_error",
-      response.headers.get("x-request-id") ?? void 0,
-      await errorDocs(response)
-    );
-  }
-  let answer;
-  try {
-    answer = parseRpcBody(await response.text());
-  } catch (err) {
-    throw lost(err);
-  }
-  if (answer.error) throw new McpToolError(answer.error.message ?? "Ismeretlen hiba");
-  const text = (answer.result?.content ?? []).map((part) => part.text ?? "").join("\n");
-  if (answer.result?.isError) throw new McpToolError(text || "Ismeretlen hiba");
-  return text;
-}
-
 // src/client/doctor.ts
 var MCP_VERSION = "2025-03-26";
 async function checkDoctor(opts, { deep = false } = {}) {
@@ -2793,9 +2826,9 @@ async function checkDoctor(opts, { deep = false } = {}) {
   };
 }
 function doctorPermissions(isShop, auth) {
-  const read2 = ["products list", "orders list", "proposals list", "shop my"];
+  const read2 = ["products list", "orders list", "proposals list", "shop my", "rules list", "rules automation", "catalogue search", "import list", "connections list", "account settings"];
   const write = ["proposals propose", "shop post", "shop edit", "shop pause", "shop activate", "shop sold", "shop renew", "shop delete"];
-  const restricted = ["proposals approve", "proposals reject", "proposals rollback", "rules", "feeds", "account settings", "import"];
+  const restricted = ["proposals approve", "proposals reject", "proposals rollback", "rules create", "rules update", "rules delete", "rules run", "import add", "import push", "feeds", "tokens list"];
   function capabilities(commands, access) {
     const reason = access === "restricted" && isShop ? "shop_token_restricted" : auth.status !== "ok" ? "identity_unverified" : !isShop || auth.scope !== "read" && auth.scope !== "write" ? "scope_unverified" : access === "write" && auth.scope !== "write" ? "requires_write_scope" : "verified_scope";
     const status = reason === "verified_scope" ? "allowed" : reason === "shop_token_restricted" || reason === "requires_write_scope" ? "blocked" : "unknown";
@@ -3302,7 +3335,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-UZBWAISM.js");
+        const { post: httpPost } = await import("./http-53WS6MBP.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -3319,11 +3352,22 @@ Token elmentve: ${configPath}
   });
   program2.command("whoami").description("Aktu\xE1lis felhaszn\xE1l\xF3 \xE9s bejelentkez\xE9si \xE1llapot").action(async (_opts, cmd) => {
     const cfg = readConfigObject(configPath);
-    const apiKey2 = cfg["apiKey"];
-    const userEmail = cfg["userEmail"];
-    const userName = cfg["userName"];
-    const shopName = cfg["shopName"];
-    const apiUrl = cfg["apiUrl"] ?? "https://haszno.com";
+    const conn = resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath)));
+    const { apiKey: apiKey2, baseUrl: apiUrl } = conn;
+    const saved = apiKey2 === cfg["apiKey"];
+    let userEmail = saved ? cfg["userEmail"] : void 0;
+    let userName = saved ? cfg["userName"] : void 0;
+    let shopName = saved ? cfg["shopName"] : void 0;
+    if (isShopToken(apiKey2) && !userEmail) {
+      try {
+        const me = await get("/api/v1/auth/me", { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 });
+        userEmail = me.email;
+        userName = me.name;
+        shopName = me.shopName;
+      } catch (err) {
+        handleError2(err);
+      }
+    }
     const data = { userEmail, userName, shopName, apiUrl, authenticated: !!apiKey2 };
     if (getJsonFlag(cmd)) {
       printJson3(data);
@@ -3340,7 +3384,7 @@ Token elmentve: ${configPath}
 `);
       process.stdout.write(`API URL:     ${apiUrl}
 `);
-      process.stdout.write(`Token:       ${apiKey2.slice(0, 12)}...
+      process.stdout.write(`Token:       ${apiKey2.length > 24 ? apiKey2.slice(0, 12) : ""}...
 `);
     }
   });
@@ -3367,7 +3411,10 @@ Token elmentve: ${configPath}
     const dropped = dropForeignCredentials(updated, apiUrl);
     reportDropped(apiKey2 ? dropped.filter((name) => name !== "apiKey") : dropped);
     if (apiUrl) updated.apiUrl = apiUrl;
-    if (apiKey2) updated.apiKey = apiKey2;
+    if (apiKey2 && apiKey2 !== updated.apiKey) {
+      for (const key of ["userEmail", "userName", "shopName"]) delete updated[key];
+      updated.apiKey = apiKey2;
+    }
     writeConfigFile(updated, configPath);
     process.stdout.write(`Konfigur\xE1ci\xF3s f\xE1jl elmentve: ${configPath}
 `);
@@ -3392,12 +3439,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
-    const { isShopToken: isShopToken2 } = await import("./http-UZBWAISM.js");
+    const { isShopToken: isShopToken2 } = await import("./http-53WS6MBP.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-UZBWAISM.js");
+        const { get: httpGet } = await import("./http-53WS6MBP.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson3(me);
@@ -3427,12 +3474,12 @@ Token elmentve: ${configPath}
         } else {
           process.stdout.write("Kapcsolat:\n");
           printKv([["API:", health.ok ? "OK" : "HIBA"]]);
-          process.stdout.write("\nArazasi beallitasok:\n");
+          process.stdout.write("\n\xC1raz\xE1si be\xE1ll\xEDt\xE1sok:\n");
           printKv([
-            ["Alac\u0131nzas (undercutPct):", `${settings.undercutPct}%`],
+            ["Al\xE1k\xEDn\xE1l\xE1s (undercutPct):", `${settings.undercutPct}%`],
             ["Min. haszon (minMarginPct):", `${settings.minMarginPct}%`],
-            ["AFA (vatPct):", `${settings.vatPct}%`],
-            ["Automatizmus:", settings.automationPaused ? "szunet" : "aktiv"]
+            ["\xC1FA (vatPct):", `${settings.vatPct}%`],
+            ["Automatizmus:", settings.automationPaused ? "sz\xFCnetel" : "akt\xEDv"]
           ]);
         }
       }
@@ -3440,7 +3487,7 @@ Token elmentve: ${configPath}
       handleError2(err);
     }
   });
-  account.command("stats").description("Iranyitopult osszefoglalo / dashboard product & order counts").action(async (_opts, cmd) => {
+  account.command("stats").description("Ir\xE1ny\xEDt\xF3pult \xF6sszefoglal\xF3 / dashboard product & order counts").action(async (_opts, cmd) => {
     try {
       const stats = await client2.stats.get();
       if (getJsonFlag(cmd)) {
@@ -3509,25 +3556,25 @@ Token elmentve: ${configPath}
       handleError2(err);
     }
   });
-  const settingsCmd = account.command("settings").description("Arazasi beallitasok megtekintese / show current pricing settings").action(async (_opts, cmd) => {
+  const settingsCmd = account.command("settings").description("\xC1raz\xE1si be\xE1ll\xEDt\xE1sok megtekint\xE9se / show current pricing settings").action(async (_opts, cmd) => {
     try {
       const s = await client2.settings.get();
       if (getJsonFlag(cmd)) {
         printJson3(s);
       } else {
-        process.stdout.write("Arazasi beallitasok:\n");
+        process.stdout.write("\xC1raz\xE1si be\xE1ll\xEDt\xE1sok:\n");
         printKv([
-          ["Alac\u0131nzas (undercutPct):", `${s.undercutPct}%`],
+          ["Al\xE1k\xEDn\xE1l\xE1s (undercutPct):", `${s.undercutPct}%`],
           ["Min. haszon (minMarginPct):", `${s.minMarginPct}%`],
-          ["AFA (vatPct):", `${s.vatPct}%`],
-          ["Automatizmus:", s.automationPaused ? "szunet" : "aktiv"]
+          ["\xC1FA (vatPct):", `${s.vatPct}%`],
+          ["Automatizmus:", s.automationPaused === void 0 ? "ismeretlen" : s.automationPaused ? "sz\xFCnetel" : "akt\xEDv"]
         ]);
       }
     } catch (err) {
       handleError2(err);
     }
   });
-  settingsCmd.command("update").description("Arazasi beallitasok frissitese (irasi muvelet)").option("--undercut-pct <n>", "Alac\u0131nzasi szazalek (pl. 2 = 2%-kal ar ala)").option("--min-margin-pct <n>", "Minimalis haszon % (pl. 10)").option("--vat-pct <n>", "AFA % (pl. 27)").option("--yes", "Megerosites keres nelkul / skip confirmation").action(async (opts, cmd) => {
+  settingsCmd.command("update").description("\xC1raz\xE1si be\xE1ll\xEDt\xE1sok friss\xEDt\xE9se (\xEDr\xE1si m\u0171velet)").option("--undercut-pct <n>", "Al\xE1k\xEDn\xE1l\xE1s sz\xE1zal\xE9ka (pl. 2 = 2%-kal a piaci \xE1r al\xE1)").option("--min-margin-pct <n>", "Minimalis haszon % (pl. 10)").option("--vat-pct <n>", "\xC1FA % (pl. 27)").option("--yes", "Megerosites keres nelkul / skip confirmation").action(async (opts, cmd) => {
     if (!opts.undercutPct && !opts.minMarginPct && !opts.vatPct) {
       failCli("Legalabb egy opci\xF3t adj meg: --undercut-pct, --min-margin-pct, --vat-pct", 2);
       return;
@@ -3544,7 +3591,7 @@ Token elmentve: ${configPath}
         failCli("Irasi muvelethez --yes szukseges nem-interaktiv modban.", 2, { code: "confirmation_required" });
         return;
       }
-      const ok = await askConfirm3("Biztosan frissited az arazasi beallitasokat?");
+      const ok = await askConfirm3("Biztosan friss\xEDted az \xE1raz\xE1si be\xE1ll\xEDt\xE1sokat?");
       if (!ok) {
         process.stdout.write("Megszakitva.\n");
         exitCli(0);
@@ -3575,7 +3622,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-UZBWAISM.js");
+      const { get: httpGet } = await import("./http-53WS6MBP.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(me);
@@ -3641,8 +3688,8 @@ Token elmentve: ${configPath}
     if (mcp.status === "skipped" && auth.status === "ok" && (failed.includes("mcp") || failed.includes("mcpTools"))) {
       nextSteps.push({ code: "use_shop_token", message: "Az MCP ellen\u0151rz\xE9s\xE9hez bolt-token sz\xFCks\xE9ges." });
     }
-    const groups = isShop ? ["products (read)", "orders (read)", "proposals list/propose", "shop (scope-gated)", "account me/doctor"] : ["products", "orders", "proposals (all)", "shop", "account", "rules", "feeds", "settings", "catalogue"];
-    const blocked = isShop ? ["proposals approve/reject/rollback", "rules", "feeds", "settings", "import-list", "billing"] : [];
+    const groups = isShop ? ["products (read)", "orders (read)", "proposals list/propose", "shop (scope-gated)", "account me/doctor", "rules/import/connections list", "catalogue search"] : ["products", "orders", "proposals (all)", "shop", "account", "rules", "feeds", "settings", "catalogue"];
+    const blocked = isShop ? ["proposals approve/reject/rollback", "rules (write)", "feeds", "settings (write)", "import-list (write)", "tokens list", "billing"] : [];
     let fixes;
     if (opts.fix) {
       let root = cmd;
@@ -3771,7 +3818,10 @@ ${fix.detail ? `${fix.detail}
   const tokens = program2.command("tokens").description("API tokenek kezel\xE9se");
   tokens.command("list").description("Akt\xEDv API tokenek list\xE1ja (session-alap\xFA hiteles\xEDt\xE9s sz\xFCks\xE9ges)").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-UZBWAISM.js");
+      if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
+        throw new ShopTokenNotSupportedError("tokens list");
+      }
+      const { get: httpGet } = await import("./http-53WS6MBP.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(items);
@@ -3814,7 +3864,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-UZBWAISM.js");
+      const { del: httpDel } = await import("./http-53WS6MBP.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson3(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -3978,12 +4028,10 @@ function pushStatusLabel(s) {
   switch (s) {
     case "varakozik":
       return "v\xE1rakozik";
-    case "kuldve":
-      return "k\xFCldve";
-    case "kesz":
-      return "k\xE9sz";
-    case "hiba":
-      return "hiba";
+    case "feltoltve":
+      return "felt\xF6ltve";
+    case "elvetve":
+      return "elvetve";
     default:
       return s;
   }
@@ -4057,8 +4105,8 @@ function printConnectionsTable(conns) {
   );
 }
 function registerCatalogueCommands(program2, client2) {
-  const catalogue = program2.command("catalogue").description("Partnerkatek\xF3gus b\xF6ng\xE9sz\u0151");
-  catalogue.command("search").description("Term\xE9kek keres\xE9se a partnerkatek\xF3gusban").option("--q <sz\xF6veg>", "Szabad-sz\xF6veges keres\xE9s (n\xE9v vagy kateg\xF3ria)").option("--cats <kulcsok>", 'Kateg\xF3ria-kulcsok vessz\u0151vel elv\xE1lasztva, pl. "elektronika,ruh\xE1zat"').option("--partner <id>", "Sz\xE1ll\xEDt\xF3/partner azonos\xEDt\xF3ja", (v) => parseInt(v, 10)).option("--min-margin <pct>", "Minimum haszonkulcs %-ban, pl. 15", (v) => parseFloat(v)).option("--max-price <ft>", "Maximum RRP brutt\xF3 \xE1r forintban", (v) => parseInt(v, 10)).option("--min-price <ft>", "Minimum RRP brutt\xF3 \xE1r forintban", (v) => parseInt(v, 10)).option("--in-stock", "Csak k\xE9szleten l\xE9v\u0151 term\xE9kek").option("--country <k\xF3d>", "Sz\xE1ll\xEDt\xF3 orsz\xE1g k\xF3dja, pl. HU, DE").option("--sort <rendez\xE9s>", "Rendez\xE9s: margin_desc, price_asc, price_desc, name_asc", "name_asc").option("--page <n>", "Oldalsz\xE1m (1-t\xF3l)", (v) => parseInt(v, 10), 1).option("--page-size <n>", "Oldalm\xE9ret, max 100 (alap\xE9rtelmezett 24)", (v) => parseInt(v, 10), 24).action(async (opts, cmd) => {
+  const catalogue = program2.command("catalogue").description("Partnerkatal\xF3gus b\xF6ng\xE9sz\u0151");
+  catalogue.command("search").description("Term\xE9kek keres\xE9se a partnerkatal\xF3gusban").option("--q <sz\xF6veg>", "Szabad-sz\xF6veges keres\xE9s (n\xE9v vagy kateg\xF3ria)").option("--cats <kulcsok>", 'Kateg\xF3ria-kulcsok vessz\u0151vel elv\xE1lasztva, pl. "elektronika,ruh\xE1zat"').option("--partner <id>", "Sz\xE1ll\xEDt\xF3/partner azonos\xEDt\xF3ja", (v) => parseInt(v, 10)).option("--min-margin <pct>", "Minimum haszonkulcs %-ban, pl. 15", (v) => parseFloat(v)).option("--max-price <ft>", "Maximum RRP brutt\xF3 \xE1r forintban", (v) => parseInt(v, 10)).option("--min-price <ft>", "Minimum RRP brutt\xF3 \xE1r forintban", (v) => parseInt(v, 10)).option("--in-stock", "Csak k\xE9szleten l\xE9v\u0151 term\xE9kek").option("--country <k\xF3d>", "Sz\xE1ll\xEDt\xF3 orsz\xE1g k\xF3dja, pl. HU, DE").option("--sort <rendez\xE9s>", "Rendez\xE9s: margin_desc, price_asc, price_desc, name_asc", "name_asc").option("--page <n>", "Oldalsz\xE1m (1-t\xF3l)", (v) => parseInt(v, 10), 1).option("--page-size <n>", "Oldalm\xE9ret, max 100 (alap\xE9rtelmezett 24)", (v) => parseInt(v, 10), 24).action(async (opts, cmd) => {
     try {
       const result = await client2.catalogue.search({
         q: opts.q,
@@ -4091,7 +4139,7 @@ Tal\xE1latok: ${result.total} term\xE9k (${result.items.length} megjelen\xEDtve)
     }
   });
   const importCmd = program2.command("import").description("Import lista kezel\xE9se");
-  importCmd.command("list").description("Import lista megjelen\xEDt\xE9se").option("--status <\xE1llapot>", "Sz\u0171r\xE9s \xE1llapotra: varakozik, kuldve, kesz, hiba").option("--partner <id>", "Sz\u0171r\xE9s sz\xE1ll\xEDt\xF3ra", (v) => parseInt(v, 10)).option("--q <sz\xF6veg>", "Szabad-sz\xF6veges keres\xE9s").action(async (opts, cmd) => {
+  importCmd.command("list").description("Import lista megjelen\xEDt\xE9se").option("--status <\xE1llapot>", "Sz\u0171r\xE9s \xE1llapotra: varakozik, feltoltve, elvetve").option("--partner <id>", "Sz\u0171r\xE9s sz\xE1ll\xEDt\xF3ra", (v) => parseInt(v, 10)).option("--q <sz\xF6veg>", "Szabad-sz\xF6veges keres\xE9s").action(async (opts, cmd) => {
     try {
       const items = await client2.importList.list({
         status: opts.status,
@@ -4960,7 +5008,7 @@ function registerShopCommands(program2, shopClient2, _opts) {
           process.stdout.write(`${cat.key}  ${cat.label}
 `);
           for (const sub of cat.subcategories ?? []) {
-            const reqAttrs = sub.attrs?.filter((a) => a.required).map((a) => a.key).join(", ") ?? "";
+            const reqAttrs = cat.attrs?.filter((a) => a.required && sub.attrs?.includes(a.key)).map((a) => a.key).join(", ") ?? "";
             process.stdout.write(
               `  \u2514\u2500 ${sub.key.padEnd(30)} ${sub.label}${reqAttrs ? `  [k\xF6t.: ${reqAttrs}]` : ""}
 `
@@ -11446,6 +11494,10 @@ function argvFlag(name) {
   }
   return void 0;
 }
+process.stdout.on("error", (err) => {
+  if (err.code === "EPIPE") process.exit(process.exitCode ?? 0);
+  throw err;
+});
 await expandSecretFlag(process.argv);
 var sharedOpts = { baseUrl: argvFlag("--api-url"), apiKey: argvFlag("--api-key") };
 var connection = resolveConnection(sharedOpts);

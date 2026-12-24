@@ -26,7 +26,8 @@ export interface ShopAttrDef {
 export interface ShopTaxonomySub {
   key: string
   label: string
-  attrs: ShopAttrDef[]
+  /** Keys of the category's attrs that apply here. */
+  attrs: string[]
 }
 
 export interface ShopTaxonomyCategory {

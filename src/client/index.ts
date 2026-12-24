@@ -8,7 +8,8 @@
  *   opts.apiKey, or the config file written by `haszno login`.
  *   Sent as "Authorization: Bearer <token>".
  *   Routes products / orders / proposals to the shop-scoped /api/agent/* endpoints.
- *   Operations outside that scope (approve/reject/rollback, rules, feeds, …) throw
+ *   Reads of rules, catalogue, import list, connections and settings go through the hosted MCP tools.
+ *   Operations outside that scope (approve/reject/rollback, rule changes, feeds, …) throw
  *   ShopTokenNotSupportedError immediately — no HTTP call is made.
  *
  * LEGACY MODE — anything else (non-prefixed key → x-api-key; Basic → Authorization: Basic)
@@ -23,6 +24,7 @@
 import { type HttpOptions, get, post, put, patch, del, isShopToken } from './http.js'
 import { resolveConnection } from './config.js'
 import { postRepoWrite } from './repo-write.js'
+import { callMcpTool } from './mcp.js'
 import type {
   Settings,
   Product,
@@ -140,10 +142,9 @@ export class ShopTokenNotSupportedError extends Error {
 
   constructor(operation: string) {
     super(
-      `"${operation}" nem érhető el bolt API-tokennel — használja a Haszno webalkalmazást ` +
-        '(https://haszno.com). ' +
-        'Az ügynök-token csak olvasási (GET /api/agent/*) és javaslat-beküldési ' +
-        '(POST /api/agent/proposals) műveletekre jogosult.',
+      `"${operation}" nem érhető el bolt API-tokennel: ehhez a bolt tulajdonosának be kell jelentkeznie ` +
+        'a Haszno webalkalmazásba (https://haszno.com). Más kulcs vagy új bejelentkezés a CLI-ben nem segít. ' +
+        'Hogy a kulcsod mire jó: haszno doctor',
     )
     this.name = 'ShopTokenNotSupportedError'
     this.operation = operation
@@ -408,6 +409,38 @@ function notSupportedLegacy(op: string): (..._args: unknown[]) => Promise<never>
   }
 }
 
+/** Reads through a hosted MCP tool: the REST routes of these lists take only a signed-in browser. */
+async function readTool<T>(name: string, args: object, opts: HttpOptions): Promise<T> {
+  // JSON drops the undefined filters.
+  return JSON.parse(await callMcpTool(name, args as Record<string, unknown>, opts)) as T
+}
+
+interface ImportListRow {
+  id: number
+  addedAt: string
+  status: ImportListItem['pushStatus']
+  networkProduct: { id: number; name: string; sku: string; supplierName: string; wholesaleNet: number | null; rrpGross: number | null; stock: number }
+}
+
+/** The API nests the product; the CLI's item is flat. */
+function importListItem({ id, addedAt, status, networkProduct: p }: ImportListRow): ImportListItem {
+  return {
+    id, networkProductId: p.id, name: p.name, sku: p.sku, partnerName: p.supplierName, wholesaleNet: p.wholesaleNet,
+    rrpGross: p.rrpGross, stock: p.stock, pushStatus: status, addedAt,
+  }
+}
+
+function blogList(o: HttpOptions): HasznoClient['blog']['list'] {
+  return (params) => {
+    const qs = new URLSearchParams()
+    if (params?.period) qs.set('period', params.period)
+    if (params?.page != null) qs.set('page', String(params.page))
+    if (params?.perPage != null) qs.set('perPage', String(params.perPage))
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return get(`/api/blog${suffix}`, o)
+  }
+}
+
 // ── Factory ───────────────────────────────────────────────────────────────────
 
 export function createClient(opts: HttpOptions = {}): HasznoClient {
@@ -436,7 +469,7 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     },
 
     settings: {
-      get: notSupported('settings.get'),
+      get: () => readTool('haszno_get_shop_settings', {}, o),
       update: notSupported('settings.update'),
     },
 
@@ -480,7 +513,7 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
 
     rules: {
       listTemplates: notSupported('rules.listTemplates'),
-      list: notSupported('rules.list'),
+      list: async () => (await readTool<{ rules: Rule[] }>('haszno_catalog_list_rules', {}, o)).rules,
       create: notSupported('rules.create'),
       update: notSupported('rules.update'),
       delete: notSupported('rules.delete'),
@@ -500,7 +533,12 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     },
 
     automation: {
-      get: notSupported('automation.get'),
+      get: async () => {
+        const { automationPaused } = await readTool<Partial<Settings>>('haszno_get_shop_settings', {}, o)
+        // Agents stop price writes on this answer: never guess it.
+        if (typeof automationPaused !== 'boolean') throw new Error('A szerver nem adta meg, hogy szünetel-e az automatizmus.')
+        return { paused: automationPaused }
+      },
       set: notSupported('automation.set'),
     },
 
@@ -514,17 +552,22 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     },
 
     catalogue: {
-      search: notSupported('catalogue.search'),
+      search: (params) => readTool('haszno_catalog_search_catalogue', params, o),
     },
 
     importList: {
-      list: notSupported('importList.list'),
+      list: async (params) => {
+        const { items, total, truncated } = await readTool<{ items: ImportListRow[]; total: number; truncated: boolean }>(
+          'haszno_catalog_list_import_list', params ?? {}, o)
+        if (truncated) process.stderr.write(`Figyelem: csak az első ${items.length} tétel látszik a(z) ${total} közül. Szűkítsd: --status, --partner vagy --q\n`)
+        return items.map(importListItem)
+      },
       add: notSupported('importList.add'),
       push: notSupported('importList.push') as HasznoClient['importList']['push'],
     },
 
     connections: {
-      list: notSupported('connections.list'),
+      list: () => readTool('haszno_list_shop_connections', {}, o),
       get: notSupported('connections.get'),
     },
 
@@ -539,8 +582,8 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     },
 
     blog: {
-      list: notSupported('blog.list'),
-      get: notSupported('blog.get'),
+      list: blogList(o),
+      get: (slug) => get(`/api/blog/${encodeURIComponent(slug)}`, o),
     },
 
     manager: {
@@ -766,7 +809,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
         if (params?.partner != null) qs.set('partner', String(params.partner))
         if (params?.q) qs.set('q', params.q)
         const suffix = qs.toString() ? `?${qs.toString()}` : ''
-        return get(`/api/import-list${suffix}`, o)
+        return get<ImportListRow[]>(`/api/import-list${suffix}`, o).then((rows) => rows.map(importListItem))
       },
       add: (body) => post('/api/import-list', body, o),
       push: ((body: { ids: number[]; targetConnectionId?: number }) => {
@@ -797,14 +840,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     },
 
     blog: {
-      list: (params) => {
-        const qs = new URLSearchParams()
-        if (params?.period) qs.set('period', params.period)
-        if (params?.page != null) qs.set('page', String(params.page))
-        if (params?.perPage != null) qs.set('perPage', String(params.perPage))
-        const suffix = qs.toString() ? `?${qs.toString()}` : ''
-        return get(`/api/blog${suffix}`, o)
-      },
+      list: blogList(o),
       get: (slug) => get(`/api/blog/${encodeURIComponent(slug)}`, o),
     },
 

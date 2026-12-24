@@ -57,8 +57,6 @@ const IMPORT_ITEM: ImportListItem = {
   rrpGross: 7000,
   stock: 50,
   pushStatus: 'varakozik',
-  targetConnectionId: null,
-  targetExternalId: null,
   addedAt: '2026-11-01T10:00:00Z',
 }
 
@@ -251,8 +249,8 @@ describe('haszno import list', () => {
   it('passes --status filter', async () => {
     const client = makeClient()
     const program = makeCatalogueProgram(client)
-    await run(program, 'import', 'list', '--status', 'hiba')
-    expect(client.importList.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'hiba' }))
+    await run(program, 'import', 'list', '--status', 'feltoltve')
+    expect(client.importList.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'feltoltve' }))
   })
 })
 

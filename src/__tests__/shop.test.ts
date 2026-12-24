@@ -91,6 +91,20 @@ function mockExit() {
 // ── shop categories ───────────────────────────────────────────────────────────
 
 describe('haszno shop categories', () => {
+  it('names the required attributes of each subcategory', async () => {
+    const taxonomy = { counties: [], categories: [{
+      key: 'auto', label: 'Jármű', emoji: '', attrs: [{ key: 'marka', label: 'Márka', type: 'select', required: true }, { key: 'uzemanyag', label: 'Üzemanyag', type: 'select', required: true }],
+      subcategories: [{ key: 'kocsi', label: 'Személyautó', attrs: ['marka', 'uzemanyag'] }, { key: 'utanfuto', label: 'Utánfutó', attrs: ['marka'] }],
+    }] }
+    const sc = createShopClient({ apiKey: TOKEN, baseUrl: BASE, fetch: (async () => Response.json(taxonomy)) as typeof fetch })
+    const cap = captureOutput()
+    try {
+      await buildShopProgram(sc).parseAsync(['shop', 'categories'], { from: 'user' })
+      expect(cap.text()).toContain('Személyautó  [köt.: marka, uzemanyag]')
+      expect(cap.text()).toContain('Utánfutó  [köt.: marka]')
+    } finally { cap.restore() }
+  })
+
   it('calls GET /api/v1/shop/taxonomy and displays categories', async () => {
     const taxonomy = { categories: [{ key: 'elekt', label: 'Elektronika', emoji: '📱', subcategories: [], attrs: [] }], counties: [] }
     const { fn, calls } = makeFetch(200, taxonomy)
@@ -830,6 +844,27 @@ describe('haszno whoami', () => {
         expect(cap.text()).toContain('Test')
         expect(cap.text()).toContain('u@t.com')
         expect(cap.text()).toContain('Bolt')
+      } finally { cap.restore() }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('asks the server about a key that has no saved name, and never shows the name of another key', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'haszno-whoami-test-'))
+    const cfgPath = join(tmp, 'config.json')
+    const fetchMe = vi.fn(async (_url: string | URL | Request) => Response.json({ email: 'env@t.com', name: 'Env', shopName: 'Env bolt' }))
+    try {
+      writeFileSync(cfgPath, JSON.stringify({ apiKey: TOKEN, apiUrl: BASE, userEmail: 'u@t.com', userName: 'Saved' }))
+      const prog = new Command().name('haszno').option('--json').exitOverride()
+      registerAccountCommands(prog, makeStubClient(), {
+        configPath: cfgPath, httpOpts: { baseUrl: BASE, apiKey: 'haszno_other_key', fetch: fetchMe as typeof fetch },
+      })
+      const cap = captureOutput()
+      try {
+        await prog.parseAsync(['--json', 'whoami'], { from: 'user' })
+        expect(JSON.parse(cap.text())).toMatchObject({ userEmail: 'env@t.com', userName: 'Env', shopName: 'Env bolt', authenticated: true })
+        expect(String(fetchMe.mock.calls[0]![0])).toBe(`${BASE}/api/v1/auth/me`)
       } finally { cap.restore() }
     } finally {
       rmSync(tmp, { recursive: true, force: true })

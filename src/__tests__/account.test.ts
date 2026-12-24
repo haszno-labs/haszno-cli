@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { Command } from 'commander'
 import { createClient, type HasznoClient } from '../client/index.js'
 import {
@@ -359,6 +359,22 @@ describe('writeConfigFile', () => {
 // ── configure command ─────────────────────────────────────────────────────────
 
 describe('configure command', () => {
+  it('forgets the saved name when the key changes, and keeps it when it does not', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'haszno-configure-'))
+    const file = join(dir, 'config.json')
+    try {
+      writeFileSync(file, JSON.stringify({ apiKey: 'haszno_a', userEmail: 'a@t.com', userName: 'A', shopName: 'Bolt A' }))
+      const prog = () => { const p = new Command().option('--json').exitOverride(); registerAccountCommands(p, makeClient(), { configPath: file }); return p }
+      const output = captureOutput()
+      try {
+        await prog().parseAsync(['configure', '--api-key', 'haszno_a'], { from: 'user' })
+        expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ userEmail: 'a@t.com' })
+        await prog().parseAsync(['configure', '--api-key', 'haszno_b'], { from: 'user' })
+        expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ apiKey: 'haszno_b' })
+      } finally { output.restore() }
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   it('saves --api-url and --api-key to config file', async () => {
     const tmp = mkdtempSync(join(tmpdir(), 'haszno-test-'))
     const cfgPath = join(tmp, 'config.json')

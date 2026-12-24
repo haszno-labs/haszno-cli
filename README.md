@@ -414,7 +414,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno proposals approve --yes` | legacy | Approve all pending proposals |
 | `haszno proposals reject ...` | legacy | Reject proposals |
 | `haszno proposals rollback ...` | legacy | Roll back a proposal batch |
-| `haszno rules list` | legacy | List automation rules |
+| `haszno rules list` | shop token | List automation rules |
 | `haszno rules run <id> --yes` | legacy | Run a rule manually |
 | `haszno feeds import-supplier ...` | legacy | Import supplier feed |
 | `haszno ideas list` | legacy | AI product ideas |

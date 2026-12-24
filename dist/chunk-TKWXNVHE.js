@@ -5,7 +5,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-R7OOQYXW.js";
+} from "./chunk-I6VH37DB.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -69,6 +69,11 @@ function closest(typed, candidates) {
   if (!best || best.score > limit || next?.score === best.score) return void 0;
   if (DESTRUCTIVE.test(best.name) && !unmistakable(word, norm(best.name))) return void 0;
   return best.name;
+}
+var SAME_MEANING = [["list", "ls"], ["show", "get", "view"], ["search", "find"]];
+function synonym(typed, candidates) {
+  const words = SAME_MEANING.find((group) => group.includes(norm(typed)));
+  return words && candidates.find((names) => names.some((name) => words.includes(name)))?.[0];
 }
 var visible = (command) => command.commands.filter((c) => !c._hidden);
 var commandNames = (command) => visible(command).map((c) => [c.name(), ...c.aliases()]);
@@ -167,7 +172,7 @@ function explainParseError(command, message, argv, redact2) {
     for (; ; ) {
       const word = scan(root, typed).words.find((w) => !w.sub && w.at.commands.length && !w.at.registeredArguments.length);
       if (!word) break;
-      const name = closest(typed[word.index], commandNames(word.at));
+      const name = closest(typed[word.index], commandNames(word.at)) ?? synonym(typed[word.index], commandNames(word.at));
       if (!name) return answer(subcommandList(word.at));
       typed[word.index] = quoted[word.index] = name;
       fixed = true;
@@ -1880,7 +1885,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-H2JIP4PB.js");
+    const { runAdsMcp } = await import("./ads-mcp-KAMBX3ID.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -1948,4 +1953,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-ZXAJWHZI.js.map
+//# sourceMappingURL=chunk-TKWXNVHE.js.map

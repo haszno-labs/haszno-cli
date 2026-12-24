@@ -31,9 +31,9 @@ import { chmodSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Command } from 'commander'
-import type { HasznoClient } from '../client/index.js'
+import { ShopTokenNotSupportedError, type HasznoClient } from '../client/index.js'
 import { CONFIG_PATH, readConfigFile, readConfigObject, type HasznoConfig } from '../client/config.js'
-import { type HttpOptions } from '../client/http.js'
+import { get, isShopToken, type HttpOptions } from '../client/http.js'
 import { cliLogin, type ShopLoginResult } from '../client/shop.js'
 import { type BrowserLoginOptions, type IssuedKey, type KeyScope, requestKeyInBrowser } from '../client/browser-login.js'
 import { HasznoApiError } from '../client/error.js'
@@ -384,11 +384,23 @@ export function registerAccountCommands(
     .description('Aktuális felhasználó és bejelentkezési állapot')
     .action(async (_opts: Record<string, unknown>, cmd: Command) => {
       const cfg = readConfigObject(configPath) as Record<string, unknown>
-      const apiKey = cfg['apiKey'] as string | undefined
-      const userEmail = cfg['userEmail'] as string | undefined
-      const userName = cfg['userName'] as string | undefined
-      const shopName = cfg['shopName'] as string | undefined
-      const apiUrl = (cfg['apiUrl'] as string | undefined) ?? 'https://haszno.com'
+      const conn = resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath)))
+      const { apiKey, baseUrl: apiUrl } = conn
+      // The saved name belongs to the saved key. A key from the environment or a flag may be of another shop.
+      const saved = apiKey === cfg['apiKey']
+      let userEmail = saved ? cfg['userEmail'] as string | undefined : undefined
+      let userName = saved ? cfg['userName'] as string | undefined : undefined
+      let shopName = saved ? cfg['shopName'] as string | undefined : undefined
+      if (isShopToken(apiKey) && !userEmail) {
+        try {
+          const me = await get<{ email?: string; name?: string; shopName?: string }>('/api/v1/auth/me', { ...httpOpts, baseUrl: apiUrl, apiKey })
+          userEmail = me.email
+          userName = me.name
+          shopName = me.shopName
+        } catch (err) {
+          handleError(err)
+        }
+      }
 
       const data = { userEmail, userName, shopName, apiUrl, authenticated: !!apiKey }
       if (getJsonFlag(cmd)) {
@@ -402,7 +414,7 @@ export function registerAccountCommands(
         process.stdout.write(`E-mail:      ${userEmail ?? '(ismeretlen)'}\n`)
         if (shopName) process.stdout.write(`Bolt:        ${shopName}\n`)
         process.stdout.write(`API URL:     ${apiUrl}\n`)
-        process.stdout.write(`Token:       ${apiKey.slice(0, 12)}...\n`)
+        process.stdout.write(`Token:       ${apiKey.length > 24 ? apiKey.slice(0, 12) : ''}...\n`)
       }
     })
 
@@ -430,7 +442,11 @@ export function registerAccountCommands(
     const dropped = dropForeignCredentials(updated, apiUrl)
     reportDropped(apiKey ? dropped.filter((name) => name !== 'apiKey') : dropped)
     if (apiUrl) updated.apiUrl = apiUrl
-    if (apiKey) updated.apiKey = apiKey
+    if (apiKey && apiKey !== updated.apiKey) {
+      // The saved name belongs to the old key.
+      for (const key of ['userEmail', 'userName', 'shopName']) delete updated[key]
+      updated.apiKey = apiKey
+    }
 
     writeConfigFile(updated, configPath)
     process.stdout.write(`Konfigurációs fájl elmentve: ${configPath}\n`)
@@ -520,12 +536,12 @@ export function registerAccountCommands(
           } else {
             process.stdout.write('Kapcsolat:\n')
             printKv([['API:', health.ok ? 'OK' : 'HIBA']])
-            process.stdout.write('\nArazasi beallitasok:\n')
+            process.stdout.write('\nÁrazási beállítások:\n')
             printKv([
-              ['Alacınzas (undercutPct):', `${settings.undercutPct}%`],
+              ['Alákínálás (undercutPct):', `${settings.undercutPct}%`],
               ['Min. haszon (minMarginPct):', `${settings.minMarginPct}%`],
-              ['AFA (vatPct):', `${settings.vatPct}%`],
-              ['Automatizmus:', settings.automationPaused ? 'szunet' : 'aktiv'],
+              ['ÁFA (vatPct):', `${settings.vatPct}%`],
+              ['Automatizmus:', settings.automationPaused ? 'szünetel' : 'aktív'],
             ])
           }
         }
@@ -537,7 +553,7 @@ export function registerAccountCommands(
   // stats ────────────────────────────────────────────────────────────────────
   account
     .command('stats')
-    .description('Iranyitopult osszefoglalo / dashboard product & order counts')
+    .description('Irányítópult összefoglaló / dashboard product & order counts')
     .action(async (_opts: Record<string, unknown>, cmd: Command) => {
       try {
         const stats = await client.stats.get()
@@ -619,19 +635,19 @@ export function registerAccountCommands(
   // settings (view; also parent for update) ─────────────────────────────────
   const settingsCmd = account
     .command('settings')
-    .description('Arazasi beallitasok megtekintese / show current pricing settings')
+    .description('Árazási beállítások megtekintése / show current pricing settings')
     .action(async (_opts: Record<string, unknown>, cmd: Command) => {
       try {
         const s = await client.settings.get()
         if (getJsonFlag(cmd)) {
           printJson(s)
         } else {
-          process.stdout.write('Arazasi beallitasok:\n')
+          process.stdout.write('Árazási beállítások:\n')
           printKv([
-            ['Alacınzas (undercutPct):', `${s.undercutPct}%`],
+            ['Alákínálás (undercutPct):', `${s.undercutPct}%`],
             ['Min. haszon (minMarginPct):', `${s.minMarginPct}%`],
-            ['AFA (vatPct):', `${s.vatPct}%`],
-            ['Automatizmus:', s.automationPaused ? 'szunet' : 'aktiv'],
+            ['ÁFA (vatPct):', `${s.vatPct}%`],
+            ['Automatizmus:', s.automationPaused === undefined ? 'ismeretlen' : s.automationPaused ? 'szünetel' : 'aktív'],
           ])
         }
       } catch (err) {
@@ -641,10 +657,10 @@ export function registerAccountCommands(
 
   settingsCmd
     .command('update')
-    .description('Arazasi beallitasok frissitese (irasi muvelet)')
-    .option('--undercut-pct <n>', 'Alacınzasi szazalek (pl. 2 = 2%-kal ar ala)')
+    .description('Árazási beállítások frissítése (írási művelet)')
+    .option('--undercut-pct <n>', 'Alákínálás százaléka (pl. 2 = 2%-kal a piaci ár alá)')
     .option('--min-margin-pct <n>', 'Minimalis haszon % (pl. 10)')
-    .option('--vat-pct <n>', 'AFA % (pl. 27)')
+    .option('--vat-pct <n>', 'ÁFA % (pl. 27)')
     .option('--yes', 'Megerosites keres nelkul / skip confirmation')
     .action(async (
       opts: { undercutPct?: string; minMarginPct?: string; vatPct?: string; yes?: boolean },
@@ -676,7 +692,7 @@ export function registerAccountCommands(
           failCli('Irasi muvelethez --yes szukseges nem-interaktiv modban.', 2, { code: 'confirmation_required' })
           return
         }
-        const ok = await askConfirm('Biztosan frissited az arazasi beallitasokat?')
+        const ok = await askConfirm('Biztosan frissíted az árazási beállításokat?')
         if (!ok) {
           process.stdout.write('Megszakitva.\n')
           exitCli(0)
@@ -789,10 +805,10 @@ export function registerAccountCommands(
 
       // Legacy coarse-grained fields; permissions is the scope-aware replacement.
       const groups = isShop
-        ? ['products (read)', 'orders (read)', 'proposals list/propose', 'shop (scope-gated)', 'account me/doctor']
+        ? ['products (read)', 'orders (read)', 'proposals list/propose', 'shop (scope-gated)', 'account me/doctor', 'rules/import/connections list', 'catalogue search']
         : ['products', 'orders', 'proposals (all)', 'shop', 'account', 'rules', 'feeds', 'settings', 'catalogue']
       const blocked = isShop
-        ? ['proposals approve/reject/rollback', 'rules', 'feeds', 'settings', 'import-list', 'billing']
+        ? ['proposals approve/reject/rollback', 'rules (write)', 'feeds', 'settings (write)', 'import-list (write)', 'tokens list', 'billing']
         : []
 
       let fixes: Fix[] | undefined
@@ -924,6 +940,9 @@ export function registerAccountCommands(
     .description('Aktív API tokenek listája (session-alapú hitelesítés szükséges)')
     .action(async (_opts: Record<string, unknown>, cmd: Command) => {
       try {
+        if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
+          throw new ShopTokenNotSupportedError('tokens list')
+        }
         const { get: httpGet } = await import('../client/http.js')
         const items = await httpGet<Array<{ id: number; name: string; scope: string; createdAt: string; lastUsedAt: string | null; expiresAt: string | null }>>('/api/v1/auth/tokens', httpOpts)
         if (getJsonFlag(cmd)) {
