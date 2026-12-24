@@ -16,7 +16,7 @@ import {
   reportCliInvocation,
   shellQuote,
   writeCliError
-} from "./chunk-TKWXNVHE.js";
+} from "./chunk-YSEL4IGE.js";
 import {
   CLI_VERSION,
   HasznoApiError,
@@ -35,7 +35,7 @@ import {
   request,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-I6VH37DB.js";
+} from "./chunk-WHOZBN2E.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -721,6 +721,68 @@ function filterOutput(text, fields, warn) {
 function filterStdout(fields, stdout = process.stdout) {
   const write = stdout.write.bind(stdout);
   stdout.write = ((chunk, ...rest) => write(typeof chunk === "string" ? filterOutput(chunk, fields, (message) => process.stderr.write(message)) : chunk, ...rest));
+}
+
+// src/client/update-notice.ts
+import { mkdirSync, readFileSync, writeFileSync } from "fs";
+import { dirname, join } from "path";
+var LATEST_URL = "https://registry.npmjs.org/@haszno/cli/latest";
+var DAY_MS = 24 * 60 * 60 * 1e3;
+var TIMEOUT_MS = 1e3;
+var stable = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
+function isNewer(latest, current) {
+  const installed = current.split(".").map(Number);
+  const candidate = latest.split(".").map(Number);
+  const first = candidate.findIndex((part, i) => part !== installed[i]);
+  return first !== -1 && candidate[first] > installed[first];
+}
+function readState(file) {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return "{}";
+  }
+}
+function checkedRecently(state) {
+  try {
+    const { checkedAt } = JSON.parse(state);
+    return typeof checkedAt === "number" && Math.abs(Date.now() - checkedAt) < DAY_MS;
+  } catch {
+    return false;
+  }
+}
+function startUpdateNotice(current, options2 = {}) {
+  const nothing = async () => {
+  };
+  try {
+    const {
+      argv = process.argv.slice(2),
+      env = process.env,
+      isTTY: isTTY3 = Boolean(process.stderr.isTTY),
+      file = join(dirname(CONFIG_PATH), "update-notice.json"),
+      fetch: fetchFn = fetch
+    } = options2;
+    const json = argv.some((a) => a === "--json" || a === "--fields" || a.startsWith("--fields="));
+    if (json || argv[0] === "completion" || !isTTY3 || env["CI"] || env["HASZNO_NO_UPDATE_NOTICE"] !== void 0 || !stable.test(current)) return nothing;
+    const state = readState(file);
+    if (checkedRecently(state)) return nothing;
+    mkdirSync(dirname(file), { recursive: true, mode: 448 });
+    writeFileSync(file, state, { mode: 384 });
+    const latest = fetchFn(LATEST_URL, { redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) }).then(async (response) => response.ok ? (await response.json()).version : void 0).catch(() => void 0);
+    return async () => {
+      try {
+        const version = await latest;
+        writeFileSync(file, JSON.stringify({ checkedAt: Date.now() }), { mode: 384 });
+        if (typeof version === "string" && stable.test(version) && isNewer(version, current)) {
+          process.stderr.write(`\xDAj verzi\xF3 \xE9rhet\u0151 el: ${current} \u2192 ${version}. Friss\xEDt\xE9s: npm i -g @haszno/cli@latest
+`);
+        }
+      } catch {
+      }
+    };
+  } catch {
+    return nothing;
+  }
 }
 
 // src/commands/catalog.ts
@@ -2390,16 +2452,16 @@ function registerFeedsCommands(program2, client2) {
 }
 
 // src/commands/account.ts
-import { chmodSync as chmodSync3, existsSync as existsSync2, writeFileSync as writeFileSync2, mkdirSync as mkdirSync2 } from "fs";
-import { dirname as dirname2 } from "path";
+import { chmodSync as chmodSync3, existsSync as existsSync2, writeFileSync as writeFileSync3, mkdirSync as mkdirSync3 } from "fs";
+import { dirname as dirname3 } from "path";
 import { createInterface as createInterface3 } from "readline";
 
 // src/client/shop.ts
-import { readFileSync } from "fs";
+import { readFileSync as readFileSync2 } from "fs";
 async function uploadShopImage(filePath, opts) {
   const conn = resolveConnection(opts, process.env, opts.readConfig);
   const fetchFn = opts.fetch ?? fetch;
-  const fileContent = readFileSync(filePath);
+  const fileContent = readFileSync2(filePath);
   let contentType = "image/jpeg";
   if (fileContent[0] === 137 && fileContent[1] === 80) contentType = "image/png";
   else if (fileContent[0] === 71 && fileContent[1] === 73) contentType = "image/gif";
@@ -2846,23 +2908,23 @@ function doctorPermissions(isShop, auth) {
 import { chmodSync as chmodSync2, statSync as statSync2 } from "fs";
 
 // src/client/agents.ts
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync as readFileSync2, realpathSync, renameSync, statSync, writeFileSync } from "fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync, renameSync, statSync, writeFileSync as writeFileSync2 } from "fs";
 import { homedir } from "os";
-import { dirname, isAbsolute, join } from "path";
+import { dirname as dirname2, isAbsolute, join as join2 } from "path";
 var HIDDEN = "Bearer [kitakarva]";
 function detectAgents({ home = homedir(), env = process.env } = {}) {
   const claudeDir = env["CLAUDE_CONFIG_DIR"];
-  const codexDir = env["CODEX_HOME"] || join(home, ".codex");
-  const cursorDir = join(home, ".cursor");
+  const codexDir = env["CODEX_HOME"] || join2(home, ".codex");
+  const cursorDir = join2(home, ".cursor");
   const all = [
     {
       id: "claude",
       name: "Claude Code",
-      configPath: join(claudeDir || home, ".claude.json"),
-      found: existsSync(join(claudeDir || home, ".claude.json")) || existsSync(claudeDir || join(home, ".claude"))
+      configPath: join2(claudeDir || home, ".claude.json"),
+      found: existsSync(join2(claudeDir || home, ".claude.json")) || existsSync(claudeDir || join2(home, ".claude"))
     },
-    { id: "codex", name: "Codex", configPath: join(codexDir, "config.toml"), found: existsSync(codexDir) },
-    { id: "cursor", name: "Cursor", configPath: join(cursorDir, "mcp.json"), found: existsSync(cursorDir) }
+    { id: "codex", name: "Codex", configPath: join2(codexDir, "config.toml"), found: existsSync(codexDir) },
+    { id: "cursor", name: "Cursor", configPath: join2(cursorDir, "mcp.json"), found: existsSync(cursorDir) }
   ];
   return all.filter((a) => a.found).map(({ id, name, configPath }) => ({ id, name, configPath }));
 }
@@ -2890,7 +2952,7 @@ function previewEntry(agent, url) {
 var isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 function read(path2) {
   try {
-    return readFileSync2(path2, "utf8");
+    return readFileSync3(path2, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return void 0;
     throw error;
@@ -3019,7 +3081,7 @@ function writeEntry(agent, url, token, { replace = false } = {}) {
     next = JSON.stringify(root, null, 2) + "\n";
   }
   const target2 = text === void 0 ? agent.configPath : realpathSync(agent.configPath);
-  mkdirSync(dirname(target2), { recursive: true, mode: 448 });
+  mkdirSync2(dirname2(target2), { recursive: true, mode: 448 });
   let backup;
   if (text !== void 0) {
     backup = `${target2}.haszno-backup-${Date.now()}`;
@@ -3028,7 +3090,7 @@ function writeEntry(agent, url, token, { replace = false } = {}) {
   }
   const mode = text === void 0 ? 384 : statSync(target2).mode & 448;
   const staging = `${target2}.haszno-tmp-${process.pid}`;
-  writeFileSync(staging, next, { mode, flag: "wx" });
+  writeFileSync2(staging, next, { mode, flag: "wx" });
   renameSync(staging, target2);
   return backup;
 }
@@ -3046,7 +3108,7 @@ async function latestPublishedVersion() {
     return void 0;
   }
 }
-function isNewer(latest, current) {
+function isNewer2(latest, current) {
   const parse = (v) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number);
   const a = parse(latest);
   const b = parse(current);
@@ -3099,7 +3161,7 @@ ${previewEntry(agent, url)}`;
     fixes.push(fix);
   }
   const latest = await latestVersion();
-  if (latest && isNewer(latest, version)) {
+  if (latest && isNewer2(latest, version)) {
     fixes.push({ id: "cli_outdated", description: `Elavult CLI: ${version} \u2192 ${latest}`, command: UPDATE_COMMAND });
   }
   return fixes;
@@ -3107,10 +3169,10 @@ ${previewEntry(agent, url)}`;
 
 // src/commands/account.ts
 function writeConfigFile(config, configPath = CONFIG_PATH) {
-  const dir = dirname2(configPath);
-  mkdirSync2(dir, { recursive: true, mode: 448 });
+  const dir = dirname3(configPath);
+  mkdirSync3(dir, { recursive: true, mode: 448 });
   if (existsSync2(configPath)) chmodSync3(configPath, 384);
-  writeFileSync2(configPath, JSON.stringify(config, null, 2) + "\n", { mode: 384 });
+  writeFileSync3(configPath, JSON.stringify(config, null, 2) + "\n", { mode: 384 });
 }
 function dropForeignCredentials(config, apiUrl) {
   const saved = config;
@@ -3335,7 +3397,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-53WS6MBP.js");
+        const { post: httpPost } = await import("./http-BIRWR6KE.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -3439,12 +3501,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
-    const { isShopToken: isShopToken2 } = await import("./http-53WS6MBP.js");
+    const { isShopToken: isShopToken2 } = await import("./http-BIRWR6KE.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-53WS6MBP.js");
+        const { get: httpGet } = await import("./http-BIRWR6KE.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson3(me);
@@ -3622,7 +3684,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-53WS6MBP.js");
+      const { get: httpGet } = await import("./http-BIRWR6KE.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(me);
@@ -3821,7 +3883,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-53WS6MBP.js");
+      const { get: httpGet } = await import("./http-BIRWR6KE.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson3(items);
@@ -3864,7 +3926,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-53WS6MBP.js");
+      const { del: httpDel } = await import("./http-BIRWR6KE.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson3(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -4573,7 +4635,7 @@ function registerReportCommands(program2, client2) {
 }
 
 // src/commands/research.ts
-import { readFileSync as readFileSync3 } from "fs";
+import { readFileSync as readFileSync4 } from "fs";
 function isJsonMode8(cmd) {
   let c = cmd;
   while (c.parent) c = c.parent;
@@ -4661,7 +4723,7 @@ function registerResearchCommands(program2, client2) {
       }
     } else {
       try {
-        raw = readFileSync3(file, "utf-8");
+        raw = readFileSync4(file, "utf-8");
       } catch (err) {
         die4(`Nem siker\xFClt megnyitni a f\xE1jlt "${file}": ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -4891,8 +4953,8 @@ function registerActionsCommands(program2, client2) {
 
 // src/commands/shop.ts
 import { createInterface as createInterface4 } from "readline";
-import { readFileSync as readFileSync4, readdirSync, statSync as statSync3 } from "fs";
-import { join as join2, extname } from "path";
+import { readFileSync as readFileSync5, readdirSync, statSync as statSync3 } from "fs";
+import { join as join3, extname } from "path";
 function getJsonFlag2(cmd) {
   try {
     return cmd.optsWithGlobals().json === true;
@@ -5903,7 +5965,7 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
         try {
           entries = readdirSync(source).filter((e) => {
             try {
-              return statSync3(join2(source, e)).isDirectory();
+              return statSync3(join3(source, e)).isDirectory();
             } catch {
               return false;
             }
@@ -5925,12 +5987,12 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
           city: "",
           contact_name: "",
           contact_email: "",
-          images: join2(source, e)
+          images: join3(source, e)
         }));
       } else {
         let csvText;
         try {
-          csvText = readFileSync4(source, "utf8");
+          csvText = readFileSync5(source, "utf8");
         } catch (err) {
           failCli(`Nem siker\xFClt beolvasni a CSV f\xE1jlt: ${err instanceof Error ? err.message : String(err)}
 `, 2);
@@ -5981,7 +6043,7 @@ Feladod mind a ${rows2.length} hirdet\xE9st?`);
             const dirPath = row.images ?? "";
             let imageFiles = [];
             try {
-              imageFiles = readdirSync(dirPath).filter((f) => [".jpg", ".jpeg", ".png", ".webp"].includes(extname(f).toLowerCase())).map((f) => join2(dirPath, f));
+              imageFiles = readdirSync(dirPath).filter((f) => [".jpg", ".jpeg", ".png", ".webp"].includes(extname(f).toLowerCase())).map((f) => join3(dirPath, f));
             } catch {
             }
             const imageUrls = [];
@@ -6858,7 +6920,7 @@ Fizet\xE9si link:
 }
 
 // src/commands/booking.ts
-import { readFileSync as readFileSync5 } from "fs";
+import { readFileSync as readFileSync6 } from "fs";
 function getJsonFlag4(cmd) {
   try {
     return cmd.optsWithGlobals().json === true;
@@ -6872,7 +6934,7 @@ async function readStdinOrFile(source) {
     for await (const chunk of process.stdin) chunks.push(chunk);
     return Buffer.concat(chunks).toString("utf8").trim();
   }
-  return readFileSync5(source, "utf8").trim();
+  return readFileSync6(source, "utf8").trim();
 }
 function parseJson2(text, label) {
   try {
@@ -7355,8 +7417,8 @@ ${fmtResource(result)}
 
 // src/commands/repo.ts
 import { execFileSync } from "child_process";
-import { lstatSync as lstatSync2, readFileSync as readFileSync6, realpathSync as realpathSync2 } from "fs";
-import { join as join3, relative, resolve, sep } from "path";
+import { lstatSync as lstatSync2, readFileSync as readFileSync7, realpathSync as realpathSync2 } from "fs";
+import { join as join4, relative, resolve, sep } from "path";
 var maxFiles = 50;
 var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function git(args, cwd = process.cwd()) {
@@ -7396,16 +7458,16 @@ function sourcesFromGit() {
     if (status === "A") {
       if (newMode === "100755") rejectExecutable(path2);
       stagedAdds.push(path2);
-      files.set(path2, { path: path2, localPath: join3(root, path2), compareMode: oldMode });
+      files.set(path2, { path: path2, localPath: join4(root, path2), compareMode: oldMode });
     } else if (status === "D") {
       files.set(path2, { path: path2, compareMode: oldMode });
     } else {
       if (oldMode !== newMode) rejectModeChange(path2, oldMode, newMode);
-      files.set(path2, { path: path2, localPath: join3(root, path2) });
+      files.set(path2, { path: path2, localPath: join4(root, path2) });
     }
   }
   for (const path2 of git(["ls-files", "--others", "--exclude-standard", "-z"], root).split("\0").filter(Boolean)) {
-    files.set(path2, { path: path2, localPath: join3(root, path2), compareMode: files.get(path2)?.compareMode ?? "000000" });
+    files.set(path2, { path: path2, localPath: join4(root, path2), compareMode: files.get(path2)?.compareMode ?? "000000" });
   }
   if (stagedAdds.length > 0 && files.size <= maxFiles) {
     const entries = git(["--literal-pathspecs", "ls-files", "--stage", "-z", "--", ...stagedAdds], root).split("\0");
@@ -7442,7 +7504,7 @@ function readContent2(localPath, fromGit, { path: path2, compareMode }) {
     if (mode !== compareMode) rejectModeChange(path2, compareMode, mode);
   }
   if (stat.size > maxRepoFileBytes) throw new Error(`A f\xE1jl m\xE9rete meghaladja az 1 MB-ot: ${localPath}`);
-  return readFileSync6(localPath);
+  return readFileSync7(localPath);
 }
 function collectFiles(options2) {
   try {
@@ -7623,9 +7685,9 @@ function printProfile(p) {
 }
 function registerOneletrajzCommands(program2, opts) {
   const cmd = program2.command("oneletrajz").alias("jobseeker").description("\xD6n\xE9letrajzom \u2014 az \xE1ll\xE1skeres\u0151 profilod kit\xF6lt\xE9se \xE9s olvas\xE1sa (haszno.com/shop/oneletrajzom)");
-  const isJson2 = (c) => c.optsWithGlobals().json === true;
+  const isJson3 = (c) => c.optsWithGlobals().json === true;
   cmd.command("show").description("A t\xE1rolt profil").action(async (_o, c) => {
-    const json = isJson2(c);
+    const json = isJson3(c);
     try {
       const r = await get("/api/shop/jobs/profile", opts);
       if (json) process.stdout.write(JSON.stringify(r) + "\n");
@@ -7636,7 +7698,7 @@ function registerOneletrajzCommands(program2, opts) {
     }
   });
   cmd.command("set").description("Mez\u0151k kit\xF6lt\xE9se \u2014 csak a megadottak v\xE1ltoznak").option("--name <n\xE9v>", "Teljes n\xE9v (2\u2013120 karakter)").option("--email <c\xEDm>", "E-mail c\xEDm").option("--phone <sz\xE1m>", 'Telefonsz\xE1m ("" t\xF6rli)').option("--headline <sz\xF6veg>", "R\xF6vid bemutatkoz\xE1s (\u2264160 karakter)").option("--about <sz\xF6veg>", "Bemutatkoz\xF3 sz\xF6veg (\u22642000 karakter)").option("--skills <lista>", "K\xE9szs\xE9gek vessz\u0151vel elv\xE1lasztva \u2014 lecser\xE9li a list\xE1t (\u226430)").option("--add-skills <lista>", "K\xE9szs\xE9gek hozz\xE1ad\xE1sa a megl\xE9v\u0151kh\xF6z").option("--sectors <lista>", "\xC9rdekl\u0151d\xE9si k\xF6r\xF6k vessz\u0151vel (\xE9rt\xE9kek: haszno oneletrajz sectors) \u2014 lecser\xE9li a list\xE1t").action(async (o, c) => {
-    const json = isJson2(c);
+    const json = isJson3(c);
     try {
       const current = o.addSkills !== void 0 ? (await get("/api/shop/jobs/profile", opts)).profile : null;
       const body = buildPatch(o, current);
@@ -7653,7 +7715,7 @@ function registerOneletrajzCommands(program2, opts) {
     }
   });
   cmd.command("sectors").description("A --sectors \xE9rv\xE9nyes \xE9rt\xE9kei").action(async (_o, c) => {
-    const json = isJson2(c);
+    const json = isJson3(c);
     try {
       const r = await get("/api/shop/jobs/profile/sectors", opts);
       if (json) process.stdout.write(JSON.stringify(r) + "\n");
@@ -7671,9 +7733,9 @@ function registerOneletrajzCommands(program2, opts) {
 
 // src/commands/vaszon.ts
 import { randomBytes as randomBytes3 } from "crypto";
-import { existsSync as existsSync3, mkdirSync as mkdirSync3, readFileSync as readFileSync7, writeFileSync as writeFileSync3 } from "fs";
+import { existsSync as existsSync3, mkdirSync as mkdirSync4, readFileSync as readFileSync8, writeFileSync as writeFileSync4 } from "fs";
 import { homedir as homedir2 } from "os";
-import { join as join4 } from "path";
+import { join as join5 } from "path";
 
 // src/bridge/acp.ts
 import { spawn as spawn2 } from "child_process";
@@ -8203,9 +8265,9 @@ data: ${JSON.stringify(data)}
 
 // src/commands/vaszon.ts
 var DEFAULT_BRIDGE_PORT = 47600;
-var BRIDGE_DIR = join4(homedir2(), ".config", "haszno");
-var PAIRING_PATH = join4(BRIDGE_DIR, "vaszon-bridge.json");
-var WORKDIR = join4(BRIDGE_DIR, "vaszon-workdir");
+var BRIDGE_DIR = join5(homedir2(), ".config", "haszno");
+var PAIRING_PATH = join5(BRIDGE_DIR, "vaszon-bridge.json");
+var WORKDIR = join5(BRIDGE_DIR, "vaszon-workdir");
 var VASZON_SYSTEM_PROMPT = `You are the Haszno canvas agent (V\xE1szon-AI), running as the shop owner's own Claude Code. You help the shop owner manage their shop by calling the Haszno tools.
 
 Who you talk to: a webshop owner managing their shop through the V\xE1szon canvas page on haszno.com.
@@ -8255,15 +8317,15 @@ function allowedOriginsFor(baseUrl, extra = []) {
 function loadOrCreatePairingToken(path2 = PAIRING_PATH) {
   try {
     if (existsSync3(path2)) {
-      const parsed = JSON.parse(readFileSync7(path2, "utf8"));
+      const parsed = JSON.parse(readFileSync8(path2, "utf8"));
       const token2 = parsed?.token;
       if (typeof token2 === "string" && /^[a-f0-9]{48}$/.test(token2)) return token2;
     }
   } catch {
   }
   const token = randomBytes3(24).toString("hex");
-  mkdirSync3(join4(path2, ".."), { recursive: true });
-  writeFileSync3(path2, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
+  mkdirSync4(join5(path2, ".."), { recursive: true });
+  writeFileSync4(path2, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
   return token;
 }
 function pairingLink(baseUrl, port, token) {
@@ -8304,7 +8366,7 @@ function registerVaszonCommands(program2, sharedOpts2, version) {
     }
     const conn = resolveConnection(sharedOpts2);
     const token = loadOrCreatePairingToken();
-    mkdirSync3(WORKDIR, { recursive: true });
+    mkdirSync4(WORKDIR, { recursive: true });
     const agent = new VaszonAgent({ mcpServers: hasznoMcpServers(conn), cwd: WORKDIR, systemPrompt: VASZON_SYSTEM_PROMPT });
     const shop = await fetchShop(conn);
     const server = createBridgeServer({
@@ -8364,12 +8426,12 @@ Le\xE1ll\xEDt\xE1s: Ctrl+C
 }
 
 // src/commands/webshop.ts
-import { readFileSync as readFileSync8 } from "fs";
+import { readFileSync as readFileSync9 } from "fs";
 
 // src/commands/studio.ts
-import { mkdirSync as mkdirSync4 } from "fs";
+import { mkdirSync as mkdirSync5 } from "fs";
 import { homedir as homedir3 } from "os";
-import { join as join5 } from "path";
+import { join as join6 } from "path";
 import { emitKeypressEvents } from "readline";
 
 // src/tui/screen.ts
@@ -8595,7 +8657,7 @@ function render(state, cols, rows2, opts = {}) {
 }
 
 // src/commands/studio.ts
-var STUDIO_DIR = join5(homedir3(), ".config", "haszno", "studio-workdir");
+var STUDIO_DIR = join6(homedir3(), ".config", "haszno", "studio-workdir");
 var SUMMARY_MAX = 160;
 var MAX_CHAT_ENTRIES = 500;
 var BUSY_STATUS = "Claude m\xE9g dolgozik\u2026 (Esc: le\xE1ll\xEDt\xE1s)";
@@ -8900,7 +8962,7 @@ function messageOf(err) {
 }
 async function runStudio(slug, opts, callTool) {
   const conn = resolveConnection(opts);
-  mkdirSync4(STUDIO_DIR, { recursive: true });
+  mkdirSync5(STUDIO_DIR, { recursive: true });
   const agent = new VaszonAgent({ mcpServers: hasznoMcpServers(conn), cwd: STUDIO_DIR, systemPrompt: STUDIO_SYSTEM_PROMPT });
   const out = process.stdout;
   const stdin = process.stdin;
@@ -9072,7 +9134,7 @@ function isJsonMode11(cmd) {
   return false;
 }
 function readJsonArg(value, label) {
-  const raw = value === "-" ? readFileSync8(0, "utf8") : value.startsWith("@") ? readFileSync8(value.slice(1), "utf8") : value;
+  const raw = value === "-" ? readFileSync9(0, "utf8") : value.startsWith("@") ? readFileSync9(value.slice(1), "utf8") : value;
   try {
     return JSON.parse(raw);
   } catch {
@@ -9168,9 +9230,9 @@ function registerWebshopCommands(program2, opts, call) {
 }
 
 // src/commands/api.ts
-import { readFileSync as readFileSync9, writeFileSync as writeFileSync4, mkdirSync as mkdirSync5, existsSync as existsSync4 } from "fs";
+import { readFileSync as readFileSync10, writeFileSync as writeFileSync5, mkdirSync as mkdirSync6, existsSync as existsSync4 } from "fs";
 import { homedir as homedir4 } from "os";
-import { join as join6 } from "path";
+import { join as join7 } from "path";
 import readline3 from "readline";
 
 // src/commands/capabilities.ts
@@ -9225,13 +9287,13 @@ function registerCapabilityCommands(program2, httpOpts) {
 }
 
 // src/commands/api.ts
-var CACHE_DIR = join6(homedir4(), ".config", "haszno", "cache");
-var CACHE_FILE = join6(CACHE_DIR, "openapi.json");
+var CACHE_DIR = join7(homedir4(), ".config", "haszno", "cache");
+var CACHE_FILE = join7(CACHE_DIR, "openapi.json");
 var CACHE_TTL_MS = 10 * 60 * 1e3;
 function readCache() {
   try {
     if (!existsSync4(CACHE_FILE)) return null;
-    const raw = readFileSync9(CACHE_FILE, "utf-8");
+    const raw = readFileSync10(CACHE_FILE, "utf-8");
     return JSON.parse(raw);
   } catch {
     return null;
@@ -9239,8 +9301,8 @@ function readCache() {
 }
 function writeCache(entry) {
   try {
-    mkdirSync5(CACHE_DIR, { recursive: true });
-    writeFileSync4(CACHE_FILE, JSON.stringify(entry), "utf-8");
+    mkdirSync6(CACHE_DIR, { recursive: true });
+    writeFileSync5(CACHE_FILE, JSON.stringify(entry), "utf-8");
   } catch {
   }
 }
@@ -9506,7 +9568,7 @@ async function cmdApiCall(method, path2, opts) {
     let raw = opts.data;
     if (raw.startsWith("@")) {
       try {
-        raw = readFileSync9(raw.slice(1), "utf-8");
+        raw = readFileSync10(raw.slice(1), "utf-8");
       } catch (err) {
         failCli(`Nem lehet olvasni a f\xE1jlt: ${raw.slice(1)}`, 1, { json: opts.json, code: "invalid_input" });
       }
@@ -9560,10 +9622,10 @@ function registerApiCommands(program2, clientOpts) {
 import readline4 from "readline";
 
 // src/client/admin-config.ts
-import { readFileSync as readFileSync10, writeFileSync as writeFileSync5, mkdirSync as mkdirSync6, chmodSync as chmodSync4 } from "fs";
+import { readFileSync as readFileSync11, writeFileSync as writeFileSync6, mkdirSync as mkdirSync7, chmodSync as chmodSync4 } from "fs";
 import { homedir as homedir5 } from "os";
-import { join as join7, dirname as dirname3 } from "path";
-var CONFIG_PATH2 = join7(homedir5(), ".config", "haszno", "config.json");
+import { join as join8, dirname as dirname4 } from "path";
+var CONFIG_PATH2 = join8(homedir5(), ".config", "haszno", "config.json");
 var DEFAULT_BASE_URL = "https://haszno.com";
 var ADMIN_TOKEN_PREFIX = "haszno_adm_";
 var ADMIN_API_BASE = "/api/support/admin";
@@ -9573,7 +9635,7 @@ function maskAdminToken(token) {
 }
 function readConfigObject2(path2 = CONFIG_PATH2, forWrite = false) {
   try {
-    const parsed = JSON.parse(readFileSync10(path2, "utf-8"));
+    const parsed = JSON.parse(readFileSync11(path2, "utf-8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return parsed;
     }
@@ -9586,8 +9648,8 @@ function readConfigObject2(path2 = CONFIG_PATH2, forWrite = false) {
   return {};
 }
 function writeConfigObject(path2, obj) {
-  mkdirSync6(dirname3(path2), { recursive: true, mode: 448 });
-  writeFileSync5(path2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
+  mkdirSync7(dirname4(path2), { recursive: true, mode: 448 });
+  writeFileSync6(path2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
   chmodSync4(path2, 384);
 }
 function resolveAdminConnection(opts = {}) {
@@ -10089,9 +10151,9 @@ function registerSupplierCommands(program2, http) {
 // src/commands/update.ts
 import { execFileSync as execFileSync2 } from "child_process";
 import { createHash } from "crypto";
-import { constants, accessSync, mkdirSync as mkdirSync7, mkdtempSync, readFileSync as readFileSync11, realpathSync as realpathSync3, renameSync as renameSync2, rmSync, statSync as statSync4, writeFileSync as writeFileSync6 } from "fs";
+import { constants, accessSync, mkdirSync as mkdirSync8, mkdtempSync, readFileSync as readFileSync12, realpathSync as realpathSync3, renameSync as renameSync2, rmSync, statSync as statSync4, writeFileSync as writeFileSync7 } from "fs";
 import { homedir as homedir6, tmpdir } from "os";
-import { dirname as dirname4, isAbsolute as isAbsolute2, join as join8 } from "path";
+import { dirname as dirname5, isAbsolute as isAbsolute2, join as join9 } from "path";
 var packageName = "@haszno/cli";
 var unit = "haszno-cli-update";
 var registry = "https://registry.npmjs.org/";
@@ -10138,20 +10200,20 @@ function installedCli() {
   const uid = process.getuid?.();
   if (process.platform !== "linux" || !uid) throw new Error("Az automatikus friss\xEDt\xE9shez nem root Linux-felhaszn\xE1l\xF3 \xE9s systemd sz\xFCks\xE9ges.");
   const cli = realpathSync3(process.argv[1]);
-  const pkg = dirname4(dirname4(cli));
-  const prefix = dirname4(dirname4(dirname4(dirname4(pkg))));
-  if (cli !== join8(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync4(prefix).uid !== uid || statSync4(pkg).uid !== uid) {
+  const pkg = dirname5(dirname5(cli));
+  const prefix = dirname5(dirname5(dirname5(dirname5(pkg))));
+  if (cli !== join9(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync4(prefix).uid !== uid || statSync4(pkg).uid !== uid) {
     throw new Error("A figyel\u0151 csak felhaszn\xE1l\xF3i npm-prefixbe glob\xE1lisan telep\xEDtett Haszno CLI-t friss\xEDt.");
   }
-  accessSync(join8(prefix, "lib/node_modules/@haszno"), constants.W_OK);
-  const manifest = JSON.parse(readFileSync11(join8(pkg, "package.json"), "utf8"));
+  accessSync(join9(prefix, "lib/node_modules/@haszno"), constants.W_OK);
+  const manifest = JSON.parse(readFileSync12(join9(pkg, "package.json"), "utf8"));
   if (manifest.name !== packageName || typeof manifest.version !== "string" || !stableVersion.test(manifest.version)) {
     throw new Error("Nem t\xE1mogatott Haszno CLI telep\xEDt\xE9s vagy verzi\xF3.");
   }
   return { cli, prefix, version: manifest.version };
 }
 function runNpm(prefix, args, timeout) {
-  const npm = realpathSync3(join8(dirname4(process.execPath), "npm"));
+  const npm = realpathSync3(join9(dirname5(process.execPath), "npm"));
   try {
     return execFileSync2(process.execPath, [
       npm,
@@ -10186,11 +10248,11 @@ async function checkForUpdate(version, run2, getDigest) {
   if (!newerStableVersion(version, latest)) return null;
   const expected = (await getDigest(latest)).trim();
   if (!/^[a-f0-9]{128}$/.test(expected)) throw new Error("Hi\xE1nyzik a k\xE9zbes\xEDtett kiad\xE1s \xE9rv\xE9nyes SHA-512 ellen\u0151rz\u0151\xF6sszege.");
-  const stage = mkdtempSync(join8(tmpdir(), "haszno-cli-update-"));
+  const stage = mkdtempSync(join9(tmpdir(), "haszno-cli-update-"));
   try {
     run2(["pack", packageName + "@" + latest, "--pack-destination", stage], 6e4);
-    const archive = join8(stage, `haszno-cli-${latest}.tgz`);
-    const actual = createHash("sha512").update(readFileSync11(archive)).digest("hex");
+    const archive = join9(stage, `haszno-cli-${latest}.tgz`);
+    const actual = createHash("sha512").update(readFileSync12(archive)).digest("hex");
     if (actual !== expected) throw new Error("A let\xF6lt\xF6tt csomag SHA-512 ellen\u0151rz\u0151\xF6sszege elt\xE9r a hivatalos kiad\xE1st\xF3l.");
     run2(["install", archive], 9e4);
     return latest;
@@ -10210,24 +10272,24 @@ function registerUpdateCommands(program2) {
   const update = program2.command("update").description("Manage background Haszno CLI updates (Linux with systemd)");
   update.command("enable").description("Enable automatic stable updates").action(() => {
     const { cli } = installedCli();
-    accessSync(realpathSync3(join8(dirname4(process.execPath), "npm")), constants.R_OK);
+    accessSync(realpathSync3(join9(dirname5(process.execPath), "npm")), constants.R_OK);
     execFileSync2("systemctl", ["--user", "show", "--property=Version"], { timeout: 15e3, stdio: "ignore" });
-    const config = process.env.XDG_CONFIG_HOME || join8(homedir6(), ".config");
-    const dir = join8(config, "systemd/user");
-    mkdirSync7(dir, { recursive: true, mode: 448 });
+    const config = process.env.XDG_CONFIG_HOME || join9(homedir6(), ".config");
+    const dir = join9(config, "systemd/user");
+    mkdirSync8(dir, { recursive: true, mode: 448 });
     for (const [name, value] of Object.entries(updateUnitFiles(process.execPath, cli))) {
-      const file = join8(dir, name);
+      const file = join9(dir, name);
       try {
-        writeFileSync6(file, value, { flag: "wx", mode: 420 });
+        writeFileSync7(file, value, { flag: "wx", mode: 420 });
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
-        const existing = readFileSync11(file, "utf8");
+        const existing = readFileSync12(file, "utf8");
         if (existing === value) continue;
         if (!existing.startsWith(managed)) throw new Error(`Nem \xEDrom fel\xFCl a megl\xE9v\u0151 systemd-f\xE1jlt: ${file}`);
-        const staging = mkdtempSync(join8(dir, ".haszno-cli-update-"));
+        const staging = mkdtempSync(join9(dir, ".haszno-cli-update-"));
         try {
-          const replacement = join8(staging, name);
-          writeFileSync6(replacement, value, { mode: 420 });
+          const replacement = join9(staging, name);
+          writeFileSync7(replacement, value, { mode: 420 });
           renameSync2(replacement, file);
         } finally {
           rmSync(staging, { recursive: true, force: true });
@@ -10254,10 +10316,10 @@ function registerUpdateCommands(program2) {
 // src/commands/preview.ts
 import { execFileSync as execFileSync3, spawn as spawn3 } from "child_process";
 import { createHash as createHash2 } from "crypto";
-import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync5, createWriteStream, mkdirSync as mkdirSync8, mkdtempSync as mkdtempSync2, readFileSync as readFileSync12, renameSync as renameSync3, rmSync as rmSync2 } from "fs";
+import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync5, createWriteStream, mkdirSync as mkdirSync9, mkdtempSync as mkdtempSync2, readFileSync as readFileSync13, renameSync as renameSync3, rmSync as rmSync2 } from "fs";
 import { connect } from "net";
 import { homedir as homedir7 } from "os";
-import { delimiter, join as join9 } from "path";
+import { delimiter, join as join10 } from "path";
 import { Readable, Transform } from "stream";
 import { pipeline } from "stream/promises";
 var COMMON_PORTS = [3e3, 5173, 4321, 8080, 8e3, 4200, 3001];
@@ -10322,7 +10384,7 @@ function portAnswers(host, port) {
 }
 function readPackageJson() {
   try {
-    return readFileSync12(join9(process.cwd(), "package.json"), "utf8");
+    return readFileSync13(join10(process.cwd(), "package.json"), "utf8");
   } catch {
     return void 0;
   }
@@ -10336,8 +10398,8 @@ function executable(path2) {
   }
 }
 async function downloadCloudflared(asset, target2, dir) {
-  mkdirSync8(dir, { recursive: true, mode: 448 });
-  const stage = mkdtempSync2(join9(dir, ".download-"));
+  mkdirSync9(dir, { recursive: true, mode: 448 });
+  const stage = mkdtempSync2(join10(dir, ".download-"));
   try {
     const response = await fetch(releaseBase2 + asset, { signal: AbortSignal.timeout(5 * 6e4) });
     if (!response.ok || !response.body) throw new Error(`A cloudflared let\xF6lt\xE9se nem siker\xFClt (HTTP ${response.status}).`);
@@ -10356,16 +10418,16 @@ async function downloadCloudflared(asset, target2, dir) {
       }
     });
     process.stderr.write("cloudflared let\xF6lt\xE9se\u2026");
-    const file = join9(stage, asset);
+    const file = join10(stage, asset);
     await pipeline(Readable.fromWeb(response.body), progress, createWriteStream(file));
     process.stderr.write(" k\xE9sz.\n");
-    if (createHash2("sha256").update(readFileSync12(file)).digest("hex") !== CLOUDFLARED_SHA256[asset]) {
+    if (createHash2("sha256").update(readFileSync13(file)).digest("hex") !== CLOUDFLARED_SHA256[asset]) {
       throw new Error("A let\xF6lt\xF6tt cloudflared ellen\u0151rz\u0151\xF6sszege nem egyezik; nem telep\xEDtettem.");
     }
     let binary = file;
     if (asset.endsWith(".tgz")) {
       execFileSync3("tar", ["-xzf", file, "-C", stage]);
-      binary = join9(stage, "cloudflared");
+      binary = join10(stage, "cloudflared");
     }
     chmodSync5(binary, 493);
     renameSync3(binary, target2);
@@ -10375,10 +10437,10 @@ async function downloadCloudflared(asset, target2, dir) {
 }
 async function findCloudflared() {
   const name = process.platform === "win32" ? "cloudflared.exe" : "cloudflared";
-  const onPath = (process.env["PATH"] ?? "").split(delimiter).filter(Boolean).map((dir2) => join9(dir2, name)).find(executable);
+  const onPath = (process.env["PATH"] ?? "").split(delimiter).filter(Boolean).map((dir2) => join10(dir2, name)).find(executable);
   if (onPath) return onPath;
-  const dir = join9(homedir7(), ".haszno", "bin");
-  const target2 = join9(dir, `cloudflared-${CLOUDFLARED_VERSION}${process.platform === "win32" ? ".exe" : ""}`);
+  const dir = join10(homedir7(), ".haszno", "bin");
+  const target2 = join10(dir, `cloudflared-${CLOUDFLARED_VERSION}${process.platform === "win32" ? ".exe" : ""}`);
   if (executable(target2)) return target2;
   const asset = cloudflaredAsset(process.platform, process.arch);
   if (!asset) throw new Error(`Ehhez a platformhoz (${process.platform}/${process.arch}) telep\xEDtsd k\xE9zzel a cloudflared programot.`);
@@ -10869,12 +10931,12 @@ function registerHelpCommands(program2) {
 // src/commands/docs.ts
 import { InvalidArgumentError as InvalidArgumentError3, Option as Option3 } from "commander";
 import { stripVTControlCharacters as stripVTControlCharacters3 } from "util";
-import { mkdirSync as mkdirSync9, readFileSync as readFileSync14, renameSync as renameSync4, statSync as statSync5, writeFileSync as writeFileSync8 } from "fs";
+import { mkdirSync as mkdirSync10, readFileSync as readFileSync15, renameSync as renameSync4, statSync as statSync5, writeFileSync as writeFileSync9 } from "fs";
 import { homedir as homedir8 } from "os";
-import { isAbsolute as isAbsolute3, join as join11 } from "path";
+import { isAbsolute as isAbsolute3, join as join12 } from "path";
 var HOST = "https://docs.haszno.com";
 var LANGS = ["hu", "en", "sk", "de", "ro"];
-var TIMEOUT_MS = 1e4;
+var TIMEOUT_MS2 = 1e4;
 var MAX_DOCS_BYTES = 2e6;
 var SNIPPET_CHARS = 200;
 var DocsError = class extends Error {
@@ -10889,14 +10951,14 @@ var oneLine = (value) => clean(String(value ?? "")).replace(/\s+/g, " ");
 var FRESH_MS = 60 * 6e4;
 function defaultDocsCacheDir(env = process.env) {
   const base = env["XDG_CACHE_HOME"];
-  return join11(base && isAbsolute3(base) ? base : join11(homedir8(), ".cache"), "haszno", "docs");
+  return join12(base && isAbsolute3(base) ? base : join12(homedir8(), ".cache"), "haszno", "docs");
 }
-var cacheFile = (dir, path2) => join11(dir, path2.slice(1).replace(/[^a-z0-9.-]/gi, "_") + ".json");
+var cacheFile = (dir, path2) => join12(dir, path2.slice(1).replace(/[^a-z0-9.-]/gi, "_") + ".json");
 function readCache2(dir, path2, valid) {
   try {
     const file = cacheFile(dir, path2);
     if (statSync5(file).size > 3 * MAX_DOCS_BYTES) return void 0;
-    const entry = JSON.parse(readFileSync14(file, "utf8"));
+    const entry = JSON.parse(readFileSync15(file, "utf8"));
     if (typeof entry?.body !== "string" || typeof entry.fetchedAt !== "number" || !valid(entry.body)) return void 0;
     return { fetchedAt: entry.fetchedAt, body: entry.body, etag: typeof entry.etag === "string" ? entry.etag : void 0 };
   } catch {
@@ -10905,9 +10967,9 @@ function readCache2(dir, path2, valid) {
 }
 function writeCache2(dir, path2, entry) {
   try {
-    mkdirSync9(dir, { recursive: true, mode: 448 });
+    mkdirSync10(dir, { recursive: true, mode: 448 });
     const file = cacheFile(dir, path2);
-    writeFileSync8(`${file}.${process.pid}`, JSON.stringify(entry), { mode: 384 });
+    writeFileSync9(`${file}.${process.pid}`, JSON.stringify(entry), { mode: 384 });
     renameSync4(`${file}.${process.pid}`, file);
   } catch {
   }
@@ -10927,7 +10989,7 @@ async function download(path2, cache, valid = () => true) {
   try {
     const response = await cache.fetch(HOST + path2, {
       redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(TIMEOUT_MS2),
       ...cached?.etag && !cache.refresh ? { headers: { "If-None-Match": cached.etag } } : {}
     });
     if (response.status === 304 && cached && cache.dir) {
@@ -11147,6 +11209,13 @@ function registerDocsCommands(program2, { fetch: fetchFn, cacheDir = defaultDocs
 }
 
 // src/commands/data.ts
+function barcodes(values, max, json) {
+  const list = values.flatMap((v) => v.split(/[\s,;]+/)).filter(Boolean);
+  if (!list.length || list.length > max) {
+    return failCli(`1\u2013${max} vonalk\xF3dot adj meg (most: ${list.length}).`, 2, { json, code: "invalid_input" });
+  }
+  return list;
+}
 var COMMANDS = [
   { name: "keyword", args: ["keyword"], path: "/keywords/metrics/live", cost: 1, about: "Kulcssz\xF3 neh\xE9zs\xE9ge \xE9s becs\xFClt havi keres\xE9se" },
   { name: "results", args: ["keyword"], path: "/serp/haszno-index/live", cost: 1, about: "Mely boltok jelennek meg a kulcssz\xF3ra", options: ["limit", "country"] },
@@ -11168,7 +11237,34 @@ var COMMANDS = [
   { name: "price-history", args: ["ean"], path: "/merchant/price-history/live", cost: 1, about: "Kor\xE1bbi piaci \xE1rak vonalk\xF3d alapj\xE1n", options: ["days"], maxDays: 365 },
   { name: "seen-prices", args: ["ean"], path: "/merchant/observed-prices/live", cost: 1, about: "A katal\xF3guson k\xEDv\xFCli term\xE9kek boltonk\xE9nt utolj\xE1ra l\xE1tott \xE1ra" },
   { name: "shops-by-technology", args: ["technology"], path: "/domain/by-technology/search", cost: 2, about: "Boltok platform vagy eszk\xF6z szerint, pl. WooCommerce", options: ["limit", "offset", "country"] },
-  { name: "places", args: ["q"], path: "/business/listings/search", cost: 2, about: "V\xE1llalkoz\xE1sok keres\xE9se n\xE9v \xE9s telep\xFCl\xE9s szerint", options: ["city", "category", "limit"] }
+  { name: "places", args: ["q"], path: "/business/listings/search", cost: 2, about: "V\xE1llalkoz\xE1sok keres\xE9se n\xE9v \xE9s telep\xFCl\xE9s szerint", options: ["city", "category", "limit"] },
+  { name: "find", args: ["q"], path: "/merchant/products/search", cost: 1, about: "Term\xE9k keres\xE9se n\xE9v alapj\xE1n: vonalk\xF3d, boltok, \xE1rs\xE1v", options: ["limit"], maxLimit: 24 },
+  {
+    name: "offers",
+    args: ["ean|url"],
+    path: "/merchant/offers/live",
+    cost: 1,
+    about: "Minden bolt aj\xE1nlata, sz\xE1ll\xEDt\xE1si d\xEDj \xE9s megb\xEDzhat\xF3s\xE1g, vonalk\xF3d vagy term\xE9koldal alapj\xE1n",
+    query: ([value]) => {
+      const text = String(value).trim();
+      return /^https?:\/\//i.test(text) ? { url: text } : { ean: text };
+    }
+  },
+  {
+    name: "offers-bulk",
+    args: ["ean..."],
+    path: "/merchant/offers/bulk",
+    blocks: true,
+    once: true,
+    cost: "megtal\xE1lt term\xE9kenk\xE9nt 1",
+    about: "Aj\xE1nlatok 1\u2013100 vonalk\xF3dra; \u201E-\u201D eset\xE9n a stdin-r\u0151l olvassa \u0151ket",
+    query: async ([value], json, stdin) => {
+      const given2 = value;
+      return { eans: barcodes(given2.length === 1 && given2[0] === "-" ? [await stdin()] : given2, 100, json).join(",") };
+    }
+  },
+  { name: "price-gaps", args: [], path: "/merchant/price-gaps/live", cost: 1, about: "A legnagyobb \xE1rk\xFCl\xF6nbs\xE9gek a boltok k\xF6z\xF6tt", options: ["sort", "group", "limit"], blocks: true },
+  { name: "usage", args: [], path: "/usage", cost: 0, about: "Data API-kreditfelhaszn\xE1l\xE1s" }
 ];
 var OPTIONS = {
   limit: ["--limit <n>", "legfeljebb ennyi tal\xE1lat (1\u2013100, alap\xE9rt\xE9k: 20)"],
@@ -11176,8 +11272,11 @@ var OPTIONS = {
   days: ["--days <n>", "napok sz\xE1ma"],
   offset: ["--offset <n>", "ennyi tal\xE1lat kihagy\xE1sa lapoz\xE1shoz"],
   city: ["--city <n\xE9v>", "telep\xFCl\xE9s"],
-  category: ["--category <kulcs>", "kateg\xF3ria kulcsa"]
+  category: ["--category <kulcs>", "kateg\xF3ria kulcsa"],
+  sort: ["--sort <m\xF3d>", "rendez\xE9s: amount (\xF6sszeg) vagy percent (sz\xE1zal\xE9k)"],
+  group: ["--group <csoport>", "term\xE9kk\xF6r: products vagy tyres"]
 };
+var CHOICES = { sort: ["amount", "percent"], group: ["products", "tyres"] };
 var MAX_ROWS = 100;
 var clean2 = (v) => v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ");
 function cell2(v) {
@@ -11189,13 +11288,15 @@ function cell2(v) {
   return clean2(JSON.stringify(v));
 }
 var isRow = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-function formatData(data, indent = "") {
+function formatData(data, indent = "", blocks = false) {
   if (Array.isArray(data)) {
     if (!data.length) return `${indent}(nincs adat)`;
     if (!data.every(isRow)) return data.slice(0, MAX_ROWS).map((v) => `${indent}- ${cell2(v)}`).join("\n");
     const rows2 = data.slice(0, MAX_ROWS);
-    const keys = [...new Set(rows2.flatMap(Object.keys))].slice(0, 8);
-    const lines = [keys, ...rows2.map((r) => keys.map((k) => cell2(r[k])))].map((line) => line.map((v) => v.length > 48 ? v.slice(0, 47) + "\u2026" : v));
+    if (blocks) return rows2.map((row) => formatData(row, indent)).join("\n\n");
+    const found = [...new Set(rows2.flatMap(Object.keys))];
+    const keys = [...found.filter((k) => k !== "url").slice(0, 13), ...found.filter((k) => k === "url")];
+    const lines = [keys, ...rows2.map((r) => keys.map((k) => cell2(r[k])))].map((line) => line.map((v, i) => v.length > 48 && keys[i] !== "url" ? v.slice(0, 47) + "\u2026" : v));
     const widths = keys.map((_, i) => Math.max(...lines.map((line) => line[i].length)));
     const table3 = lines.map((line) => indent + line.map((v, i) => v.padEnd(widths[i])).join("  ").trimEnd());
     if (data.length > MAX_ROWS) table3.push(`${indent}\u2026 \xE9s m\xE9g ${data.length - MAX_ROWS} sor (--json mindet ki\xEDrja)`);
@@ -11205,7 +11306,7 @@ function formatData(data, indent = "") {
   return Object.entries(data).map(([key, v]) => {
     const nested = isRow(v) && Object.keys(v).length > 0 || Array.isArray(v) && v.some(isRow);
     return nested ? `${indent}${clean2(key)}:
-${formatData(v, indent + "  ")}` : `${indent}${clean2(key)}: ${cell2(v)}`;
+${formatData(v, indent + "  ", blocks)}` : `${indent}${clean2(key)}: ${cell2(v)}`;
   }).join("\n");
 }
 function wholeNumber2(value, name, min, max, json) {
@@ -11214,45 +11315,107 @@ function wholeNumber2(value, name, min, max, json) {
   }
   return value;
 }
-function registerDataCommands(program2, httpOpts) {
+async function readStdin2() {
+  let text = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) text += String(chunk);
+  return text;
+}
+var isJson2 = (cmd) => cmd.optsWithGlobals().json === true;
+async function show2(json, send, pick = (data) => data, blocks = false) {
+  try {
+    const { source, cost, data } = await send();
+    if (json) process.stdout.write(JSON.stringify({ source, cost, data: pick(data) }, null, 2) + "\n");
+    else process.stdout.write(`${formatData(pick(data), "", blocks)}
+
+Forr\xE1s: ${cell2(source)} \xB7 ${cell2(cost)} kredit
+`);
+  } catch (error) {
+    failCli(error, 1, { json });
+  }
+}
+var settingsOf = (data) => isRow(data) && isRow(data["settings"]) ? data["settings"] : data;
+function registerWatchCommands(data, httpOpts) {
+  const base = "/api/data/v1/price-watches";
+  const watch = data.command("watch").description("\xC1rfigyel\xE9s vonalk\xF3d alapj\xE1n (nem haszn\xE1l kreditet; a m\xF3dos\xEDt\xE1shoz write kulcs kell)");
+  watch.command("list").description("A figyelt term\xE9kek \xE9s a be\xE1ll\xEDt\xE1sok").action((_options, cmd) => show2(isJson2(cmd), () => get(base, httpOpts)));
+  watch.command("events").description("Az \xE1rfigyel\xE9s esem\xE9nyei").option(...OPTIONS.limit).option(...OPTIONS.offset).action((options2, cmd) => {
+    const json = isJson2(cmd);
+    const query = new URLSearchParams();
+    if (options2.limit !== void 0) query.set("limit", wholeNumber2(options2.limit, "limit", 1, 100, json));
+    if (options2.offset !== void 0) query.set("offset", wholeNumber2(options2.offset, "offset", 0, 999999, json));
+    const suffix = query.size ? `?${query}` : "";
+    return show2(json, () => get(`${base}/events${suffix}`, httpOpts));
+  });
+  watch.command("add").description("Vonalk\xF3dok figyel\xE9se (egyszerre 1\u2013500)").argument("<ean...>").action((values, _options, cmd) => {
+    const json = isJson2(cmd);
+    const eans = barcodes(values, 500, json);
+    return show2(json, () => post(base, { eans }, httpOpts));
+  });
+  watch.command("remove").description("Egy vonalk\xF3d figyel\xE9s\xE9nek megsz\xFCntet\xE9se").argument("<ean>").action((value, _options, cmd) => {
+    const json = isJson2(cmd);
+    const ean = value.trim();
+    if (!/^\d+$/.test(ean)) failCli("A vonalk\xF3d csak sz\xE1mjegyekb\u0151l \xE1llhat.", 2, { json, code: "invalid_input" });
+    return show2(json, () => del(`${base}/${ean}`, httpOpts));
+  });
+  watch.command("settings").description("\xC9rtes\xEDt\xE9si be\xE1ll\xEDt\xE1sok; kapcsol\xF3 n\xE9lk\xFCl ki\xEDrja \u0151ket").option("--email <on|off>", "e-mail \xE9rtes\xEDt\xE9s").option("--postback <url|none>", "https c\xEDm, amelyre az esem\xE9nyeket k\xFCldj\xFCk; none: kikapcsol\xE1s").action((options2, cmd) => {
+    const json = isJson2(cmd);
+    const { email, postback } = options2;
+    if (email !== void 0 && email !== "on" && email !== "off") {
+      failCli("Az --email \xE9rt\xE9ke on vagy off legyen.", 2, { json, code: "invalid_option" });
+    }
+    if (postback !== void 0 && postback !== "none" && !/^https:\/\/\S+$/i.test(postback)) {
+      failCli("A --postback https:// kezdet\u0171 c\xEDm vagy none legyen.", 2, { json, code: "invalid_option" });
+    }
+    if (email === void 0 && postback === void 0) {
+      return show2(json, () => get(base, httpOpts), settingsOf);
+    }
+    const body = {
+      ...email !== void 0 && { email: email === "on" },
+      ...postback !== void 0 && { postback_url: postback === "none" ? null : postback }
+    };
+    return show2(json, () => put(`${base}/settings`, body, httpOpts));
+  });
+}
+function registerDataCommands(program2, httpOpts, stdin = readStdin2) {
   const group = program2.command("data").description("SEO- \xE9s piaci adatok: kulcsszavak, versenyt\xE1rsak, linkek, \xE1rak, AI-aj\xE1nl\xE1sok (Data API-kreditet haszn\xE1l)");
   for (const def of COMMANDS) {
     const sub = group.command(def.name).description(`${def.about} (${def.cost} kredit)`);
     for (const arg of def.args) sub.argument(`<${arg}>`);
-    for (const option of def.options ?? []) sub.option(...OPTIONS[option]);
+    for (const option of def.options ?? []) {
+      const [flags2, about] = OPTIONS[option];
+      sub.option(flags2, option === "limit" && def.maxLimit ? `legfeljebb ennyi tal\xE1lat (1\u2013${def.maxLimit})` : about);
+    }
     sub.action(async (...received) => {
       const cmd = received.at(-1);
-      const json = cmd.optsWithGlobals().json === true;
+      const json = isJson2(cmd);
       const options2 = received.at(-2);
-      const query = new URLSearchParams();
-      def.args.forEach((arg, i) => query.set(arg, String(received[i]).trim()));
+      const values = received.slice(0, def.args.length);
+      const query = new URLSearchParams(def.query ? await def.query(values, json, stdin) : Object.fromEntries(def.args.map((arg, i) => [arg, String(values[i]).trim()])));
       for (const [key, value] of Object.entries(options2)) {
-        if (key === "limit") query.set(key, wholeNumber2(value, key, 1, 100, json));
+        const choices = CHOICES[key];
+        if (key === "limit") query.set(key, wholeNumber2(value, key, 1, def.maxLimit ?? 100, json));
         else if (key === "days") query.set(key, wholeNumber2(value, key, 1, def.maxDays ?? 365, json));
         else if (key === "offset") query.set(key, wholeNumber2(value, key, 0, 999999, json));
         else if (key === "country" && !/^[A-Za-z]{2}$/.test(value)) {
           failCli("A --country k\xE9tbet\u0171s orsz\xE1gk\xF3d legyen, p\xE9ld\xE1ul HU.", 2, { json, code: "invalid_option" });
+        } else if (choices && !choices.includes(value)) {
+          failCli(`A --${key} \xE9rt\xE9ke ${choices.join(" vagy ")} legyen.`, 2, { json, code: "invalid_option" });
         } else query.set(key, value);
       }
-      try {
-        const { source, cost, data } = await get(`/api/data/v1${def.path}?${query}`, httpOpts);
-        if (json) process.stdout.write(JSON.stringify({ source, cost, data }, null, 2) + "\n");
-        else process.stdout.write(`${formatData(data)}
-
-Forr\xE1s: ${cell2(source)} \xB7 ${cell2(cost)} kredit
-`);
-      } catch (error) {
-        failCli(error, 1, { json });
-      }
+      const suffix = query.size ? `?${query}` : "";
+      const send = def.once ? { ...httpOpts, retry: false } : httpOpts;
+      await show2(json, () => get(`/api/data/v1${def.path}${suffix}`, send), void 0, def.blocks);
     });
   }
+  registerWatchCommands(group, httpOpts);
 }
 
 // src/commands/init.ts
 import { spawn as spawn5 } from "child_process";
 import { existsSync as existsSync6 } from "fs";
 import { homedir as homedir9 } from "os";
-import { join as join12 } from "path";
+import { join as join13 } from "path";
 var SKILL_REF = "v0.3.0";
 var SKILL_COMMAND = `curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/${SKILL_REF}/install.sh | bash`;
 var tokenAccepted = async (opts) => (await checkDoctor(opts)).auth.status === "ok";
@@ -11330,7 +11493,7 @@ A token a konfigur\xE1ci\xF3s f\xE1jlba ker\xFCl; megl\xE9v\u0151 f\xE1jlr\xF3l 
       }
     }
     if (agents.some((a) => a.id === "claude")) {
-      const skillDir = join12(env["CLAUDE_SKILL_DIR"] || join12(home, ".claude", "skills"), "haszno");
+      const skillDir = join13(env["CLAUDE_SKILL_DIR"] || join13(home, ".claude", "skills"), "haszno");
       const step = { target: "skill", status: "skipped", path: skillDir };
       steps.push(step);
       if (existsSync6(skillDir)) step.status = "exists";
@@ -11586,6 +11749,7 @@ program.hook("preAction", (_owner, action) => {
 async function run() {
   let result;
   let forcedExit;
+  const updateNotice = startUpdateNotice(package_default.version);
   try {
     await program.parseAsync();
     result = commandDiagnosticOutcome(Number(process.exitCode ?? 0));
@@ -11604,6 +11768,7 @@ async function run() {
   }
   const name = target ?? parserTarget;
   if (name && name !== "help") await reportCliInvocation(diagnostics, connection, name, result);
+  await updateNotice();
   if (forcedExit !== void 0) process.exit(forcedExit);
 }
 void run();

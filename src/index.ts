@@ -24,6 +24,7 @@ import { CliExit, commandDiagnosticOutcome, configureCliErrors, configureCommand
 import { invocationResult, reportCliInvocation } from './client/invocation-diagnostics.js'
 import { setCurrentCommandPath } from './client/tool-context.js'
 import { filterStdout, parseFields } from './client/fields.js'
+import { startUpdateNotice } from './client/update-notice.js'
 
 import { registerCatalogCommands } from './commands/catalog.js'
 import { registerProductsCommands } from './commands/products.js'
@@ -182,6 +183,7 @@ program.hook('preAction', (_owner, action) => {
 async function run() {
   let result: ReturnType<typeof invocationResult>
   let forcedExit: number | undefined
+  const updateNotice = startUpdateNotice(manifest.version)
   try {
     await program.parseAsync()
     result = commandDiagnosticOutcome(Number(process.exitCode ?? 0))
@@ -200,6 +202,7 @@ async function run() {
   }
   const name = target ?? parserTarget
   if (name && name !== 'help') await reportCliInvocation(diagnostics, connection, name, result)
+  await updateNotice()
   // The original action or parser requested a hard exit. Defer it just long
   // enough to report, rather than letting unrelated handles hold the CLI open.
   if (forcedExit !== undefined) process.exit(forcedExit)

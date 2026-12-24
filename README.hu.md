@@ -45,6 +45,38 @@ Az MCP szervert, a Claude Code-ot és a szerkesztő háttérfigyelőjét nem fri
 Állapot: `haszno update status`. Kikapcsolás: `haszno update disable`.
 Az időzítő a systemd felhasználói példányával együtt fut; a kimaradt ütemezett ellenőrzés a következő induláskor pótolható.
 
+Ha az npm-en újabb verzió van (új 0.x alverzió is, amelyet az időzítő nem telepít), a CLI egy parancs után egyetlen
+sort ír a stderr-re, naponta legfeljebb egyszer. `--json` módban, terminál nélkül és CI-ben nem szól;
+a `HASZNO_NO_UPDATE_NOTICE=1` változóval kikapcsolható.
+
+## SEO- és piaci adatok (`haszno data`)
+
+A parancsok Data API-kreditet használnak; az árukat a súgó mutatja (`haszno data --help`).
+
+```bash
+haszno data keyword "téli gumi"                    # nehézség és havi keresés
+haszno data results "téli gumi" --limit 10         # mely boltok jelennek meg rá
+haszno data ai-shops "téli gumi" --country SK      # mely boltokat ajánlják az AI-asszisztensek
+haszno data domain bolt.hu                         # egy domain áttekintése
+haszno data competitors bolt.hu
+haszno data gap bolt.hu versenytars.hu             # amire a versenytárs megjelenik, te nem
+haszno data backlinks bolt.hu
+haszno data prices 5901234123457                   # piaci árak vonalkód alapján
+haszno data find "bosch fúró"                      # termék név alapján: vonalkód, boltok, ársáv
+haszno data offers 5901234123457                   # minden bolt ajánlata és szállítási díja (vonalkód vagy termék URL)
+haszno data offers-bulk 5901234123457 4006381333931 # 1–100 vonalkód, megtalált termékenként 1 kredit
+cat eans.txt | haszno data offers-bulk -           # ugyanez, vonalkódok a stdin-ről
+haszno data price-gaps --sort percent --limit 20   # legnagyobb árkülönbségek (--group products|tyres)
+haszno data usage                                  # kreditfelhasználás (ingyenes)
+
+# Árfigyelés (nem használ kreditet; az add, a remove és a beállítás módosítása write kulcsot kér, --yes nélkül fut)
+haszno data watch add 5901234123457                # 1–500 vonalkód
+haszno data watch list
+haszno data watch events --limit 20
+haszno data watch remove 5901234123457
+haszno data watch settings --email on --postback https://bolt.hu/hook   # --postback none: kikapcsolás
+```
+
 ## Modulok be- és kikapcsolása agenttel
 
 A Haszno app menüje a bekapcsolt modulokat követi. Egy üres munkaterületen („Agenttel indulok”) az agent rakja össze:
