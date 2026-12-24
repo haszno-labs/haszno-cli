@@ -11330,14 +11330,14 @@ function formatData(data, indent = "", blocks = false) {
 ${formatData(v, indent + "  ", blocks)}` : `${indent}${clean2(key)}: ${cell2(v, key)}`;
   }).join("\n");
 }
-var CSV_LISTS = ["items", "offers", "results", "history", "listings"];
+var CSV_LISTS = ["items", "offers", "results", "history", "listings", "monthly"];
 var isTable = (v) => Array.isArray(v) && v.every(isRow);
 function csvField(v) {
   if (v === null || v === void 0) return "";
   let text = typeof v === "object" ? JSON.stringify(v) : String(v);
   text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
   if (typeof v === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return /[",;\t\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 var csvLines = (lines) => lines.map((line) => line.map(csvField).join(",") + "\r\n").join("");
 function formatCsv(data) {
@@ -11448,7 +11448,7 @@ function showTask(out, answer, cost = answer.cost) {
   } else process.stdout.write(`${formatData(data == null ? { task } : { task, data })}
 
 ${sourceLine(source, cost)}`);
-  if (running(task.status)) process.stderr.write(`K\xE9s\u0151bb \xEDgy olvashat\xF3 ki: ${laterLine(task.id)}
+  if (running(task.status) || data == null) process.stderr.write(`K\xE9s\u0151bb \xEDgy olvashat\xF3 ki: ${laterLine(task.id)}
 `);
 }
 function registerTaskCommands(data, httpOpts) {
@@ -11476,6 +11476,9 @@ function registerTaskCommands(data, httpOpts) {
     }
     const task = started.task;
     if (!options2.wait || !task) return showTask(out, started);
+    const later = laterLine(task.id);
+    process.stderr.write(out.json ? JSON.stringify({ task_id: task.id, read: later }) + "\n" : `Elindult. Ha megszakad, \xEDgy olvashat\xF3 ki: ${later}
+`);
     const deadline = Date.now() + seconds * 1e3;
     let status = task.status;
     let pause = running(status) ? 2e3 : 0;
@@ -11490,8 +11493,6 @@ function registerTaskCommands(data, httpOpts) {
         answer = await read2(task.id, { ...httpOpts, retry: false, timeoutMs });
       } catch (error) {
         if (!(error instanceof HasznoApiError) || error.status === 429 || error.status >= 500) continue;
-        process.stderr.write(`A feladat elindult. K\xE9s\u0151bb: ${laterLine(task.id)}
-`);
         return failCli(error, 1, { json: out.json });
       }
       status = answer.task?.status ?? status;
@@ -11500,7 +11501,7 @@ function registerTaskCommands(data, httpOpts) {
     failCli(`A feladat ${seconds} mp alatt nem k\xE9sz\xFClt el (\xE1llapot: ${status}). Azonos\xEDt\xF3: ${task.id}`, 1, {
       json: out.json,
       code: "task_timeout",
-      hint: `K\xE9s\u0151bb \xEDgy olvashat\xF3 ki: ${laterLine(task.id)}`
+      hint: `K\xE9s\u0151bb \xEDgy olvashat\xF3 ki: ${later}`
     });
   });
 }
