@@ -304,7 +304,11 @@ function createShopTokenClient(opts) {
       propose: (body) => post("/api/agent/proposals", body, o)
     },
     automation: {
-      get: notSupported("automation.get"),
+      get: async () => {
+        const { automationPaused } = await readTool("haszno_get_shop_settings", {}, o);
+        if (typeof automationPaused !== "boolean") throw new Error("A szerver nem adta meg, hogy sz\xFCnetel-e az automatizmus.");
+        return { paused: automationPaused };
+      },
       set: notSupported("automation.set")
     },
     network: {
@@ -2822,7 +2826,7 @@ async function checkDoctor(opts, { deep = false } = {}) {
   };
 }
 function doctorPermissions(isShop, auth) {
-  const read2 = ["products list", "orders list", "proposals list", "shop my", "rules list", "catalogue search", "import list", "connections list", "account settings"];
+  const read2 = ["products list", "orders list", "proposals list", "shop my", "rules list", "rules automation", "catalogue search", "import list", "connections list", "account settings"];
   const write = ["proposals propose", "shop post", "shop edit", "shop pause", "shop activate", "shop sold", "shop renew", "shop delete"];
   const restricted = ["proposals approve", "proposals reject", "proposals rollback", "rules create", "rules update", "rules delete", "rules run", "import add", "import push", "feeds", "tokens list"];
   function capabilities(commands, access) {
