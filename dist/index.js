@@ -763,7 +763,7 @@ function startUpdateNotice(current, options2 = {}) {
       fetch: fetchFn = fetch
     } = options2;
     const json = argv.some((a) => a === "--json" || a === "--fields" || a.startsWith("--fields="));
-    if (json || !isTTY3 || env["CI"] || env["HASZNO_NO_UPDATE_NOTICE"] !== void 0 || !stable.test(current)) return nothing;
+    if (json || argv[0] === "completion" || !isTTY3 || env["CI"] || env["HASZNO_NO_UPDATE_NOTICE"] !== void 0 || !stable.test(current)) return nothing;
     const state = readState(file);
     if (checkedRecently(state)) return nothing;
     mkdirSync(dirname(file), { recursive: true, mode: 448 });
@@ -11254,6 +11254,8 @@ var COMMANDS = [
     name: "offers-bulk",
     args: ["ean..."],
     path: "/merchant/offers/bulk",
+    blocks: true,
+    once: true,
     cost: "megtal\xE1lt term\xE9kenk\xE9nt 1",
     about: "Aj\xE1nlatok 1\u2013100 vonalk\xF3dra; \u201E-\u201D eset\xE9n a stdin-r\u0151l olvassa \u0151ket",
     query: async ([value], json, stdin) => {
@@ -11261,7 +11263,7 @@ var COMMANDS = [
       return { eans: barcodes(given2.length === 1 && given2[0] === "-" ? [await stdin()] : given2, 100, json).join(",") };
     }
   },
-  { name: "price-gaps", args: [], path: "/merchant/price-gaps/live", cost: 1, about: "A legnagyobb \xE1rk\xFCl\xF6nbs\xE9gek a boltok k\xF6z\xF6tt", options: ["sort", "group", "limit"] },
+  { name: "price-gaps", args: [], path: "/merchant/price-gaps/live", cost: 1, about: "A legnagyobb \xE1rk\xFCl\xF6nbs\xE9gek a boltok k\xF6z\xF6tt", options: ["sort", "group", "limit"], blocks: true },
   { name: "usage", args: [], path: "/usage", cost: 0, about: "Data API-kreditfelhaszn\xE1l\xE1s" }
 ];
 var OPTIONS = {
@@ -11286,13 +11288,15 @@ function cell2(v) {
   return clean2(JSON.stringify(v));
 }
 var isRow = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-function formatData(data, indent = "") {
+function formatData(data, indent = "", blocks = false) {
   if (Array.isArray(data)) {
     if (!data.length) return `${indent}(nincs adat)`;
     if (!data.every(isRow)) return data.slice(0, MAX_ROWS).map((v) => `${indent}- ${cell2(v)}`).join("\n");
     const rows2 = data.slice(0, MAX_ROWS);
-    const keys = [...new Set(rows2.flatMap(Object.keys))].slice(0, 8);
-    const lines = [keys, ...rows2.map((r) => keys.map((k) => cell2(r[k])))].map((line) => line.map((v) => v.length > 48 ? v.slice(0, 47) + "\u2026" : v));
+    if (blocks) return rows2.map((row) => formatData(row, indent)).join("\n\n");
+    const found = [...new Set(rows2.flatMap(Object.keys))];
+    const keys = [...found.filter((k) => k !== "url").slice(0, 13), ...found.filter((k) => k === "url")];
+    const lines = [keys, ...rows2.map((r) => keys.map((k) => cell2(r[k])))].map((line) => line.map((v, i) => v.length > 48 && keys[i] !== "url" ? v.slice(0, 47) + "\u2026" : v));
     const widths = keys.map((_, i) => Math.max(...lines.map((line) => line[i].length)));
     const table3 = lines.map((line) => indent + line.map((v, i) => v.padEnd(widths[i])).join("  ").trimEnd());
     if (data.length > MAX_ROWS) table3.push(`${indent}\u2026 \xE9s m\xE9g ${data.length - MAX_ROWS} sor (--json mindet ki\xEDrja)`);
@@ -11302,7 +11306,7 @@ function formatData(data, indent = "") {
   return Object.entries(data).map(([key, v]) => {
     const nested = isRow(v) && Object.keys(v).length > 0 || Array.isArray(v) && v.some(isRow);
     return nested ? `${indent}${clean2(key)}:
-${formatData(v, indent + "  ")}` : `${indent}${clean2(key)}: ${cell2(v)}`;
+${formatData(v, indent + "  ", blocks)}` : `${indent}${clean2(key)}: ${cell2(v)}`;
   }).join("\n");
 }
 function wholeNumber2(value, name, min, max, json) {
@@ -11318,11 +11322,11 @@ async function readStdin2() {
   return text;
 }
 var isJson2 = (cmd) => cmd.optsWithGlobals().json === true;
-async function show2(json, send, pick = (data) => data) {
+async function show2(json, send, pick = (data) => data, blocks = false) {
   try {
     const { source, cost, data } = await send();
     if (json) process.stdout.write(JSON.stringify({ source, cost, data: pick(data) }, null, 2) + "\n");
-    else process.stdout.write(`${formatData(pick(data))}
+    else process.stdout.write(`${formatData(pick(data), "", blocks)}
 
 Forr\xE1s: ${cell2(source)} \xB7 ${cell2(cost)} kredit
 `);
@@ -11400,7 +11404,8 @@ function registerDataCommands(program2, httpOpts, stdin = readStdin2) {
         } else query.set(key, value);
       }
       const suffix = query.size ? `?${query}` : "";
-      await show2(json, () => get(`/api/data/v1${def.path}${suffix}`, httpOpts));
+      const send = def.once ? { ...httpOpts, retry: false } : httpOpts;
+      await show2(json, () => get(`/api/data/v1${def.path}${suffix}`, send), void 0, def.blocks);
     });
   }
   registerWatchCommands(group, httpOpts);
