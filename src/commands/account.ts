@@ -541,7 +541,7 @@ export function registerAccountCommands(
               ['Alákínálás (undercutPct):', `${settings.undercutPct}%`],
               ['Min. haszon (minMarginPct):', `${settings.minMarginPct}%`],
               ['ÁFA (vatPct):', `${settings.vatPct}%`],
-              ['Automatizmus:', settings.automationPaused === undefined ? 'ismeretlen' : s.automationPaused ? 'szünetel' : 'aktív'],
+              ['Automatizmus:', settings.automationPaused ? 'szünetel' : 'aktív'],
             ])
           }
         }
@@ -647,7 +647,7 @@ export function registerAccountCommands(
             ['Alákínálás (undercutPct):', `${s.undercutPct}%`],
             ['Min. haszon (minMarginPct):', `${s.minMarginPct}%`],
             ['ÁFA (vatPct):', `${s.vatPct}%`],
-            ['Automatizmus:', s.automationPaused ? 'szünetel' : 'aktív'],
+            ['Automatizmus:', s.automationPaused === undefined ? 'ismeretlen' : s.automationPaused ? 'szünetel' : 'aktív'],
           ])
         }
       } catch (err) {
