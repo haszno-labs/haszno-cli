@@ -20,6 +20,7 @@ var HasznoApiError = class extends Error {
   /** The server's Retry-After in milliseconds, uncapped. */
   retryAfterMs;
 };
+var DAILY_LIMIT_CODES = ["credit_limit", "daily_spend_cap", "cached_quota", "token_daily_cap"];
 function docsUrl(value) {
   return typeof value === "string" && value.startsWith("https://docs.haszno.com/") && !/[\s\p{Cc}\p{Cf}]/u.test(value) ? value : void 0;
 }
@@ -67,7 +68,7 @@ function assertSecureUrl(url) {
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.22.0",
+  version: "0.23.0",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -164,9 +165,11 @@ async function request(method, path, body, opts) {
     "Accept": "application/json",
     "User-Agent": `haszno-cli/${CLI_VERSION}`,
     ...buildAuthHeader(conn),
-    ...toolName ? { "X-Haszno-Tool": toolName } : {}
+    ...toolName ? { "X-Haszno-Tool": toolName } : {},
+    ...opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}
   };
   const read = isReadMethod(method);
+  const repeatable = read || opts.idempotencyKey !== void 0;
   let lastError;
   let retryAfter;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
@@ -183,14 +186,8 @@ async function request(method, path, body, opts) {
         signal: AbortSignal.timeout(timeoutMs)
       });
     } catch (err) {
-      if (!read) throw lostWriteError(err);
+      if (!repeatable) throw lostWriteError(err);
       lastError = err;
-      continue;
-    }
-    if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
-      const asked = retryAfterMs(response);
-      retryAfter = asked === void 0 ? void 0 : Math.min(asked, MAX_RETRY_AFTER_MS);
-      lastError = new HasznoApiError(response.status, `HTTP ${response.status}`);
       continue;
     }
     if (!response.ok) {
@@ -206,6 +203,13 @@ async function request(method, path, body, opts) {
         if (json.requestId) requestId = json.requestId;
       } catch {
       }
+      const again = response.status === 429 ? !DAILY_LIMIT_CODES.includes(code ?? "") : repeatable && response.status >= 500 || code === "idempotency_in_progress";
+      if (again && attempt < maxRetries - 1) {
+        const asked = retryAfterMs(response);
+        retryAfter = asked === void 0 ? void 0 : Math.min(asked, MAX_RETRY_AFTER_MS);
+        lastError = new HasznoApiError(response.status, message, code, requestId, docs);
+        continue;
+      }
       if (!requestId) {
         const hdr = response.headers.get("x-request-id");
         if (hdr) requestId = hdr;
@@ -220,11 +224,13 @@ async function request(method, path, body, opts) {
       if (!text) return void 0;
       return JSON.parse(text);
     } catch (err) {
-      if (!read) throw lostWriteError(err);
-      throw err;
+      if (read) throw err;
+      if (!repeatable || attempt >= maxRetries - 1) throw lostWriteError(err);
+      lastError = err;
     }
   }
   if (lastError instanceof HasznoApiError) throw lastError;
+  if (!read) throw lostWriteError(lastError);
   throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`);
 }
 function get(path, opts) {
@@ -246,6 +252,7 @@ function del(path, opts) {
 export {
   package_default,
   HasznoApiError,
+  DAILY_LIMIT_CODES,
   docsUrl,
   isReadMethod,
   uncertainWrite,
@@ -264,4 +271,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-WHOZBN2E.js.map
+//# sourceMappingURL=chunk-LT24C4IK.js.map

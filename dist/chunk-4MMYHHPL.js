@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import {
+  DAILY_LIMIT_CODES,
   HasznoApiError,
   docsUrl,
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-WHOZBN2E.js";
+} from "./chunk-LT24C4IK.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -218,6 +219,12 @@ function explainParseError(command, message, argv, redact2) {
   return answer();
 }
 
+// src/client/time.ts
+function localDateTime(date) {
+  const two = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
 // src/client/cli-error.ts
 var jsonMode = () => false;
 var redactions = [];
@@ -260,7 +267,20 @@ function redact(value) {
   for (const secret of redactions) value = value.replace(secret, "[kitakarva]");
   return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, "[kitakarva]"));
 }
-function apiHint(status, code, context, message = "") {
+var NO_DATA_HINTS = {
+  keyword_not_found: "Pr\xF3b\xE1ld a kapcsol\xF3d\xF3 kulcsszavakat (haszno data related <kulcssz\xF3>), vagy \xEDrd m\xE1s alakban.",
+  seasonality_unavailable: "A heti \xE9rdekl\u0151d\xE9s \xEDgy k\xE9rhet\u0151 le: haszno data trend <kulcssz\xF3>",
+  domain_not_found: "A domaint www n\xE9lk\xFCl \xEDrd. Adat csak a m\xE9rt boltokr\xF3l van.",
+  ean_not_found: 'Keresd meg a term\xE9ket n\xE9v alapj\xE1n: haszno data find "<n\xE9v>"',
+  technology_not_found: "Ellen\u0151rizd a technol\xF3gia nev\xE9t, p\xE9ld\xE1ul: WooCommerce.",
+  listing_not_found: 'Keresd n\xE9v alapj\xE1n: haszno data places "<n\xE9v>"'
+};
+function apiHint(status, code, context, message = "", retryAfterMs) {
+  if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code];
+  if (code && DAILY_LIMIT_CODES.includes(code)) {
+    const when = retryAfterMs === void 0 ? "UTC \xE9jf\xE9lkor" : `ekkor (helyi id\u0151): ${localDateTime(new Date(Date.now() + retryAfterMs))}`;
+    return `A keret ${when} \xFAjul meg, addig az ism\xE9tl\xE9s nem seg\xEDt.`;
+  }
   if (context === "repo" && (code === "github_not_connected" || code === "github_token_invalid")) {
     return "Csatlakoztasd a GitHub-fi\xF3kodat itt: https://haszno.com/app/kod-repok";
   }
@@ -311,7 +331,7 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
   const api = err instanceof HasznoApiError ? err : void 0;
   const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
   const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
-  const hint = (api && apiHint(api.status, apiCode, context, message)) ?? (fallbackHint && redact(fallbackHint));
+  const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint));
   const link = docsUrl(api?.docs ?? docs);
   const docsLink = link && redact(link);
   if (json) {
@@ -1885,7 +1905,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-QOYDNNWZ.js");
+    const { runAdsMcp } = await import("./ads-mcp-SNAXIDSO.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -1896,6 +1916,7 @@ export {
   shellQuote,
   invocationResult,
   reportCliInvocation,
+  localDateTime,
   configureCliErrors,
   configureCommandErrors,
   redactGitHubTokens,
@@ -1953,4 +1974,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-YSEL4IGE.js.map
+//# sourceMappingURL=chunk-4MMYHHPL.js.map
