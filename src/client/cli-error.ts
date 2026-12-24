@@ -1,7 +1,8 @@
 import type { Command } from 'commander'
 import { explainParseError } from './did-you-mean.js'
-import { docsUrl, HasznoApiError } from './error.js'
+import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError } from './error.js'
 import { invocationResult } from './invocation-diagnostics.js'
+import { localDateTime } from './time.js'
 
 let jsonMode = () => false
 let redactions: RegExp[] = []
@@ -65,7 +66,22 @@ interface ErrorOptions {
   docs?: string
 }
 
-function apiHint(status: number, code?: string, context?: ErrorOptions['context'], message = ''): string | undefined {
+/** Data API 404s without a measurement: the identifier is usually right, so say what to try instead. */
+const NO_DATA_HINTS: Record<string, string> = {
+  keyword_not_found: 'Próbáld a kapcsolódó kulcsszavakat (haszno data related <kulcsszó>), vagy írd más alakban.',
+  seasonality_unavailable: 'A heti érdeklődés így kérhető le: haszno data trend <kulcsszó>',
+  domain_not_found: 'A domaint www nélkül írd. Adat csak a mért boltokról van.',
+  ean_not_found: 'Keresd meg a terméket név alapján: haszno data find "<név>"',
+  technology_not_found: 'Ellenőrizd a technológia nevét, például: WooCommerce.',
+  listing_not_found: 'Keresd név alapján: haszno data places "<név>"',
+}
+
+function apiHint(status: number, code?: string, context?: ErrorOptions['context'], message = '', retryAfterMs?: number): string | undefined {
+  if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code]
+  if (code && DAILY_LIMIT_CODES.includes(code)) {
+    const when = retryAfterMs === undefined ? 'UTC éjfélkor' : `ekkor (helyi idő): ${localDateTime(new Date(Date.now() + retryAfterMs))}`
+    return `A keret ${when} újul meg, addig az ismétlés nem segít.`
+  }
   if (context === 'repo' && (code === 'github_not_connected' || code === 'github_token_invalid')) {
     return 'Csatlakoztasd a GitHub-fiókodat itt: https://haszno.com/app/kod-repok'
   }
@@ -115,7 +131,7 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   const api = err instanceof HasznoApiError ? err : undefined
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
-  const hint = (api && apiHint(api.status, apiCode, context, message)) ?? (fallbackHint && redact(fallbackHint))
+  const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint))
   const link = docsUrl(api?.docs ?? docs)
   const docsLink = link && redact(link)
   if (json) {

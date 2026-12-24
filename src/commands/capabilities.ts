@@ -26,16 +26,16 @@ function terminalText(value: unknown): string {
     : ''
 }
 
+const LIMIT = ['--limit <n>', 'Találatok száma (1–5, alapértelmezett: 3)', (value: string): number => {
+  if (!/^[1-5]$/.test(value)) throw new InvalidArgumentError('A limit 1 és 5 közötti egész szám.')
+  return Number(value)
+}] as const
+
 export function registerCapabilityCommands(program: Command, httpOpts: HttpOptions): void {
-  program.command('capabilities').description('Haszno képességek keresése feladat alapján')
-    .command('search <query>')
-    .description('Javasolt MCP-eszköz, CLI-parancs, szükséges jogosultság és kockázat')
-    .option('--limit <n>', 'Találatok száma (1–5, alapértelmezett: 3)', value => {
-      if (!/^[1-5]$/.test(value)) throw new InvalidArgumentError('A limit 1 és 5 közötti egész szám.')
-      return Number(value)
-    })
-    .action(async (query: string, opts: { limit?: number }, cmd: Command) => {
-      const json = cmd.optsWithGlobals().json === true
+  const run = async (query: string, cmd: Command) => {
+      // The parent command takes --limit even when it is written after `search`.
+      const opts = cmd.optsWithGlobals<{ json?: boolean; limit?: number }>()
+      const json = opts.json === true
       const q = query.trim()
       if (!q || q.length > 160) return failCli('A keresés 1–160 karakter lehet.', 2, { json })
       const params = new URLSearchParams({ q })
@@ -68,5 +68,17 @@ export function registerCapabilityCommands(program: Command, httpOpts: HttpOptio
         }
         return failCli(error, 1, { json })
       }
+  }
+
+  const capabilities = program.command('capabilities').description('Haszno képességek keresése feladat alapján')
+    .argument('[question...]', 'a feladat saját szavakkal')
+    .option(...LIMIT)
+    .action(async (question: string[], _options: object, cmd: Command) => {
+      if (!question.length) cmd.help({ error: true })
+      await run(question.join(' '), cmd)
     })
+  capabilities.command('search <query>')
+    .description('Javasolt MCP-eszköz, CLI-parancs, szükséges jogosultság és kockázat')
+    .option(...LIMIT)
+    .action((query: string, _options: object, cmd: Command) => run(query, cmd))
 }

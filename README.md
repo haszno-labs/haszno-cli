@@ -106,7 +106,9 @@ newest orders (20 with a shop token, 50 with an API key) and warns when some may
 
 `GET` requests are repeated after network errors, timeouts, `5xx` and `429`. A write is repeated only after `429`
 (the server refused it; `Retry-After` is honoured up to 10 s). After a network error, timeout or `5xx` on a write
-the outcome is uncertain: read the current state before sending it again.
+the outcome is uncertain: read the current state before sending it again. `data check` sends an `Idempotency-Key`, so it
+is repeated safely. A `429` for a spent daily allowance (`credit_limit`, `daily_spend_cap`) is not repeated: the message
+says when it renews (UTC midnight, shown in local time).
 
 ## Authentication — two modes
 
@@ -376,6 +378,15 @@ cat eans.txt | haszno data offers-bulk -           # the same, barcodes from std
 haszno data price-gaps --sort percent --limit 20   # largest price differences (--group products|tyres)
 haszno data usage                                  # credit usage (free)
 haszno data --help                                 # all commands
+haszno data offers 5901234123457 --csv > offers.csv # main list as CSV; source and cost go to stderr
+
+# Fresh page check (1 credit, needs a write key)
+haszno data check https://bolt.hu/termek           # starts it and waits (--timeout 120, seconds)
+haszno data check https://bolt.hu/termek --no-wait # only starts it
+haszno data task <id>                              # state and result, free
+
+# Find a command by task, in your own words (`capabilities search <q>` works too)
+haszno capabilities "versenytárs árak"
 
 # Price watch (no credits; add, remove and changing settings need a write key and run without --yes)
 haszno data watch add 5901234123457                # 1–500 barcodes
@@ -383,6 +394,9 @@ haszno data watch list
 haszno data watch events --limit 20
 haszno data watch remove 5901234123457
 haszno data watch settings --email on --postback https://bolt.hu/hook   # --postback none turns it off
+
+# In the text output timestamps are local time and thousands are grouped; --json and --csv stay raw.
+# --csv cannot be combined with --json or --fields. Text cells starting with = + - @ get a leading ' (formula guard).
 
 # Research brief — fókusz-termékek és kutatási kérdések AI ügynöknek
 haszno research brief
