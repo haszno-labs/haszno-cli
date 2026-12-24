@@ -32,6 +32,7 @@ import { registerProposalsCommands } from './commands/proposals.js'
 import { registerRulesCommands } from './commands/rules.js'
 import { registerOrdersCommands } from './commands/orders.js'
 import { registerIdeasCommands } from './commands/ideas.js'
+import { registerGoogleCommands } from './commands/google.js'
 import { registerFeedsCommands } from './commands/feeds.js'
 import { expandSecretFlag, registerAccountCommands } from './commands/account.js'
 import { registerSignupCommand } from './commands/signup.js'
@@ -116,6 +117,7 @@ registerBlogCommands(program, client)
 registerReportCommands(program, client)
 registerResearchCommands(program, client)
 registerDataCommands(program, sharedOpts)
+registerGoogleCommands(program, sharedOpts)
 registerActionsCommands(program, client)
 registerShopCommands(program, shopClient)
 registerJobsCommands(program, shopClient)

@@ -370,6 +370,8 @@ haszno data domain bolt.hu                         # overview of a domain
 haszno data competitors bolt.hu
 haszno data gap bolt.hu versenytars.hu             # keywords the competitor has and you do not
 haszno data backlinks bolt.hu
+haszno google guide                              # guide for your AI agent: a better Google ranking for your shop
+haszno google check https://bolt.hu/termek/x --type product # what Google can read on one page, with the problems
 haszno data prices 5901234123457                   # market prices by barcode
 haszno data find "bosch fúró"                      # product by name: barcode, shops, price range
 haszno data offers 5901234123457                   # every shop's offer and delivery fee (barcode or product URL)

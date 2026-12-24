@@ -78,6 +78,10 @@ haszno data task <id>                              # állapot és eredmény, ing
 # Parancs keresése feladat alapján, saját szavakkal (a `capabilities search <q>` is működik)
 haszno capabilities "versenytárs árak"
 
+# Jobb Google-helyezés: útmutató az AI-ügynöködnek és egy oldal ellenőrzése
+haszno google guide
+haszno google check https://bolt.hu/termek/x --type product
+
 # Árfigyelés (nem használ kreditet; az add, a remove és a beállítás módosítása write kulcsot kér, --yes nélkül fut)
 haszno data watch add 5901234123457                # 1–500 vonalkód
 haszno data watch list
