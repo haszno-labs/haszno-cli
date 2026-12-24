@@ -154,7 +154,7 @@ export function formatData(data: unknown, indent = '', blocks = false): string {
   }).join('\n')
 }
 
-const CSV_LISTS = ['items', 'offers', 'results', 'history', 'listings']
+const CSV_LISTS = ['items', 'offers', 'results', 'history', 'listings', 'monthly']
 const isTable = (v: unknown): v is Record<string, unknown>[] => Array.isArray(v) && v.every(isRow)
 
 /** One CSV field (RFC 4180). The text comes from scraped pages: it must not run as a spreadsheet formula. */
@@ -163,7 +163,8 @@ function csvField(v: unknown): string {
   let text = typeof v === 'object' ? JSON.stringify(v) : String(v)
   text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '')
   if (typeof v === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+  // The semicolon too: Hungarian spreadsheets split at it, and the rest could start a formula.
+  return /[",;\t\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
 const csvLines = (lines: unknown[][]) => lines.map((line) => line.map(csvField).join(',') + '\r\n').join('')
@@ -305,7 +306,8 @@ function showTask(out: Output, answer: TaskAnswer, cost: unknown = answer.cost):
     process.stdout.write(formatCsv(data ?? task))
     process.stderr.write(sourceLine(source, cost))
   } else process.stdout.write(`${formatData(data == null ? { task } : { task, data })}\n\n${sourceLine(source, cost)}`)
-  if (running(task.status)) process.stderr.write(`Később így olvasható ki: ${laterLine(task.id)}\n`)
+  // Starting a check never brings the result, not even of a cached one.
+  if (running(task.status) || data == null) process.stderr.write(`Később így olvasható ki: ${laterLine(task.id)}\n`)
 }
 
 /** `haszno data check` and `data task`: page checks run as tasks on the server. */
@@ -345,6 +347,9 @@ function registerTaskCommands(data: Command, httpOpts: HttpOptions): void {
       const task = started.task
       if (!options.wait || !task) return showTask(out, started)
 
+      // At once: the check is paid for, and an interrupted wait must not lose its id.
+      const later = laterLine(task.id)
+      process.stderr.write(out.json ? JSON.stringify({ task_id: task.id, read: later }) + '\n' : `Elindult. Ha megszakad, így olvasható ki: ${later}\n`)
       const deadline = Date.now() + seconds * 1000
       let status = task.status
       // A cached task is done at once.
@@ -361,14 +366,13 @@ function registerTaskCommands(data: Command, httpOpts: HttpOptions): void {
         } catch (error) {
           // The task is paid for: a passing failure must not lose it.
           if (!(error instanceof HasznoApiError) || error.status === 429 || error.status >= 500) continue
-          process.stderr.write(`A feladat elindult. Később: ${laterLine(task.id)}\n`)
           return failCli(error, 1, { json: out.json })
         }
         status = answer.task?.status ?? status
         if (!running(status)) return showTask(out, answer, started.cost)
       }
       failCli(`A feladat ${seconds} mp alatt nem készült el (állapot: ${status}). Azonosító: ${task.id}`, 1, {
-        json: out.json, code: 'task_timeout', hint: `Később így olvasható ki: ${laterLine(task.id)}`,
+        json: out.json, code: 'task_timeout', hint: `Később így olvasható ki: ${later}`,
       })
     })
 }

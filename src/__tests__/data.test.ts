@@ -196,8 +196,9 @@ describe('haszno data', () => {
     const answers = [taskAnswer('queued', null, 1), taskAnswer('running'), taskAnswer('done', { title: 'Cím' })]
     const pending = run(['check', 'https://bolt.hu/', '--json'], () => answers.shift()!())
     await vi.advanceTimersByTimeAsync(30_000)
-    const { fetch, stdout, exit } = await pending
+    const { fetch, stdout, stderr, exit } = await pending
     expect(exit).toBe(0)
+    expect(JSON.parse(stderr)).toEqual({ task_id: 'abc-1', read: 'haszno data task abc-1' })
     const [url, init] = fetch.mock.calls[0]!
     expect([url, init?.method]).toEqual(['https://fixture.example/api/data/v1/on-page/page/task_post', 'POST'])
     expect(new Headers(init?.headers).get('idempotency-key')).toMatch(/^[0-9a-f-]{36}$/)
@@ -223,6 +224,16 @@ describe('haszno data', () => {
     const { exit, stderr } = await pending
     expect(exit).toBe(1)
     expect(stderr).toContain('haszno data task abc-1')
+  })
+
+  it('tells how to read a cached check that was not waited for', async () => {
+    const { stderr } = await run(['check', 'https://bolt.hu/', '--no-wait'], taskAnswer('done'))
+    expect(stderr).toContain('haszno data task abc-1')
+  })
+
+  it('quotes a semicolon in CSV and prefers the monthly list', async () => {
+    const { stdout } = await run(['seasonality', 'gumi', '--csv'], answer({ weekly: [{ week: 1 }], monthly: [{ month: 1, name: 'a;=1+1' }] }))
+    expect(stdout).toBe('month,name\r\n1,"a;=1+1"\r\n')
   })
 
   it('reads a task', async () => {
