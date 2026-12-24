@@ -414,7 +414,7 @@ export function registerAccountCommands(
         process.stdout.write(`E-mail:      ${userEmail ?? '(ismeretlen)'}\n`)
         if (shopName) process.stdout.write(`Bolt:        ${shopName}\n`)
         process.stdout.write(`API URL:     ${apiUrl}\n`)
-        process.stdout.write(`Token:       ${apiKey.slice(0, 12)}...\n`)
+        process.stdout.write(`Token:       ${apiKey.length > 24 ? apiKey.slice(0, 12) : ''}...\n`)
       }
     })
 
@@ -442,7 +442,11 @@ export function registerAccountCommands(
     const dropped = dropForeignCredentials(updated, apiUrl)
     reportDropped(apiKey ? dropped.filter((name) => name !== 'apiKey') : dropped)
     if (apiUrl) updated.apiUrl = apiUrl
-    if (apiKey) updated.apiKey = apiKey
+    if (apiKey && apiKey !== updated.apiKey) {
+      // The saved name belongs to the old key.
+      for (const key of ['userEmail', 'userName', 'shopName']) delete updated[key]
+      updated.apiKey = apiKey
+    }
 
     writeConfigFile(updated, configPath)
     process.stdout.write(`Konfigurációs fájl elmentve: ${configPath}\n`)
@@ -537,7 +541,7 @@ export function registerAccountCommands(
               ['Alákínálás (undercutPct):', `${settings.undercutPct}%`],
               ['Min. haszon (minMarginPct):', `${settings.minMarginPct}%`],
               ['ÁFA (vatPct):', `${settings.vatPct}%`],
-              ['Automatizmus:', settings.automationPaused ? 'szünetel' : 'aktív'],
+              ['Automatizmus:', settings.automationPaused === undefined ? 'ismeretlen' : s.automationPaused ? 'szünetel' : 'aktív'],
             ])
           }
         }

@@ -358,7 +358,7 @@ A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitá
 | `haszno proposals approve --yes` | hagyományos | Összes függő javaslat jóváhagyása |
 | `haszno proposals reject ...` | hagyományos | Javaslatok elutasítása |
 | `haszno proposals rollback ...` | hagyományos | Köteg visszavonása |
-| `haszno rules list` | hagyományos | Automatizálási szabályok |
+| `haszno rules list` | bolt-token | Automatizálási szabályok |
 | `haszno rules run <id> --yes` | hagyományos | Szabály manuális futtatása |
 | `haszno feeds import-supplier ...` | hagyományos | Szállítói feed import |
 | `haszno ideas list` | hagyományos | AI termékötletek |
