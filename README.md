@@ -45,6 +45,10 @@ It does not update or restart the MCP server, Claude Code, or the editor listene
 Use `haszno update status` to inspect the timer and `haszno update disable` to stop future checks.
 The timer runs while your systemd user manager is running; a missed scheduled check can run when it next starts.
 
+When npm has a newer version (including a new 0.x minor, which the timer does not install), the CLI prints one line to
+stderr after a command, at most once a day. It is silent with `--json`, without a terminal and in CI;
+set `HASZNO_NO_UPDATE_NOTICE=1` to turn it off.
+
 ## Guided start, health check, completion
 
 ```bash
@@ -365,7 +369,20 @@ haszno data competitors bolt.hu
 haszno data gap bolt.hu versenytars.hu             # keywords the competitor has and you do not
 haszno data backlinks bolt.hu
 haszno data prices 5901234123457                   # market prices by barcode
-haszno data --help                                 # all 21 commands
+haszno data find "bosch fúró"                      # product by name: barcode, shops, price range
+haszno data offers 5901234123457                   # every shop's offer and delivery fee (barcode or product URL)
+haszno data offers-bulk 5901234123457 4006381333931 # 1–100 barcodes, 1 credit per product found
+cat eans.txt | haszno data offers-bulk -           # the same, barcodes from stdin
+haszno data price-gaps --sort percent --limit 20   # largest price differences (--group products|tyres)
+haszno data usage                                  # credit usage (free)
+haszno data --help                                 # all commands
+
+# Price watch (no credits; add, remove and changing settings need a write key and run without --yes)
+haszno data watch add 5901234123457                # 1–500 barcodes
+haszno data watch list
+haszno data watch events --limit 20
+haszno data watch remove 5901234123457
+haszno data watch settings --email on --postback https://bolt.hu/hook   # --postback none turns it off
 
 # Research brief — fókusz-termékek és kutatási kérdések AI ügynöknek
 haszno research brief

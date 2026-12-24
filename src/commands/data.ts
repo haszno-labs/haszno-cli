@@ -1,5 +1,6 @@
 /**
- * CLI commands — SEO and market data (Haszno Data API, GET /api/data/v1/*). Read-only.
+ * CLI commands — SEO and market data (Haszno Data API, /api/data/v1/*).
+ * Everything only reads, except `data watch add|remove|settings`.
  *
  *   haszno data keyword|results|related|trend|seasonality|history|first-place|ai-shops <keyword>
  *   haszno data domain|domain-keywords|backlinks|competitors|audit|company|ai-domain <domain>
@@ -7,15 +8,34 @@
  *   haszno data prices|price-history|seen-prices <ean>
  *   haszno data shops-by-technology <technology>
  *   haszno data places <query>
+ *   haszno data find <q>
+ *   haszno data offers <ean|url>
+ *   haszno data offers-bulk <ean...|->
+ *   haszno data price-gaps
+ *   haszno data usage
+ *   haszno data watch list|events|add|remove|settings
  *
  * Exit codes: 0 OK, 1 runtime error (also when there is no measurement), 2 usage error.
  */
 import type { Command } from 'commander'
 import { failCli } from '../client/cli-error.js'
-import { get, type HttpOptions } from '../client/http.js'
+import { del, get, post, put, type HttpOptions } from '../client/http.js'
 
-type Option = 'limit' | 'country' | 'days' | 'offset' | 'city' | 'category'
-interface DataCommand { name: string; args: string[]; path: string; cost: number; about: string; options?: Option[]; maxDays?: number }
+type Option = 'limit' | 'country' | 'days' | 'offset' | 'city' | 'category' | 'sort' | 'group'
+interface DataCommand {
+  name: string; args: string[]; path: string; cost: number | string; about: string; options?: Option[]; maxDays?: number; maxLimit?: number
+  /** Query of a command whose arguments are not sent under their own names. */
+  query?: (values: unknown[], json: boolean, stdin: () => Promise<string>) => Record<string, string> | Promise<Record<string, string>>
+}
+
+/** Barcodes given as arguments or text, separated by spaces, commas or new lines. */
+function barcodes(values: string[], max: number, json: boolean): string[] {
+  const list = values.flatMap((v) => v.split(/[\s,;]+/)).filter(Boolean)
+  if (!list.length || list.length > max) {
+    return failCli(`1–${max} vonalkódot adj meg (most: ${list.length}).`, 2, { json, code: 'invalid_input' })
+  }
+  return list
+}
 
 const COMMANDS: DataCommand[] = [
   { name: 'keyword', args: ['keyword'], path: '/keywords/metrics/live', cost: 1, about: 'Kulcsszó nehézsége és becsült havi keresése' },
@@ -39,6 +59,23 @@ const COMMANDS: DataCommand[] = [
   { name: 'seen-prices', args: ['ean'], path: '/merchant/observed-prices/live', cost: 1, about: 'A katalóguson kívüli termékek boltonként utoljára látott ára' },
   { name: 'shops-by-technology', args: ['technology'], path: '/domain/by-technology/search', cost: 2, about: 'Boltok platform vagy eszköz szerint, pl. WooCommerce', options: ['limit', 'offset', 'country'] },
   { name: 'places', args: ['q'], path: '/business/listings/search', cost: 2, about: 'Vállalkozások keresése név és település szerint', options: ['city', 'category', 'limit'] },
+  { name: 'find', args: ['q'], path: '/merchant/products/search', cost: 1, about: 'Termék keresése név alapján: vonalkód, boltok, ársáv', options: ['limit'], maxLimit: 24 },
+  {
+    name: 'offers', args: ['ean|url'], path: '/merchant/offers/live', cost: 1, about: 'Minden bolt ajánlata, szállítási díj és megbízhatóság, vonalkód vagy termékoldal alapján',
+    query: ([value]): Record<string, string> => {
+      const text = String(value).trim()
+      return /^https?:\/\//i.test(text) ? { url: text } : { ean: text }
+    },
+  },
+  {
+    name: 'offers-bulk', args: ['ean...'], path: '/merchant/offers/bulk', cost: 'megtalált termékenként 1', about: 'Ajánlatok 1–100 vonalkódra; „-” esetén a stdin-ről olvassa őket',
+    query: async ([value], json, stdin) => {
+      const given = value as string[]
+      return { eans: barcodes(given.length === 1 && given[0] === '-' ? [await stdin()] : given, 100, json).join(',') }
+    },
+  },
+  { name: 'price-gaps', args: [], path: '/merchant/price-gaps/live', cost: 1, about: 'A legnagyobb árkülönbségek a boltok között', options: ['sort', 'group', 'limit'] },
+  { name: 'usage', args: [], path: '/usage', cost: 0, about: 'Data API-kreditfelhasználás' },
 ]
 
 const OPTIONS: Record<Option, [string, string]> = {
@@ -48,7 +85,10 @@ const OPTIONS: Record<Option, [string, string]> = {
   offset: ['--offset <n>', 'ennyi találat kihagyása lapozáshoz'],
   city: ['--city <név>', 'település'],
   category: ['--category <kulcs>', 'kategória kulcsa'],
+  sort: ['--sort <mód>', 'rendezés: amount (összeg) vagy percent (százalék)'],
+  group: ['--group <csoport>', 'termékkör: products vagy tyres'],
 }
+const CHOICES: Partial<Record<Option, string[]>> = { sort: ['amount', 'percent'], group: ['products', 'tyres'] }
 
 const MAX_ROWS = 100
 /** Names and titles come from scraped pages: no control characters may reach the terminal. */
@@ -95,36 +135,124 @@ function wholeNumber(value: string, name: string, min: number, max: number, json
   return value
 }
 
-export function registerDataCommands(program: Command, httpOpts: HttpOptions): void {
+async function readStdin(): Promise<string> {
+  let text = ''
+  process.stdin.setEncoding('utf8')
+  for await (const chunk of process.stdin) text += String(chunk)
+  return text
+}
+
+const isJson = (cmd: Command) => cmd.optsWithGlobals<{ json?: boolean }>().json === true
+
+/** Sends the request and prints the answer envelope; `pick` narrows the data shown. */
+async function show(json: boolean, send: () => Promise<DataAnswer>, pick: (data: unknown) => unknown = (data) => data): Promise<void> {
+  try {
+    const { source, cost, data } = await send()
+    if (json) process.stdout.write(JSON.stringify({ source, cost, data: pick(data) }, null, 2) + '\n')
+    else process.stdout.write(`${formatData(pick(data))}\n\nForrás: ${cell(source)} · ${cell(cost)} kredit\n`)
+  } catch (error) {
+    failCli(error, 1, { json })
+  }
+}
+
+const settingsOf = (data: unknown): unknown => (isRow(data) && isRow(data['settings']) ? data['settings'] : data)
+
+/** `haszno data watch`: price watches. They cost no credits; writing needs a write key. */
+function registerWatchCommands(data: Command, httpOpts: HttpOptions): void {
+  const base = '/api/data/v1/price-watches'
+  const watch = data.command('watch').description('Árfigyelés vonalkód alapján (nem használ kreditet; a módosításhoz write kulcs kell)')
+
+  watch.command('list').description('A figyelt termékek és a beállítások')
+    .action((_options: object, cmd: Command) => show(isJson(cmd), () => get<DataAnswer>(base, httpOpts)))
+
+  watch.command('events').description('Az árfigyelés eseményei')
+    .option(...OPTIONS.limit)
+    .option(...OPTIONS.offset)
+    .action((options: { limit?: string; offset?: string }, cmd: Command) => {
+      const json = isJson(cmd)
+      const query = new URLSearchParams()
+      if (options.limit !== undefined) query.set('limit', wholeNumber(options.limit, 'limit', 1, 100, json))
+      if (options.offset !== undefined) query.set('offset', wholeNumber(options.offset, 'offset', 0, 999_999, json))
+      const suffix = query.size ? `?${query}` : ''
+      return show(json, () => get<DataAnswer>(`${base}/events${suffix}`, httpOpts))
+    })
+
+  watch.command('add').description('Vonalkódok figyelése (egyszerre 1–500)')
+    .argument('<ean...>')
+    .action((values: string[], _options: object, cmd: Command) => {
+      const json = isJson(cmd)
+      const eans = barcodes(values, 500, json)
+      return show(json, () => post<DataAnswer>(base, { eans }, httpOpts))
+    })
+
+  watch.command('remove').description('Egy vonalkód figyelésének megszüntetése')
+    .argument('<ean>')
+    .action((value: string, _options: object, cmd: Command) => {
+      const json = isJson(cmd)
+      const ean = value.trim()
+      // Digits only: the value becomes part of the path.
+      if (!/^\d+$/.test(ean)) failCli('A vonalkód csak számjegyekből állhat.', 2, { json, code: 'invalid_input' })
+      return show(json, () => del<DataAnswer>(`${base}/${ean}`, httpOpts))
+    })
+
+  watch.command('settings').description('Értesítési beállítások; kapcsoló nélkül kiírja őket')
+    .option('--email <on|off>', 'e-mail értesítés')
+    .option('--postback <url|none>', 'https cím, amelyre az eseményeket küldjük; none: kikapcsolás')
+    .action((options: { email?: string; postback?: string }, cmd: Command) => {
+      const json = isJson(cmd)
+      const { email, postback } = options
+      if (email !== undefined && email !== 'on' && email !== 'off') {
+        failCli('Az --email értéke on vagy off legyen.', 2, { json, code: 'invalid_option' })
+      }
+      if (postback !== undefined && postback !== 'none' && !/^https:\/\/\S+$/i.test(postback)) {
+        failCli('A --postback https:// kezdetű cím vagy none legyen.', 2, { json, code: 'invalid_option' })
+      }
+      if (email === undefined && postback === undefined) {
+        return show(json, () => get<DataAnswer>(base, httpOpts), settingsOf)
+      }
+      // A setting left out of the body keeps its value on the server.
+      const body = {
+        ...(email !== undefined && { email: email === 'on' }),
+        ...(postback !== undefined && { postback_url: postback === 'none' ? null : postback }),
+      }
+      return show(json, () => put<DataAnswer>(`${base}/settings`, body, httpOpts))
+    })
+}
+
+export function registerDataCommands(program: Command, httpOpts: HttpOptions, stdin: () => Promise<string> = readStdin): void {
   const group = program.command('data')
     .description('SEO- és piaci adatok: kulcsszavak, versenytársak, linkek, árak, AI-ajánlások (Data API-kreditet használ)')
 
   for (const def of COMMANDS) {
     const sub = group.command(def.name).description(`${def.about} (${def.cost} kredit)`)
     for (const arg of def.args) sub.argument(`<${arg}>`)
-    for (const option of def.options ?? []) sub.option(...OPTIONS[option])
+    for (const option of def.options ?? []) {
+      const [flags, about] = OPTIONS[option]
+      sub.option(flags, option === 'limit' && def.maxLimit ? `legfeljebb ennyi találat (1–${def.maxLimit})` : about)
+    }
     // commander passes the arguments, then the options and the command
     sub.action(async (...received: unknown[]) => {
       const cmd = received.at(-1) as Command
-      const json = cmd.optsWithGlobals<{ json?: boolean }>().json === true
+      const json = isJson(cmd)
       const options = received.at(-2) as Partial<Record<Option, string>>
-      const query = new URLSearchParams()
-      def.args.forEach((arg, i) => query.set(arg, String(received[i]).trim()))
+      const values = received.slice(0, def.args.length)
+      const query = new URLSearchParams(def.query
+        ? await def.query(values, json, stdin)
+        : Object.fromEntries(def.args.map((arg, i) => [arg, String(values[i]).trim()])))
       for (const [key, value] of Object.entries(options) as [Option, string][]) {
-        if (key === 'limit') query.set(key, wholeNumber(value, key, 1, 100, json))
+        const choices = CHOICES[key]
+        if (key === 'limit') query.set(key, wholeNumber(value, key, 1, def.maxLimit ?? 100, json))
         else if (key === 'days') query.set(key, wholeNumber(value, key, 1, def.maxDays ?? 365, json))
         else if (key === 'offset') query.set(key, wholeNumber(value, key, 0, 999_999, json))
         else if (key === 'country' && !/^[A-Za-z]{2}$/.test(value)) {
           failCli('A --country kétbetűs országkód legyen, például HU.', 2, { json, code: 'invalid_option' })
+        } else if (choices && !choices.includes(value)) {
+          failCli(`A --${key} értéke ${choices.join(' vagy ')} legyen.`, 2, { json, code: 'invalid_option' })
         } else query.set(key, value)
       }
-      try {
-        const { source, cost, data } = await get<DataAnswer>(`/api/data/v1${def.path}?${query}`, httpOpts)
-        if (json) process.stdout.write(JSON.stringify({ source, cost, data }, null, 2) + '\n')
-        else process.stdout.write(`${formatData(data)}\n\nForrás: ${cell(source)} · ${cell(cost)} kredit\n`)
-      } catch (error) {
-        failCli(error, 1, { json })
-      }
+      const suffix = query.size ? `?${query}` : ''
+      await show(json, () => get<DataAnswer>(`/api/data/v1${def.path}${suffix}`, httpOpts))
     })
   }
+  registerWatchCommands(group, httpOpts)
 }
