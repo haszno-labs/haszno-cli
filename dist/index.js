@@ -3384,7 +3384,7 @@ Token elmentve: ${configPath}
 `);
       process.stdout.write(`API URL:     ${apiUrl}
 `);
-      process.stdout.write(`Token:       ${apiKey2.slice(0, 12)}...
+      process.stdout.write(`Token:       ${apiKey2.length > 24 ? apiKey2.slice(0, 12) : ""}...
 `);
     }
   });
@@ -3411,7 +3411,10 @@ Token elmentve: ${configPath}
     const dropped = dropForeignCredentials(updated, apiUrl);
     reportDropped(apiKey2 ? dropped.filter((name) => name !== "apiKey") : dropped);
     if (apiUrl) updated.apiUrl = apiUrl;
-    if (apiKey2) updated.apiKey = apiKey2;
+    if (apiKey2 && apiKey2 !== updated.apiKey) {
+      for (const key of ["userEmail", "userName", "shopName"]) delete updated[key];
+      updated.apiKey = apiKey2;
+    }
     writeConfigFile(updated, configPath);
     process.stdout.write(`Konfigur\xE1ci\xF3s f\xE1jl elmentve: ${configPath}
 `);
@@ -3564,7 +3567,7 @@ Token elmentve: ${configPath}
           ["Al\xE1k\xEDn\xE1l\xE1s (undercutPct):", `${s.undercutPct}%`],
           ["Min. haszon (minMarginPct):", `${s.minMarginPct}%`],
           ["\xC1FA (vatPct):", `${s.vatPct}%`],
-          ["Automatizmus:", s.automationPaused ? "sz\xFCnetel" : "akt\xEDv"]
+          ["Automatizmus:", s.automationPaused === void 0 ? "ismeretlen" : s.automationPaused ? "sz\xFCnetel" : "akt\xEDv"]
         ]);
       }
     } catch (err) {
@@ -11492,7 +11495,7 @@ function argvFlag(name) {
   return void 0;
 }
 process.stdout.on("error", (err) => {
-  if (err.code === "EPIPE") process.exit(0);
+  if (err.code === "EPIPE") process.exit(process.exitCode ?? 0);
   throw err;
 });
 await expandSecretFlag(process.argv);
