@@ -280,7 +280,7 @@ describe('createClient() — disabled operations in shop-token mode', () => {
     { label: 'feeds.importFeed', call: (c) => c.feeds.importFeed({ supplierId: 1, format: 'csv', content: '' }) },
     { label: 'settings.update', call: (c) => c.settings.update({ undercutPct: 1, minMarginPct: 10, vatPct: 27 }) },
     { label: 'orders.ship', call: (c) => c.orders.ship(1) },
-    { label: 'automation.get', call: (c) => c.automation.get() },
+    { label: 'automation.set', call: (c) => c.automation.set({ paused: false }) },
     { label: 'connections.get', call: (c) => c.connections.get(1) },
   ]
 
@@ -328,6 +328,12 @@ describe('createClient() — reads through the hosted MCP tools in shop-token mo
       }])
       expect(String(stderr.mock.calls[0]?.[0])).toContain('130')
     } finally { stderr.mockRestore() }
+  })
+
+  it('automation.get reads the pause from the settings and never guesses it', async () => {
+    expect(await make({ automationPaused: true }).client.automation.get()).toEqual({ paused: true })
+    expect(await make({ automationPaused: false }).client.automation.get()).toEqual({ paused: false })
+    await expect(make({ vatPct: 27 }).client.automation.get()).rejects.toThrow('szünetel')
   })
 
   it('connections.list and settings.get call their tools', async () => {

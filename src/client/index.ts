@@ -533,7 +533,12 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     },
 
     automation: {
-      get: notSupported('automation.get'),
+      get: async () => {
+        const { automationPaused } = await readTool<Partial<Settings>>('haszno_get_shop_settings', {}, o)
+        // Agents stop price writes on this answer: never guess it.
+        if (typeof automationPaused !== 'boolean') throw new Error('A szerver nem adta meg, hogy szünetel-e az automatizmus.')
+        return { paused: automationPaused }
+      },
       set: notSupported('automation.set'),
     },
 
