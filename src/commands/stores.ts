@@ -19,7 +19,7 @@ import { failCli } from '../client/cli-error.js'
 import { HasznoApiError } from '../client/error.js'
 import { get, type HttpOptions } from '../client/http.js'
 import { McpToolError } from '../client/mcp.js'
-import { mcpJson } from '../client/mcp-json.js'
+import { mcpJson, NEEDS_WRITE_KEY } from '../client/mcp-json.js'
 import { parseWhole } from '../client/numbers.js'
 import { answer, clean, cut, table, wantsJson, whole } from '../client/text.js'
 import { shellQuote } from '../client/did-you-mean.js'
@@ -109,14 +109,19 @@ function choice(value: string | undefined, flag: string, allowed: string[], json
   if (value !== undefined && !allowed.includes(value)) failCli(`Érvénytelen ${flag} érték: "${value}". Lehetséges értékek: ${allowed.join(', ')}`, 2, { json })
 }
 
+const textsNeedWriteKey = () => new HasznoApiError(
+  403, 'A termékszövegek átírásához írási (write) jogú kulcs kell, az előnézethez is. Ez a kulcs csak olvashat.', 'forbidden',
+)
+
 function toolError(error: unknown): unknown {
+  if (error instanceof HasznoApiError && error.message === NEEDS_WRITE_KEY) return textsNeedWriteKey()
   if (!(error instanceof McpToolError)) return error
   if (/changed in the store since/.test(error.message)) {
     return new HasznoApiError(409, 'A termék szövegei megváltoztak a boltban, mióta beolvastad őket. Nem mentettünk semmit.', 'texts_changed')
   }
   // The server offers the writing tool only to a key that may write, the preview included.
   if (/^(?:MCP error -32602: )?Tool haszno_store_update_product_texts (?:not found|disabled)/.test(error.message)) {
-    return new HasznoApiError(403, 'A termékszövegek átírásához írási (write) jogú kulcs kell, az előnézethez is. Ez a kulcs csak olvashat.', 'forbidden')
+    return textsNeedWriteKey()
   }
   return error
 }

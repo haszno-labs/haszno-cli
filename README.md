@@ -121,8 +121,9 @@ All of these take `--json` and need a shop token (`haszno_…`), with write scop
 included) and `draft --yes`.
 Missing revenue or a place that was never measured is shown as such, never as 0; place 0 means "measured, not found".
 An attention code this version has no text for is printed as it is. `save` refuses (`texts_changed`, exit code 1) when the
-product changed in the shop since it was read. `restock` with a token does not include the connected shops' own sales. A long list (above roughly a dozen products)
-arrives cut: the output says so, and `--json` has `"incomplete": true`.
+product changed in the shop since it was read. `restock` with a token does not include the connected shops' own sales.
+A long list is read page by page. What still does not fit (a very long list or purchase order) is marked in the output, and
+`--json` has `"incomplete": true`; `draft --yes --json` always answers `"created": true` when the drafts exist.
 
 ## Errors and retries
 

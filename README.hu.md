@@ -113,8 +113,9 @@ haszno orders late [--all]                      # továbbított rendelések, ame
 Mindegyik tud `--json` kimenetet, és bolt-tokent (`haszno_…`) kér; a `texts save` (az előnézet is) és a `draft --yes` írási jogút.
 A hiányzó bevétel és a soha nem mért helyezés nem 0-ként jelenik meg; a 0. helyezés azt jelenti: mértük, de nincs a találatok
 között. Az ismeretlen figyelmeztető kód változatlanul látszik. A `save` nem ment (`texts_changed`, 1-es kilépési kód), ha a
-termék a beolvasás óta megváltozott a boltban. A `restock` tokennel nem tartalmazza a bekötött boltok saját eladásait. A hosszú lista (nagyjából egy tucat
-termék felett) csonkán érkezik meg: a kimenet ezt kiírja, a `--json` pedig `"incomplete": true` mezőt ad.
+termék a beolvasás óta megváltozott a boltban. A `restock` tokennel nem tartalmazza a bekötött boltok saját eladásait.
+A hosszú listát lapokban olvassa be. Ami így sem fér bele (nagyon hosszú lista vagy beszerzés), azt a kimenet kiírja, a `--json`
+pedig `"incomplete": true` mezőt ad; a `draft --yes --json` mindig `"created": true` választ ad, ha a piszkozatok létrejöttek.
 
 ## Modulok be- és kikapcsolása agenttel
 
