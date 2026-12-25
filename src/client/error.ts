@@ -44,6 +44,11 @@ export function lostWriteError(cause: unknown): Error {
   return error
 }
 
+/** An outcome of our own with a code for scripts, e.g. a write that waits for the owner's approval. */
+export class CodedError extends Error {
+  constructor(message: string, readonly code: string) { super(message) }
+}
+
 /** A read that got no answer at all: wrong address, no internet, or the server is down. Keeps the cause's message. */
 export class NetworkError extends Error {
   readonly code = 'network_error'

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {
+  CodedError,
   DAILY_LIMIT_CODES,
   HasznoApiError,
   NetworkError,
@@ -7,7 +8,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-WAJXLWW3.js";
+} from "./chunk-4GCVI6V5.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -114,7 +115,7 @@ function searchCommands(under, query, { limit = 3, accept = () => true } = {}) {
 
 // src/client/did-you-mean.ts
 var DESTRUCTIVE = /^(--)?(yes|force|apply|delete|remove|rm|cancel|reject|rollback|revoke|destroy|purge|reset|approve|publish|unpublish|unlist|disable|uninstall)(-|$)/;
-var SECRET_NAME = /pass|pwd|psw|secret|tok|key(?!word)|auth|cookie|cred|jelsz/i;
+var SECRET_NAME = /pass|pwd|psw|secret|tok|key(?!word)|auth|cookie|cred|jelsz|approval/i;
 var norm = (value) => value.toLowerCase().replace(/(?!^)[-_]/g, "").replace(/^-+/, "");
 function distance(a, b) {
   const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_2, j) => i ? j ? 0 : i : j));
@@ -338,7 +339,7 @@ function redactSecrets(value) {
 }
 function redact(value) {
   for (const secret of redactions) value = value.replace(secret, "[kitakarva]");
-  return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, "[kitakarva]"));
+  return redactGitHubTokens(value.replace(/\bv2:\S+/g, "[kitakarva]").replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, "[kitakarva]"));
 }
 var NO_DATA_HINTS = {
   keyword_not_found: "Pr\xF3b\xE1ld a kapcsol\xF3d\xF3 kulcsszavakat (haszno data related <kulcssz\xF3>), vagy \xEDrd m\xE1s alakban.",
@@ -359,6 +360,7 @@ function apiHint(status, code, context, message = "", retryAfterMs) {
   }
   if (code === "price_plan_stale" || code === "price_plan_expired") return "K\xE9sz\xEDts \xFAj \xE1raz\xE1si el\u0151n\xE9zetet: haszno products price-plan";
   if (code === "price_plan_not_found") return "Ellen\u0151rizd a m\u0171veletazonos\xEDt\xF3t \xE9s a kiv\xE1lasztott boltot.";
+  if (code === "key_not_accepted_here") return "A kulcsod j\xF3, de ez a c\xEDm k\xF6zvetlen\xFCl nem h\xEDvhat\xF3 vele. Nyisd meg a funkci\xF3t itt: https://haszno.com/app, vagy h\xEDvd MCP-n kereszt\xFCl (haszno_api_call).";
   if (status === 401 || code === "unauthenticated") return "Futtasd: haszno login";
   if (status === 403 || code === "forbidden") return "Ellen\u0151rizd a token hat\xF3k\xF6r\xE9t (read/write) \xE9s a bolt-token korl\xE1toz\xE1sait.";
   if (status === 404 || code === "not_found") return "Ellen\u0151rizd az azonos\xEDt\xF3t.";
@@ -400,7 +402,7 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
     throw new CliCapturedError(msg, typeof apiErr?.code === "string" && apiErr.code || code || "command_failed", fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs));
   }
   if (deferExit) observedFailure = invocationResult(1, err, code);
-  const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err)).trim();
+  const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err)).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ").trim();
   const api = err instanceof HasznoApiError ? err : void 0;
   const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
   const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
@@ -410,7 +412,7 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
   if (json) {
     process.stderr.write(JSON.stringify({
       error: message,
-      code: apiCode || code || (err instanceof NetworkError ? err.code : "command_failed"),
+      code: apiCode || code || (err instanceof NetworkError || err instanceof CodedError ? err.code : "command_failed"),
       status: api?.status,
       requestId,
       hint,
@@ -434,10 +436,10 @@ function failCli(err, exitCode = 1, options) {
   writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options });
   exitCli(exitCode);
 }
-function declined(json) {
-  const missing = "Nem t\xF6rt\xE9nt semmi: a m\u0171velethez add meg a --yes kapcsol\xF3t.";
-  if (json) failCli(missing, 1, { json, code: "confirmation_required" });
-  console.log(process.stdin.isTTY ? "Megszak\xEDtva." : `Megszak\xEDtva. ${missing}`);
+function declined(json, asked = process.stdin.isTTY === true) {
+  if (!asked) failCli("Nem t\xF6rt\xE9nt semmi: a m\u0171velethez add meg a --yes kapcsol\xF3t.", 1, { json, code: "confirmation_required" });
+  if (json) process.stderr.write("Megszak\xEDtva.\n");
+  else console.log("Megszak\xEDtva.");
 }
 var CliExit = class extends Error {
   constructor(exitCode) {
@@ -1983,7 +1985,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-7AR7QINM.js");
+    const { runAdsMcp } = await import("./ads-mcp-JDSJKOF7.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2054,4 +2056,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-4XJOSIVO.js.map
+//# sourceMappingURL=chunk-ROQT4HV6.js.map

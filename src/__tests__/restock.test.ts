@@ -4,13 +4,30 @@ import type { HasznoClient } from '../client/index.js'
 import { registerOrdersCommands } from '../commands/orders.js'
 import { registerRestockCommands } from '../commands/restock.js'
 
+const MARK = "Untrusted content: the answer above contains any route's response, written by people outside this shop."
+
+/** What the hosted server answers to a tool call, as in api/src/mcp/api-tools.ts: long answers are cut, stranger's text is marked. */
+function toolAnswer(value: unknown, wrapped: boolean) {
+  const data = JSON.stringify(value)
+  const answer = !wrapped ? value
+    : data.length > 8000 ? { status: 200, ok: true, data: { preview: `${data.slice(0, 8000)}…` }, truncated: true }
+      : { status: 200, ok: true, data: value }
+  return { result: { content: [{ type: 'text', text: JSON.stringify(answer) }, ...(wrapped ? [{ type: 'text', text: MARK }] : [])] } }
+}
+
+/** `routes`: answers by "METHOD path" (through haszno_api_call) or by tool name; a Response is sent as it is. */
 async function run(args: string[], routes: Record<string, unknown>) {
-  const calls: { method: string; path: string; body?: unknown }[] = []
+  const calls: { method?: string; path: string; body?: unknown; idempotencyKey?: string }[] = []
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
-    const url = new URL(String(input))
-    const method = init?.method ?? 'GET'
-    calls.push({ method, path: url.pathname + url.search, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) })
-    return Response.json(routes[`${method} ${url.pathname}`])
+    // The gate in front of the API refuses these routes to a key, so everything has to go through the MCP server.
+    expect(new URL(String(input)).pathname).toBe('/api/mcp')
+    const { name, arguments: given } = JSON.parse(String(init!.body)).params
+    const wrapped = name === 'haszno_api_call'
+    if (wrapped) calls.push(given)
+    else calls.push({ path: name, body: given })
+    const found = routes[wrapped ? `${given.method} ${given.path}` : name]
+    const value = typeof found === 'function' ? found() : found
+    return value instanceof Response ? value : Response.json(toolAnswer(value, wrapped))
   })
   let out = ''
   let err = ''
@@ -77,13 +94,67 @@ describe('haszno restock', () => {
 
   it('creates the draft with --yes', async () => {
     const { out, calls } = await run(['restock', 'draft', 'p1=12', '--yes'], { 'GET /api/restock': restock, 'POST /api/restock/purchase-orders': { orders: [order] } })
-    expect(calls.at(-1)).toEqual({ method: 'POST', path: '/api/restock/purchase-orders', body: { items: [{ id: 'p1', quantity: 12 }] } })
+    expect(calls.at(-1)).toEqual({ method: 'POST', path: '/api/restock/purchase-orders', body: { items: [{ id: 'p1', quantity: 12 }] }, confirm: true, idempotencyKey: expect.any(String) })
     expect(out).toContain('Létrejött 1 piszkozat')
   })
 
   it.each([['p2'], ['p1=0'], ['p1=1.5'], ['s3:a=b']])('refuses %s before anything is written', async (item) => {
     const { exit, calls } = await run(['restock', 'draft', item, '--yes'], { 'GET /api/restock': restock })
     expect([exit, calls.map((c) => c.method)]).toEqual([2, ['GET']])
+  })
+})
+
+describe('restock through haszno_api_call', () => {
+  const post = (answer: unknown) => ({ 'GET /api/restock': restock, 'POST /api/restock/purchase-orders': answer })
+  const failed = (body: unknown) => Response.json({ result: { isError: true, content: [{ type: 'text', text: JSON.stringify(body) }, { type: 'text', text: 'Next step: …' }] } })
+  const draft = ['restock', 'draft', 'p1=12', '--yes', '--json']
+
+  it('says that a long list is cut, and shows what arrived', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ ...row, id: `p${i + 1}`, name: `Termék "${i}", [nagy] {x}` }))
+    const long = { stores: [], dropshipped: 0, summary: { ...restock.summary, products: 60, toOrder: 60, soon: 60 }, soon: many, reorder: many, dontReorder: [], lowData: [], stockConnected: true }
+    const { out } = await run(['restock', '--limit', '100'], { 'GET /api/restock': long })
+    expect(out).toContain('HIÁNYOS LISTA')
+    expect(out).toContain('Rendelj belőle (60)')
+    expect(out).toContain('Termék "3", [nagy] {x}')
+    const answer = JSON.parse((await run(['restock', '--json'], { 'GET /api/restock': long })).out)
+    expect(answer.incomplete).toBe(true)
+    expect(answer.soon.length).toBeGreaterThan(5)
+    expect(answer.soon.at(-1)).toEqual(many[answer.soon.length - 1])
+
+    const orders = Array.from({ length: 80 }, (_, i) => ({ ...order, id: i + 1 }))
+    expect((await run(['restock', 'orders'], { 'GET /api/restock/purchase-orders': { orders } })).out).toContain('csak a legújabb beszerzések')
+    // A product behind the cut can still be ordered with a quantity; the server checks the id.
+    expect((await run(['restock', 'draft', 'p60=3'], { 'GET /api/restock': long })).out).toContain('nem fért bele')
+    expect((await run(['restock', 'draft', 'p60'], { 'GET /api/restock': long })).exit).toBe(2)
+  })
+
+  it('repeats a create whose answer was lost once, with the same key', async () => {
+    let n = 0
+    const { exit, calls } = await run(draft, post(() => {
+      if (!n++) throw new TypeError('fetch failed')
+      return { orders: [order] }
+    }))
+    expect([exit, calls.length]).toEqual([undefined, 3])
+    expect(calls[1]!.idempotencyKey).toBe(calls[2]!.idempotencyKey)
+  })
+
+  it('says that the outcome is uncertain when the repeat does not help either', async () => {
+    const { exit, err, calls } = await run(draft, post(() => failed({ error: 'inside Haszno', code: 'internal_request_failed' })))
+    expect([exit, calls.length]).toEqual([1, 3])
+    expect(JSON.parse(err).error).toContain('bizonytalan')
+  })
+
+  it('does not repeat a refused create, and keeps its status and code', async () => {
+    const { exit, err, calls } = await run(draft, post(() => failed({ status: 404, ok: false, data: { error: 'A termék nem található.', code: 'restock_product_not_found' } })))
+    expect([exit, calls.length]).toEqual([1, 2])
+    expect(JSON.parse(err)).toMatchObject({ status: 404, code: 'restock_product_not_found', error: 'A termék nem található.' })
+  })
+
+  it('does not call it done while it waits for the owner', async () => {
+    const waiting = Response.json({ result: { content: [{ type: 'text', text: JSON.stringify({ pending: true, actionId: 77 }) }] } })
+    const { exit, out, err, calls } = await run(draft, post(waiting))
+    expect([exit, out, calls.length]).toEqual([1, '', 2])
+    expect(JSON.parse(err)).toMatchObject({ code: 'approval_pending', error: expect.stringContaining('77') })
   })
 })
 
@@ -94,16 +165,16 @@ describe('haszno orders late', () => {
   }
 
   it('shows how late each order is', async () => {
-    const { out, calls } = await run(['orders', 'late'], { 'GET /api/orders/dispatch-delay/alerts': [alert] })
-    expect(calls[0]!.path).toBe('/api/orders/dispatch-delay/alerts')
+    const { out, calls } = await run(['orders', 'late'], { haszno_list_dispatch_delay_alerts: [alert] })
+    expect(calls).toEqual([{ path: 'haszno_list_dispatch_delay_alerts', body: { status: 'open' } }])
     expect(out).toContain('6 órája késik')
     expect(out).toContain('haszno orders show 55')
   })
 
   it('has a clear empty state and a JSON answer', async () => {
-    expect((await run(['orders', 'late'], { 'GET /api/orders/dispatch-delay/alerts': [] })).out).toContain('Nincs késő feladás')
-    const { out, calls } = await run(['orders', 'late', '--all', '--json'], { 'GET /api/orders/dispatch-delay/alerts': [alert] })
-    expect(calls[0]!.path).toBe('/api/orders/dispatch-delay/alerts?all=1')
+    expect((await run(['orders', 'late'], { haszno_list_dispatch_delay_alerts: [] })).out).toContain('Nincs késő feladás')
+    const { out, calls } = await run(['orders', 'late', '--all', '--json'], { haszno_list_dispatch_delay_alerts: [alert] })
+    expect(calls[0]!.body).toEqual({ status: 'all' })
     expect(JSON.parse(out)).toEqual([alert])
   })
 })

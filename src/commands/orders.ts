@@ -19,7 +19,8 @@ import { declined, exitCli, failCli, redactSecrets } from '../client/cli-error.j
 import { HasznoApiError } from '../client/error.js'
 import { stripVTControlCharacters } from 'node:util'
 import { Command } from 'commander'
-import { get, type HttpOptions } from '../client/http.js'
+import type { HttpOptions } from '../client/http.js'
+import { mcpJson } from '../client/mcp-json.js'
 import { parseWhole } from '../client/numbers.js'
 import { clean, printJson, printLines, requireLogin, table } from '../client/text.js'
 import { localDateTime } from '../client/time.js'
@@ -68,7 +69,7 @@ function printOrdersTable(orders: Order[]): void {
     String(o.id),
     safe(o.externalId),
     safe(o.customerName),
-    `${statusEmoji(o.status)} ${o.status}`,
+    `${statusEmoji(o.status)} ${safe(o.status)}`,
     fmt(o.totalGross),
     new Date(o.createdAt).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' }),
   ])
@@ -86,7 +87,7 @@ function printOrderDetail(o: Order): void {
   console.log(`  Külső ID:      ${safe(o.externalId)}`)
   console.log(`  Vevő:          ${safe(o.customerName)}`)
   if (o.address) console.log(`  Cím:           ${safe(o.address)}`)
-  console.log(`  Állapot:       ${statusEmoji(o.status)} ${o.status}`)
+  console.log(`  Állapot:       ${statusEmoji(o.status)} ${safe(o.status)}`)
   if (o.supplierOrderId) console.log(`  Szállítói ID:  ${safe(o.supplierOrderId)}`)
   if (o.trackingNumber) console.log(`  Tracking:      ${safe(o.trackingNumber)}`)
   console.log(`  Összeg:        ${fmt(o.totalGross)}`)
@@ -282,7 +283,8 @@ export function registerOrdersCommands(
       requireLogin(httpOpts, json)
       let alerts: DelayAlert[]
       try {
-        alerts = await get(`/api/orders/dispatch-delay/alerts${opts.all ? '?all=1' : ''}`, httpOpts)
+        // The route itself opens only to a browser session; the hosted tool reads it with the key.
+        alerts = await mcpJson('haszno_list_dispatch_delay_alerts', { status: opts.all ? 'all' : 'open' }, httpOpts)
       } catch (err) {
         return failCli(err, 1, { json })
       }

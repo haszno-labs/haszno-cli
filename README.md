@@ -117,10 +117,12 @@ haszno restock draft p12=40 p15 [--yes]         # purchase-order draft per suppl
 haszno orders late [--all]                      # forwarded orders the supplier did not dispatch in time
 ```
 
-All of these take `--json` and need a shop token (`haszno_…`), with write scope for `save --yes` and `draft --yes`.
+All of these take `--json` and need a shop token (`haszno_…`), with write scope for `texts save` (the preview
+included) and `draft --yes`.
 Missing revenue or a place that was never measured is shown as such, never as 0; place 0 means "measured, not found".
 An attention code this version has no text for is printed as it is. `save` refuses (`texts_changed`, exit code 1) when the
-product changed in the shop since it was read. `restock` with a token does not include the connected shops' own sales.
+product changed in the shop since it was read. `restock` with a token does not include the connected shops' own sales. A long list (above roughly a dozen products)
+arrives cut: the output says so, and `--json` has `"incomplete": true`.
 
 ## Errors and retries
 
@@ -478,7 +480,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno orders list` | both | List orders |
 | `haszno orders late` | shop token | Orders the supplier did not dispatch in time |
 | `haszno stores`, `haszno stores show <id>` | shop token | Overview of the connected shops, or one shop |
-| `haszno stores texts list\|show\|save` | shop token (save: write) | Product texts with SEO scores; `save` previews without `--yes` |
+| `haszno stores texts list\|show\|save` | shop token (save: write, also for the preview) | Product texts with SEO scores; `save` previews without `--yes` |
 | `haszno restock`, `haszno restock orders` | shop token | What to reorder; purchase orders |
 | `haszno restock draft <id[=qty]...>` | shop token (write) | Purchase-order draft; previews without `--yes` |
 | `haszno shop partner profile show` | both | Partner profile (refCode, feed URL) |
@@ -667,8 +669,8 @@ Every API error is written to **stderr** and exits with a non-zero code:
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Done, or a preview (a write without `--yes` in text mode changes nothing) |
-| 1 | API error (401, 403, 404, 409, 422, 429, 5xx), no connection (`network_error`), an unconfirmed write (`confirmation_required`), or a command line that cannot be parsed (unknown command or flag, missing required argument) |
+| 0 | Done, a preview, or a "no" typed at a confirmation prompt |
+| 1 | API error (401, 403, 404, 409, 422, 429, 5xx), no connection (`network_error`), a write without `--yes` without a terminal, where nobody can be asked (`confirmation_required`; a few older commands use 2), a write waiting for the owner (`approval_pending`), or a command line that cannot be parsed (unknown command or flag, missing required argument) |
 | 2 | A value the command refuses (`invalid_input`), before anything is sent |
 
 Prices, quantities and ids are whole numbers without separators: `25000`, not `25.000` or `25 000 Ft`.

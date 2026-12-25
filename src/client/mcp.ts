@@ -14,7 +14,8 @@ import { assertSecureUrl } from './secure-url.js'
 
 /** A tool call the server answered with an error (`isError`), e.g. a refused or invalid write. */
 export class McpToolError extends Error {
-  constructor(message: string) {
+  /** `first`: the tool's own answer, without the advice for agents that the server adds in further text blocks. */
+  constructor(message: string, readonly first = message) {
     super(message)
     this.name = 'McpToolError'
   }
@@ -30,7 +31,10 @@ export function parseRpcBody(text: string): unknown {
 }
 
 /** Tools that only read. Every other tool counts as a write when its answer is lost. */
-const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings|stores_overview|store_(list_products|get_product))$/
+const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings|stores_overview|store_(list_products|get_product)|list_dispatch_delay_alerts)$/
+
+/** The block the server adds after an answer that holds other people's text. It is meant for a model and would break the JSON. */
+const UNTRUSTED_MARK = 'Untrusted content: '
 
 async function errorDocs(response: Response): Promise<string | undefined> {
   try {
@@ -54,7 +58,7 @@ export async function callMcpTool(name: string, args: Record<string, unknown>, o
   const fetchFn = opts.fetch ?? fetch
   assertSecureUrl(conn.baseUrl)
   // Without confirm:true the store text tool only answers with a preview.
-  const read = READ_TOOL.test(name) || (name === 'haszno_store_update_product_texts' && args['confirm'] !== true)
+  const read = READ_TOOL.test(name) || (name === 'haszno_api_call' && args['method'] === 'GET') || (name === 'haszno_store_update_product_texts' && args['confirm'] !== true)
   const lost = (err: unknown) => (read ? err : lostWriteError(err))
   let response: Response
   try {
@@ -90,7 +94,8 @@ export async function callMcpTool(name: string, args: Record<string, unknown>, o
     throw lost(err)
   }
   if (answer.error) throw new McpToolError(answer.error.message ?? 'Ismeretlen hiba')
-  const text = (answer.result?.content ?? []).map((part) => part.text ?? '').join('\n')
-  if (answer.result?.isError) throw new McpToolError(text || 'Ismeretlen hiba')
+  const blocks = (answer.result?.content ?? []).map((part) => part.text ?? '').filter((text, i) => i === 0 || !text.startsWith(UNTRUSTED_MARK))
+  const text = blocks.join('\n')
+  if (answer.result?.isError) throw new McpToolError(text || 'Ismeretlen hiba', blocks[0])
   return text
 }

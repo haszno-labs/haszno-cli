@@ -254,11 +254,11 @@ describe('orders ship', () => {
     Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true })
     const client = makeClient()
     const program = buildProgram(client)
-    // process.exit(0) = clean exit; mock it so test doesn't hang
+    // nobody could be asked: exit code 1; mock it so test doesn't hang
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((_code) => { throw new Error(`exit:${_code}`) })
     await expect(
       program.parseAsync(['node', 'haszno', 'orders', 'ship', '1']),
-    ).rejects.toThrow('exit:0')
+    ).rejects.toThrow('exit:1')
     expect(client.orders.ship).not.toHaveBeenCalled()
     exitSpy.mockRestore()
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true })
@@ -305,7 +305,7 @@ describe('orders demo', () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((_code) => { throw new Error(`exit:${_code}`) })
     await expect(
       program.parseAsync(['node', 'haszno', 'orders', 'demo']),
-    ).rejects.toThrow('exit:0')
+    ).rejects.toThrow('exit:1')
     expect(client.orders.createDemo).not.toHaveBeenCalled()
     exitSpy.mockRestore()
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true })

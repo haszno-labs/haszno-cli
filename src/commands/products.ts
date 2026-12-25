@@ -187,7 +187,7 @@ export async function cmdUpdate(client: HasznoClient, id: number, opts: UpdateOp
   if (!opts.yes) {
     const confirmFn = opts.confirm ?? (() => askConfirm(`Frissíti a termék #${id} adatait?`))
     const ok = await confirmFn()
-    if (!ok) { declined(opts.json === true); return }
+    if (!ok) { declined(opts.json === true, opts.confirm !== undefined || process.stdin.isTTY === true); return }
   }
 
   const updated = await client.products.update(id, body)
@@ -225,7 +225,7 @@ export async function cmdListing(client: HasznoClient, id: number, opts: Listing
   if (!opts.yes) {
     const confirmFn = opts.confirm ?? (() => askConfirm(`Termék #${id}: ${action}?`))
     const ok = await confirmFn()
-    if (!ok) { declined(opts.json === true); return }
+    if (!ok) { declined(opts.json === true, opts.confirm !== undefined || process.stdin.isTTY === true); return }
   }
 
   const updated = await client.products.setListing(id, { listed })
@@ -256,7 +256,7 @@ export async function cmdApplyPrices(client: HasznoClient, opts: ApplyPricesOpts
   if (!opts.yes) {
     const confirmFn = opts.confirm ?? (() => askConfirm(`Alkalmazza az ajánlott árakat (${scope})?`))
     const ok = await confirmFn()
-    if (!ok) { declined(opts.json === true); return }
+    if (!ok) { declined(opts.json === true, opts.confirm !== undefined || process.stdin.isTTY === true); return }
   }
 
   const result = await client.products.applyPrices(ids ? { ids } : undefined)
@@ -278,7 +278,7 @@ export async function cmdDescribe(client: HasznoClient, id: number, opts: Descri
   if (!opts.yes) {
     const confirmFn = opts.confirm ?? (() => askConfirm(`AI termékleírás generálása (termék #${id})?`))
     const ok = await confirmFn()
-    if (!ok) { declined(opts.json === true); return }
+    if (!ok) { declined(opts.json === true, opts.confirm !== undefined || process.stdin.isTTY === true); return }
   }
 
   const result = await client.products.generateAiDescription(id)

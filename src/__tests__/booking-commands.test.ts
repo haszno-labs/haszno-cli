@@ -60,11 +60,18 @@ describe('booking hours set', () => {
 
   it.each([
     [{ day: 'hétfő', open: '09:00', close: '17:00' }], [{ day: 'mon', open: '9', close: '17:00' }],
-    [{ day: 'mon', open: '17:00', close: '09:00' }], [{ day: 'mon', open: '09:00' }], [{ day: 'mon', open: '24:30', close: '25:00' }],
+    [{ day: 'mon', open: '17:00', close: '09:00' }], [{ day: 'mon', open: '09:00' }], [{ day: 'mon', opens: '09:00', closes: '17:00' }], [{ day: 'mon' }],
+    [{ day: 'mon', open: null, close: null }], [{ weekday: 0, opens: 540 }], ['mon'], [null], [{ day: 'mon', open: '24:30', close: '25:00' }],
   ])('refuses %j before anything is replaced', async (row) => {
     const { exit, calls } = await run(['hours', 'set', file([row])])
     expect([exit, calls]).toEqual([2, []])
   })
+})
+
+it.each([[null], [[]], ['x'], [{ hours: ['mon'] }], [{ hours: [{ day: 'mon', opens: '09:00' }] }]])('booking apply refuses %j', async (config) => {
+  const { exit, err, calls } = await run(['apply', file(config), '--yes'])
+  expect([exit, calls]).toEqual([2, []])
+  expect(err).not.toContain('TypeError')
 })
 
 describe('booking service', () => {
@@ -149,4 +156,27 @@ it('booking appointments: shows Hungarian time', async () => {
   }] })
   expect(out).toContain('2026-12-28 10:00–10:30  Vágás')
   expect(out).toContain('Megjegyzés: ablaknál')
+})
+
+it('lets no text of a visitor or of the shop steer the terminal', async () => {
+  const evil = 'x\u001b]0;cím\u0007\u001b[2J\u009b31m\u202e\r'
+  const service = { id: 1, name: evil, description: evil, durationMin: 30, priceHuf: 0, bufferMin: 0, resourceIds: [], active: true }
+  const answers: [string[], unknown][] = [
+    [['appointments', '--from', '2026-12-01', '--to', '2026-12-31'], { appointments: [{
+      id: 1, serviceName: evil, resourceName: evil, startsAt: '2026-12-28T09:00:00Z', endsAt: '2026-12-28T09:30:00Z',
+      customerName: evil, customerPhone: evil, customerEmail: evil, status: evil, note: evil,
+    }] }],
+    [['service', 'list'], { services: [service] }],
+    [['resource', 'list'], { resources: [{ id: 1, name: evil, active: true }] }],
+    [['closure', 'add', '--date', '2026-12-25'], { id: 1, date: evil, closed: true, opensMin: null, closesMin: null, note: evil }],
+    [['apply', file({})], { applied: false, changes: [evil] }],
+    [['theme', 'set', '--headline', 'x'], { theme: { headline: evil, buttonLabel: evil } }],
+    [['publish', '--yes'], { published: true, publicUrl: evil }],
+  ]
+  for (const [args, answer] of answers) {
+    const { out, exit } = await run(args, answer)
+    expect(exit).toBeUndefined()
+    expect(out).toContain('x')
+    expect(out, args.join(' ')).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202e]/)
+  }
 })

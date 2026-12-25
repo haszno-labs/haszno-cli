@@ -110,10 +110,11 @@ haszno restock draft p12=40 p15 [--yes]         # beszerzési piszkozat beszáll
 haszno orders late [--all]                      # továbbított rendelések, amelyeket a beszállító nem adott fel időben
 ```
 
-Mindegyik tud `--json` kimenetet, és bolt-tokent (`haszno_…`) kér; a `save --yes` és a `draft --yes` írási jogút.
+Mindegyik tud `--json` kimenetet, és bolt-tokent (`haszno_…`) kér; a `texts save` (az előnézet is) és a `draft --yes` írási jogút.
 A hiányzó bevétel és a soha nem mért helyezés nem 0-ként jelenik meg; a 0. helyezés azt jelenti: mértük, de nincs a találatok
 között. Az ismeretlen figyelmeztető kód változatlanul látszik. A `save` nem ment (`texts_changed`, 1-es kilépési kód), ha a
-termék a beolvasás óta megváltozott a boltban. A `restock` tokennel nem tartalmazza a bekötött boltok saját eladásait.
+termék a beolvasás óta megváltozott a boltban. A `restock` tokennel nem tartalmazza a bekötött boltok saját eladásait. A hosszú lista (nagyjából egy tucat
+termék felett) csonkán érkezik meg: a kimenet ezt kiírja, a `--json` pedig `"incomplete": true` mezőt ad.
 
 ## Modulok be- és kikapcsolása agenttel
 
@@ -417,8 +418,8 @@ A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitá
 
 | Kilépési kód | Jelentés |
 |---|---|
-| 0 | Kész, vagy előnézet (szöveges módban a `--yes` nélküli írás nem változtat semmit) |
-| 1 | API-hiba, nincs kapcsolat (`network_error`), meg nem erősített írás (`confirmation_required`), vagy értelmezhetetlen parancssor (ismeretlen parancs vagy kapcsoló, hiányzó kötelező argumentum) |
+| 0 | Kész, előnézet, vagy a megerősítő kérdésre adott „nem” |
+| 1 | API-hiba, nincs kapcsolat (`network_error`), `--yes` nélküli írás terminál nélkül, amikor nincs kit megkérdezni (`confirmation_required`; néhány régebbi parancsnál 2), a tulajdonosra váró írás (`approval_pending`), vagy értelmezhetetlen parancssor (ismeretlen parancs vagy kapcsoló, hiányzó kötelező argumentum) |
 | 2 | A parancs nem fogadja el a megadott értéket (`invalid_input`); semmi nem ment el |
 
 Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25000`, nem `25.000` vagy `25 000 Ft`.
@@ -448,7 +449,7 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno orders list` | mindkét | Rendelések |
 | `haszno orders late` | bolt-token | Határidőre fel nem adott rendelések |
 | `haszno stores`, `haszno stores show <id>` | bolt-token | A bekötött boltok áttekintése, vagy egy bolt |
-| `haszno stores texts list\|show\|save` | bolt-token (save: write) | Termékszövegek SEO-pontszámmal; a `save` `--yes` nélkül csak előnézet |
+| `haszno stores texts list\|show\|save` | bolt-token (save: write, az előnézethez is) | Termékszövegek SEO-pontszámmal; a `save` `--yes` nélkül csak előnézet |
 | `haszno restock`, `haszno restock orders` | bolt-token | Mit rendelj utána; beszerzések |
 | `haszno restock draft <id[=db]...>` | bolt-token (write) | Beszerzési piszkozat; `--yes` nélkül csak előnézet |
 | `haszno booking status` | bolt-token | Foglalási ellenőrzőlista + következő lépés |

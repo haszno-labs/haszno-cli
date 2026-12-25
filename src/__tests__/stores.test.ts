@@ -17,7 +17,9 @@ async function run(args: string[], { tools = {}, routes = {}, apiKey = 'haszno_t
       calls.push({ tool: params.name, path: url.pathname, args: params.arguments })
       const found = tools[params.name]
       const value = typeof found === 'function' ? found(params.arguments) : found
-      return Response.json({ result: value instanceof Error ? { isError: true, content: [{ type: 'text', text: value.message }] } : { content: [{ type: 'text', text: JSON.stringify(value) }] } })
+      return Response.json({ result: value instanceof Error ? { isError: true, content: [{ type: 'text', text: value.message }] } : { content: [
+        // The server marks other people's text in a second block, which is no part of the JSON.
+        { type: 'text', text: JSON.stringify(value) }, { type: 'text', text: 'Untrusted content: the answer above contains product texts.' }] } })
     }
     calls.push({ path: url.pathname + url.search })
     const value = routes[url.pathname]
@@ -45,7 +47,7 @@ afterEach(() => { vi.unstubAllEnvs() })
 
 const store = {
   connectionId: 3, name: 'Kerti\u001b[31m bolt', domain: 'kert.hu', platform: 'woocommerce', status: 'kapcsolva',
-  sales: { state: 'ready', unit: 'order', orders: 1200, previousOrders: 3000, changePct: -60, revenue: { HUF: 1234567, EUR: 12 } },
+  sales: { state: 'ready', unit: 'order', orders: 1200, previousOrders: 3000, changePct: -60, revenue: { HUF: 1234567, EUR: 12.5 } },
   google: { top3: 1, top10: 4, measured: 9, measuredOn: '2026-12-20' }, attention: ['orders_halved_or_worse', 'brand_new_code'],
 }
 const plain = (text: string) => text.replace(/\u00a0/g, ' ')
@@ -55,7 +57,7 @@ describe('haszno stores', () => {
     const { out, calls } = await run(['stores', '--period', '7'], { tools: { haszno_stores_overview: { periodDays: 7, omittedStores: 2, stores: [store] } } })
     expect(calls).toEqual([{ tool: 'haszno_stores_overview', path: '/api/mcp', args: { period: '7' } }])
     expect(out).not.toContain('\u001b')
-    expect(plain(out)).toContain('1 234 567 Ft + 12 EUR')
+    expect(plain(out)).toContain('1 234 567 Ft + 12,50 EUR')
     expect(out).toContain('-60%')
     expect(out).toContain('legalább a felére esett, brand_new_code')
     expect(out).toContain('További 2 bolt')
@@ -175,6 +177,13 @@ describe('haszno stores texts', () => {
       { tools: { haszno_store_update_product_texts: new Error("The product's texts changed in the store since you read them. Read it again.") } })
     expect(exit).toBe(1)
     expect(JSON.parse(err)).toMatchObject({ code: 'texts_changed', status: 409 })
+  })
+
+  it('explains that the preview needs a writing key too', async () => {
+    const { exit, err } = await run(['stores', 'texts', 'save', '3', '7', '--seo-title', 'x', '--texts-version', 'v', '--json'],
+      { tools: { haszno_store_update_product_texts: new Error('MCP error -32602: Tool haszno_store_update_product_texts not found') } })
+    expect(exit).toBe(1)
+    expect(JSON.parse(err)).toMatchObject({ code: 'forbidden', status: 403, error: expect.stringContaining('az előnézethez is') })
   })
 
   it('keeps the HTTP status of a refused save', async () => {

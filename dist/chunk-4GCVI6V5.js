@@ -35,6 +35,13 @@ function lostWriteError(cause) {
   if (cause instanceof Error) error.name = cause.name;
   return error;
 }
+var CodedError = class extends Error {
+  constructor(message, code) {
+    super(message);
+    this.code = code;
+  }
+  code;
+};
 var NetworkError = class extends Error {
   code = "network_error";
   /** For the person at the terminal; fetch hides the reason ("fetch failed") one level down. */
@@ -269,6 +276,7 @@ export {
   isReadMethod,
   uncertainWrite,
   lostWriteError,
+  CodedError,
   NetworkError,
   setCurrentCommandPath,
   isSecureUrl,
@@ -284,4 +292,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-WAJXLWW3.js.map
+//# sourceMappingURL=chunk-4GCVI6V5.js.map

@@ -7,7 +7,7 @@ import { searchCommands } from './command-search.js'
 
 /** Not offered for a mere typo: a command or flag that changes or removes something, or approves it. */
 const DESTRUCTIVE = /^(--)?(yes|force|apply|delete|remove|rm|cancel|reject|rollback|revoke|destroy|purge|reset|approve|publish|unpublish|unlist|disable|uninstall)(-|$)/
-const SECRET_NAME = /pass|pwd|psw|secret|tok|key(?!word)|auth|cookie|cred|jelsz/i
+const SECRET_NAME = /pass|pwd|psw|secret|tok|key(?!word)|auth|cookie|cred|jelsz|approval/i
 
 const norm = (value: string) => value.toLowerCase().replace(/(?!^)[-_]/g, '').replace(/^-+/, '')
 

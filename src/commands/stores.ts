@@ -18,7 +18,8 @@ import type { Command } from 'commander'
 import { failCli } from '../client/cli-error.js'
 import { HasznoApiError } from '../client/error.js'
 import { get, type HttpOptions } from '../client/http.js'
-import { callMcpTool, McpToolError } from '../client/mcp.js'
+import { McpToolError } from '../client/mcp.js'
+import { mcpJson } from '../client/mcp-json.js'
 import { parseWhole } from '../client/numbers.js'
 import { answer, clean, cut, table, wantsJson, whole } from '../client/text.js'
 import { shellQuote } from '../client/did-you-mean.js'
@@ -86,9 +87,11 @@ const NOT_EDITABLE: Record<string, string> = {
 }
 
 /** null = the site tells no amounts, which is not 0; an empty object = nothing was sold. */
+const inCurrency = (amount: number, currency: string) => (currency === 'HUF' ? `${whole(amount)} Ft`
+  : `${amount.toLocaleString('hu-HU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${clean(currency)}`)
 const money = (value: Money | undefined) => {
   if (!value) return 'nincs adat'
-  const parts = Object.entries(value).map(([currency, amount]) => `${whole(amount)} ${currency === 'HUF' ? 'Ft' : clean(currency)}`)
+  const parts = Object.entries(value).map(([currency, amount]) => inCurrency(amount, currency))
   return parts.join(' + ') || '0'
 }
 const count = (n: number | null | undefined) => (n == null ? '–' : whole(n))
@@ -106,21 +109,23 @@ function choice(value: string | undefined, flag: string, allowed: string[], json
   if (value !== undefined && !allowed.includes(value)) failCli(`Érvénytelen ${flag} érték: "${value}". Lehetséges értékek: ${allowed.join(', ')}`, 2, { json })
 }
 
-/** A tool's own error keeps its HTTP status, so the usual hints and the `status` field work. */
 function toolError(error: unknown): unknown {
   if (!(error instanceof McpToolError)) return error
   if (/changed in the store since/.test(error.message)) {
     return new HasznoApiError(409, 'A termék szövegei megváltoztak a boltban, mióta beolvastad őket. Nem mentettünk semmit.', 'texts_changed')
   }
-  const [, status, message] = /^(?:Hiba|Error) \((\d{3})\): ([\s\S]*)$/.exec(error.message) ?? []
-  return status ? new HasznoApiError(Number(status), message!) : error
+  // The server offers the writing tool only to a key that may write, the preview included.
+  if (/^(?:MCP error -32602: )?Tool haszno_store_update_product_texts (?:not found|disabled)/.test(error.message)) {
+    return new HasznoApiError(403, 'A termékszövegek átírásához írási (write) jogú kulcs kell, az előnézethez is. Ez a kulcs csak olvashat.', 'forbidden')
+  }
+  return error
 }
 
 async function tool<T>(name: string, args: Record<string, unknown>, opts: HttpOptions): Promise<T> {
   try {
-    return JSON.parse(await callMcpTool(name, args, opts)) as T
+    return await mcpJson<T>(name, args, opts)
   } catch (error) {
-    throw error instanceof SyntaxError ? new Error('A Haszno MCP szerver nem érvényes JSON-adatot adott vissza.') : toolError(error)
+    throw toolError(error)
   }
 }
 
@@ -235,8 +240,8 @@ function detailLines({ product, texts, textsVersion, seo }: TextDetail, storeId:
     })
       : [`Nincs kulcsszó, ezért nincs pontszám.${seo.suggestion ? ` Javaslat: ${clean(seo.suggestion)}` : ''}`]),
     ...blocked,
-    `textsVersion: ${textsVersion}`,
-    `Átírás előnézettel: haszno stores texts save ${storeId} ${product.id} --texts-version ${textsVersion} --seo-title "…"`,
+    `textsVersion: ${clean(textsVersion)}`,
+    `Átírás előnézettel: haszno stores texts save ${storeId} ${product.id} --texts-version ${clean(textsVersion)} --seo-title "…"`,
   ]
 }
 
@@ -310,7 +315,7 @@ export function registerStoresCommands(program: Command, opts: HttpOptions): voi
     })
 
   texts.command('save <storeId> <productId>')
-    .description('Átírt szövegek mentése az élő boltba. Alapból csak előnézet; mentés: --yes és --texts-version')
+    .description('Átírt szövegek mentése az élő boltba. Alapból csak előnézet; mentés: --yes és --texts-version. Az előnézethez is írási (write) jogú kulcs kell')
     .option('--description <szöveg>', 'új leírás: szöveg, @fájl vagy - (szabványos bemenet)')
     .option('--seo-title <szöveg>', 'új SEO-cím (legfeljebb 60 karakter a jó)')
     .option('--seo-description <szöveg>', 'új meta leírás (120–160 karakter a jó)')
@@ -342,7 +347,7 @@ export function registerStoresCommands(program: Command, opts: HttpOptions): voi
       if (o.yes) {
         return run(cmd, () => save<{ saved: true; textsVersion: string }>(o.textsVersion!, true), (saved) => [
           `Mentve, a boltban már ez látszik (${Object.keys(wanted).map((field) => FIELD[field]).join(', ')}).`,
-          `Új textsVersion: ${saved.textsVersion}`,
+          `Új textsVersion: ${clean(saved.textsVersion)}`,
           `Az előző szövegek: haszno stores texts show ${connectionId} ${productId} --json  (texts.previous)`,
         ])
       }

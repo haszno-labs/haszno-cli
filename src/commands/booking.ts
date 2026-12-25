@@ -42,6 +42,7 @@ import type {
   BookingSetup,
   BookingAppointment,
 } from '../client/index.js'
+import { clean } from '../client/text.js'
 import { handleError, printJson } from './account.js'
 
 // ── Output helpers ────────────────────────────────────────────────────────────
@@ -74,12 +75,12 @@ function parseJson<T>(text: string, label: string): T {
 function fmtService(s: BookingService): string {
   const price = s.priceHuf ? `${s.priceHuf.toLocaleString('hu-HU')} Ft` : 'ár nincs'
   const active = s.active ? '' : ' [inaktív]'
-  return `  #${String(s.id).padStart(4)}  ${s.name.padEnd(30)} ${String(s.durationMin).padStart(3)} perc  ${price}${active}`
+  return `  #${String(s.id).padStart(4)}  ${clean(s.name).padEnd(30)} ${String(s.durationMin).padStart(3)} perc  ${price}${active}`
 }
 
 function fmtResource(r: BookingResource): string {
   const active = r.active ? '' : ' [inaktív]'
-  return `  #${String(r.id).padStart(4)}  ${r.name}${active}`
+  return `  #${String(r.id).padStart(4)}  ${clean(r.name)}${active}`
 }
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
@@ -90,8 +91,8 @@ const budapest = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZo
 
 function fmtAppointment(a: BookingAppointment): string {
   return (
-    `  ${budapest(a.startsAt)}–${budapest(a.endsAt).slice(-5)}  ${a.serviceName.padEnd(28)}  ` +
-    `${a.customerName}  ${a.status}`
+    `  ${budapest(a.startsAt)}–${budapest(a.endsAt).slice(-5)}  ${clean(a.serviceName).padEnd(28)}  ` +
+    `${clean(a.customerName)}  ${clean(a.status)}`
   )
 }
 
@@ -112,17 +113,33 @@ function openingWindow(open: unknown, close: unknown, label: string): { opensMin
   return { opensMin, closesMin }
 }
 
-/** The rows the server stores, from `{ day, open, close }` items or from its own form (as `booking export` prints it). */
+const DAY_KEYS = ['day', 'open', 'close']
+const ROW_KEYS = ['resourceId', 'weekday', 'opensMin', 'closesMin']
+
+/**
+ * The rows the server stores, from `{ day, open, close }` items or from its own form (as `booking export` prints it).
+ * Saving replaces the whole week and a day without a row is closed, so nothing here may be dropped without a word.
+ */
 function hoursRows(items: unknown[]): BookingHoursRow[] {
-  return items.flatMap((item) => {
-    const row = (item ?? {}) as { day?: string; open?: string | null; close?: string | null }
-    if (!('day' in row)) return [item as BookingHoursRow]
-    const weekday = DAYS.indexOf(String(row.day))
-    if (weekday < 0) failCli(`Ismeretlen nap: „${String(row.day)}”. Lehet: ${DAYS.join(', ')}.`, 2)
-    // Only an explicit null pair (or neither key) is a closed day: one missing time is a mistake, not a closure.
-    if (row.open == null && row.close == null) return []
-    return [{ weekday, ...openingWindow(row.open, row.close, String(row.day)) }]
+  const rows = items.flatMap((item): BookingHoursRow[] => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      return failCli(`Érvénytelen nyitvatartási sor: ${JSON.stringify(item)}. Elvárt: { "day": "mon", "open": "09:00", "close": "17:00" }`, 2)
+    }
+    const row = item as Record<string, unknown>
+    const known = 'weekday' in row ? ROW_KEYS : DAY_KEYS
+    const odd = Object.keys(row).filter((key) => !known.includes(key))
+    if (odd.length) failCli(`Ismeretlen mező a nyitvatartásban: ${odd.join(', ')}. Lehet: ${known.join(', ')}.`, 2)
+    if ('weekday' in row) return [row as unknown as BookingHoursRow]
+    const weekday = DAYS.indexOf(String(row['day']))
+    if (weekday < 0) failCli(`Ismeretlen nap: „${String(row['day'])}”. Lehet: ${DAYS.join(', ')}.`, 2)
+    if (row['open'] === null && row['close'] === null) return []
+    if (row['open'] == null || row['close'] == null) {
+      failCli(`${String(row['day'])}: add meg az open és a close értékét is. Zárva tartó nap: "open": null, "close": null.`, 2)
+    }
+    return [{ weekday, ...openingWindow(row['open'], row['close'], String(row['day'])) }]
   })
+  if (!rows.length) failCli('Így egyetlen nyitott nap sem maradna, ezért nem mentettünk semmit. Egy-egy nap zárása: haszno booking closure add.', 2)
+  return rows
 }
 
 const STEPS: { key: keyof BookingSetup['checklist']; label: string; next: string }[] = [
@@ -163,7 +180,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
         for (const { key, label } of STEPS) process.stdout.write(`  ${checklist[key] ? '[x]' : '[ ]'}  ${label}\n`)
         const next = STEPS.find(({ key }) => !checklist[key])
         if (next) process.stdout.write(`\nKövetkező lépés:\n  ${next.next}\n`)
-        else if (setup.page?.publicUrl) process.stdout.write(`\nCím: ${setup.page.publicUrl}\n`)
+        else if (setup.page?.publicUrl) process.stdout.write(`\nCím: ${clean(setup.page.publicUrl)}\n`)
       } catch (err) {
         handleError(err)
       }
@@ -202,7 +219,11 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
     .action(async (source: string, opts: { dryRun?: boolean; yes?: boolean }, cmd: Command) => {
       try {
         const rawText = await readStdinOrFile(source)
-        const { theme, ...body } = parseJson<Record<string, unknown>>(rawText, source)
+        const parsed = parseJson<unknown>(rawText, source)
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          failCli('Érvénytelen konfiguráció: egy JSON-objektum kell, ahogy a haszno booking export kiírja.', 2)
+        }
+        const { theme, ...body } = parsed as Record<string, unknown>
         if (Array.isArray(body['hours'])) body['hours'] = hoursRows(body['hours'])
         if (Array.isArray(body['exceptions']) && body['exceptions'].length) {
           process.stderr.write('Figyelem: a zárásokat (exceptions) ez a parancs nem menti: haszno booking closure add\n')
@@ -230,7 +251,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
           process.stdout.write('  (nincs változás)\n')
         } else {
           for (const ch of result.changes) {
-            process.stdout.write(`  • ${ch}\n`)
+            process.stdout.write(`  • ${clean(ch)}\n`)
           }
         }
         if (dryRun) {
@@ -296,14 +317,14 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
             return
           }
           process.stdout.write('Téma frissítve.\n')
-          if (result.accent) process.stdout.write(`  Kiemelési szín:  ${result.accent}\n`)
-          if (result.background) process.stdout.write(`  Háttér:          ${result.background}\n`)
-          if (result.radius) process.stdout.write(`  Saroksugár:      ${result.radius}\n`)
-          if (result.font) process.stdout.write(`  Betűtípus:       ${result.font}\n`)
-          if (result.logoUrl) process.stdout.write(`  Logó URL:        ${result.logoUrl}\n`)
-          if (result.coverUrl) process.stdout.write(`  Borítókép URL:   ${result.coverUrl}\n`)
-          if (result.headline) process.stdout.write(`  Főcím:           ${result.headline}\n`)
-          if (result.buttonLabel) process.stdout.write(`  Gombfelirat:     ${result.buttonLabel}\n`)
+          if (result.accent) process.stdout.write(`  Kiemelési szín:  ${clean(result.accent)}\n`)
+          if (result.background) process.stdout.write(`  Háttér:          ${clean(result.background)}\n`)
+          if (result.radius) process.stdout.write(`  Saroksugár:      ${clean(result.radius)}\n`)
+          if (result.font) process.stdout.write(`  Betűtípus:       ${clean(result.font)}\n`)
+          if (result.logoUrl) process.stdout.write(`  Logó URL:        ${clean(result.logoUrl)}\n`)
+          if (result.coverUrl) process.stdout.write(`  Borítókép URL:   ${clean(result.coverUrl)}\n`)
+          if (result.headline) process.stdout.write(`  Főcím:           ${clean(result.headline)}\n`)
+          if (result.buttonLabel) process.stdout.write(`  Gombfelirat:     ${clean(result.buttonLabel)}\n`)
         } catch (err) {
           handleError(err)
         }
@@ -644,7 +665,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
           const time = !result.closed && result.opensMin !== null && result.closesMin !== null
             ? `${clock(result.opensMin)} – ${clock(result.closesMin)}` : 'zárva'
           process.stdout.write(
-            `Zárás/kivétel hozzáadva: #${result.id}  ${result.date}  ${time}${result.note ? `  (${result.note})` : ''}\n`,
+            `Zárás/kivétel hozzáadva: #${result.id}  ${clean(result.date)}  ${time}${result.note ? `  (${clean(result.note)})` : ''}\n`,
           )
         } catch (err) {
           handleError(err)
@@ -695,7 +716,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
         }
         process.stdout.write(
           result.published
-            ? `Foglalási oldal közzétéve.${result.publicUrl ? ` Cím: ${result.publicUrl}` : ''}\n`
+            ? `Foglalási oldal közzétéve.${result.publicUrl ? ` Cím: ${clean(result.publicUrl)}` : ''}\n`
             : 'A közzététel sikertelen (ellenőrizd az ellenőrzőlistát: haszno booking status).\n',
         )
       } catch (err) {
@@ -749,8 +770,8 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
         )
         for (const a of appointments) {
           process.stdout.write(fmtAppointment(a) + '\n')
-          if (a.customerPhone) process.stdout.write(`         Tel: ${a.customerPhone}\n`)
-          if (a.note) process.stdout.write(`         Megjegyzés: ${a.note}\n`)
+          if (a.customerPhone) process.stdout.write(`         Tel: ${clean(a.customerPhone)}\n`)
+          if (a.note) process.stdout.write(`         Megjegyzés: ${clean(a.note)}\n`)
         }
       } catch (err) {
         handleError(err)
