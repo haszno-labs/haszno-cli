@@ -48,9 +48,10 @@ export function registerGoogleCommands(program: Command, httpOpts: HttpOptions):
     .action(async (url: string, _options: object, cmd: Command) => {
       const { json: asJson, type } = cmd.optsWithGlobals<{ json?: boolean; type?: string }>()
       const json = asJson === true
+      // One try: every request fetches the page again and counts towards the shop's limit.
       const query = new URLSearchParams({ url: url.trim(), ...(type ? { pageType: type } : {}) })
       try {
-        const r = await get<PageCheck>(`/api/agent/google-page-check?${query}`, httpOpts)
+        const r = await get<PageCheck>(`/api/agent/google-page-check?${query}`, { ...httpOpts, retry: false })
         if (json) {
           process.stdout.write(JSON.stringify(r, null, 2) + '\n')
           return

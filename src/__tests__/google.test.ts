@@ -37,6 +37,22 @@ it('checks a page and prints the problems without terminal escapes', async () =>
   expect(out).toContain('SÚLYOS: The canonical points to the home page.')
 })
 
+it('asks for a page only once when it cannot be reached', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({ error: 'x', code: 'page_unreachable' }, { status: 502 }))
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+  const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit') }) as never)
+  try {
+    const program = new Command().option('--json').exitOverride()
+    registerGoogleCommands(program, { baseUrl: 'https://haszno.example', apiKey: 'haszno_test_fixture', fetch })
+    await program.parseAsync(['google', 'check', 'https://shop.hu/a'], { from: 'user' }).catch(() => undefined)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  } finally {
+    stderr.mockRestore()
+    exit.mockRestore()
+    process.exitCode = undefined
+  }
+})
+
 it('keeps the server answer as JSON', async () => {
   expect(JSON.parse((await run(['google', 'check', 'https://shop.hu/a', '--json'], page)).out)).toEqual(page)
 })
