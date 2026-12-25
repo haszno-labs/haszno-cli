@@ -179,9 +179,9 @@ describe('haszno stores texts', () => {
     expect(JSON.parse(err)).toMatchObject({ code: 'texts_changed', status: 409 })
   })
 
-  it('explains that the preview needs a writing key too', async () => {
+  it.each(['MCP error -32602: Tool haszno_store_update_product_texts not found', 'This operation requires a write-scope token.'])('explains that the preview needs a writing key too: %s', async (message) => {
     const { exit, err } = await run(['stores', 'texts', 'save', '3', '7', '--seo-title', 'x', '--texts-version', 'v', '--json'],
-      { tools: { haszno_store_update_product_texts: new Error('MCP error -32602: Tool haszno_store_update_product_texts not found') } })
+      { tools: { haszno_store_update_product_texts: new Error(message) } })
     expect(exit).toBe(1)
     expect(JSON.parse(err)).toMatchObject({ code: 'forbidden', status: 403, error: expect.stringContaining('az előnézethez is') })
   })

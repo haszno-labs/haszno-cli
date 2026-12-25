@@ -86,7 +86,7 @@ function assertSecureUrl(url) {
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.25.0",
+  version: "0.25.1",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -292,4 +292,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-4GCVI6V5.js.map
+//# sourceMappingURL=chunk-VIGU6LT3.js.map

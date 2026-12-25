@@ -6,7 +6,8 @@
  *   haszno restock draft <id[=qty]...>       preview; creates drafts only with --yes (POST /api/restock/purchase-orders)
  *
  * The routes open only to a browser session when called directly, so they go through the hosted tool haszno_api_call.
- * It cuts long answers and these routes have no paging: `incomplete` marks what is then only the beginning.
+ * It cuts long answers. The suggestions are then read list by list, a page at a time; a server without that paging, and
+ * the purchase orders, give only the beginning: `incomplete` marks it.
  *
  * Nothing is ever sent to a supplier from here. Amounts are whole forints, net; null = the purchase price is missing.
  *
@@ -29,7 +30,11 @@ interface Restock {
   soon: Row[]; reorder: Row[]; dontReorder: Row[]; lowData: Row[]
   incomplete?: true
 }
-interface Orders { orders: PurchaseOrder[]; incomplete?: true }
+/** One list a page at a time (?list, limit, offset): `items` stands for the four lists. */
+interface RestockPage extends Omit<Restock, ListKey> { list: string; total: number; limit: number; offset: number; nextOffset: number | null; items: Row[] }
+type ListKey = 'soon' | 'reorder' | 'dontReorder' | 'lowData'
+/** `cutOrder`: the order that did not fit in the answer, without its items. */
+interface Orders { orders: PurchaseOrder[]; incomplete?: true; cutOrder?: Partial<Omit<PurchaseOrder, 'items'>> }
 interface PurchaseOrder {
   id: number; supplierName: string; status: string; createdAt: string; totalNet: number; missingCost: number
   items: { productName: string; sku: string | null; quantity: number; unitCostNet: number | null }[]
@@ -60,8 +65,53 @@ const rowsTable = (rows: Row[]) => table(['ID', 'Termék', 'Beszállító', 'Ké
   r.suggestedQty === null ? '–' : amount(r.orderCostNet),
 ]))
 
-async function loadRestock(opts: HttpOptions): Promise<Restock> {
-  const { data, incomplete } = await apiCall<Restock>('GET', '/api/restock', opts)
+/** Most rows haszno_api_call hands on at once. */
+const ROWS_PER_CALL = 20
+/** The server works out every suggestion again for each page. */
+const MAX_CALLS = 50
+
+/** What is needed of a long answer: at most so many rows of each list named, until `enough`. */
+interface Need { rows: Partial<Record<ListKey, number>>; enough?: (seen: Row[]) => boolean }
+const EVERYTHING: Need = { rows: { soon: Infinity, reorder: Infinity, dontReorder: Infinity, lowData: Infinity } }
+
+/** undefined: this server does not know the paging and answers every list at once. */
+async function loadPages(opts: HttpOptions, { rows: need, enough }: Need): Promise<Partial<Restock> | undefined> {
+  const lists: Partial<Record<ListKey, Row[]>> = {}
+  let rest: Partial<Restock> = {}
+  let calls = 0
+  let incomplete = false
+  for (const [list, wanted] of Object.entries(need) as [ListKey, number][]) {
+    // By ID: a sale between two pages may move a row, so it may come twice.
+    const rows = new Map<string, Row>()
+    lists[list] = []
+    for (let offset = 0, total = 1; offset < Math.min(total, wanted);) {
+      if (calls === MAX_CALLS) { incomplete = true; break }
+      const { data } = await apiCall<RestockPage>('GET', '/api/restock', opts, { query: { list, limit: String(ROWS_PER_CALL), offset: String(offset) } })
+      calls++
+      const { items, list: _list, total: count, limit: _limit, offset: _offset, nextOffset: _next, ...page } = data
+      if (!Array.isArray(items) || typeof count !== 'number') {
+        if (calls === 1) return undefined
+        incomplete = true
+        break
+      }
+      rest = page
+      total = count
+      for (const row of items) rows.set(row.id, row)
+      lists[list] = [...rows.values()]
+      // A long answer may hold fewer rows than asked for, so the next page starts after what arrived.
+      offset += items.length
+      if (enough?.(Object.values(lists).flat())) return { ...rest, ...lists }
+      if (!items.length) { incomplete ||= offset < total; break }
+    }
+  }
+  return { ...rest, ...lists, ...(incomplete && { incomplete }) }
+}
+
+async function loadRestock(opts: HttpOptions, need = EVERYTHING): Promise<Restock> {
+  const first = await apiCall<Restock>('GET', '/api/restock', opts)
+  const pages = first.incomplete ? await loadPages(opts, need) : undefined
+  const data = pages ? { ...first.data, ...pages } : first.data
+  const incomplete = pages ? pages.incomplete : first.incomplete || undefined
   if (!data.summary) throw new Error('A Haszno MCP szerver nem adott értelmezhető utánrendelési listát.')
   const { soon = [], dontReorder = [], lowData = [] } = data
   // The lists come in this order, so a cut answer may end before "reorder": what is known to belong there is shown.
@@ -91,11 +141,13 @@ function restockLines(data: Restock, list: keyof typeof LISTS | undefined, limit
     const [key, title] = LISTS[name]
     const rows = data[key]
     const total = { reorder: s.toOrder, soon: s.soon, dontReorder: s.dontReorder, lowData: s.lowData }[key]
-    lines.push('', `${title} (${data.incomplete ? total : rows.length})`, ...(rows.length ? rowsTable(rows.slice(0, limit))
+    lines.push('', `${title} (${total})`, ...(rows.length ? rowsTable(rows.slice(0, limit))
       : [data.incomplete && total ? 'Ez a lista nem fért bele a válaszba.' : 'Nincs ilyen termék.']))
-    if (rows.length > limit) lines.push(`… és még ${rows.length - limit} sor: --limit ${rows.length}`)
+    // Of a long list only the rows shown are read, unless the server cut it.
+    const available = data.incomplete ? rows.length : total
+    if (rows.length && available > limit) lines.push(`… és még ${available - limit} sor: --limit ${available}`)
   }
-  if (data.incomplete) lines.push('', `HIÁNYOS LISTA: a szerver válasza ${s.products} termékhez túl hosszú, csak az eleje érkezett meg. A teljes lista: ${PAGE}`)
+  if (data.incomplete) lines.push('', `HIÁNYOS LISTA: a szerver válasza ${s.products} termékhez túl hosszú, csak egy része érkezett meg. A teljes lista: ${PAGE}`)
   if (!names.length && !(data.incomplete && s.toOrder)) lines.push('', 'Most semmit sem kell utánrendelni.')
   const first = data.reorder[0]
   return [...lines, '', ...keyNote(data), ...(first ? [`Beszerzési piszkozat előnézete: haszno restock draft ${clean(first.id)}`] : [])]
@@ -108,13 +160,25 @@ function orderLines(orders: PurchaseOrder[]): string[] {
   ])
 }
 
+const CUT_ORDER_KEYS = ['id', 'supplierName', 'status', 'createdAt'] as const
+function ordersOf({ data: { orders = [] }, incomplete, cutItem }: Awaited<ReturnType<typeof apiCall<Orders>>>): Orders {
+  const cutOrder = cutItem && Object.fromEntries(CUT_ORDER_KEYS.filter((key) => key in cutItem).map((key) => [key, cutItem[key]])) as Orders['cutOrder']
+  return { orders, ...(incomplete && { incomplete }), ...(cutOrder?.id !== undefined && { cutOrder }) }
+}
+
+const cutOrderLines = (o: Orders['cutOrder']) => (o ? [
+  [`#${o.id}`, ...(o.supplierName === undefined ? [] : [supplier(o.supplierName)]), ...(o.status ? [STATUS[o.status] ?? clean(o.status)] : []),
+    ...(o.createdAt ? [clean(o.createdAt).slice(0, 10)] : [])].join('  '),
+  `    Túl hosszú ahhoz, hogy itt megjelenjen. A tételei: ${PAGE}`,
+] : [])
+
 export function registerRestockCommands(program: Command, opts: HttpOptions): void {
   const run = <T>(cmd: Command, load: () => Promise<T>, lines: (value: T) => string[]) => answer(cmd, opts, load, lines)
 
   const restock = program.command('restock')
     .description('Mit rendelj ma: mi fogy ki a készletből, mennyit rendelj, és a beszerzéseid')
     .option('--list <lista>', `csak egy lista: ${Object.keys(LISTS).join(', ')}`)
-    .option('--limit <n>', 'legfeljebb ennyi sor listánként (a --json mindig teljes)', '20')
+    .option('--limit <n>', 'legfeljebb ennyi sor listánként (a --json minden sort ad; ha nem fért bele mind, "incomplete": true)', '20')
     .action(async (o: { list?: string; limit: string }, cmd: Command) => {
       const json = wantsJson(cmd)
       // With an action of its own, Commander would silently ignore a mistyped subcommand.
@@ -124,7 +188,9 @@ export function registerRestockCommands(program: Command, opts: HttpOptions): vo
       }
       const limit = parseWhole(o.limit)
       if (!(limit >= 1)) failCli(`Érvénytelen --limit érték: "${o.limit}".`, 2, { json })
-      await run(cmd, () => loadRestock(opts), (data) => restockLines(data, o.list as keyof typeof LISTS | undefined, limit))
+      const need: Need | undefined = json ? undefined
+        : { rows: o.list ? { [LISTS[o.list as keyof typeof LISTS][0]]: limit } : { reorder: limit, soon: limit } }
+      await run(cmd, () => loadRestock(opts, need), (data) => restockLines(data, o.list as keyof typeof LISTS | undefined, limit))
     })
 
   restock.command('orders')
@@ -135,9 +201,10 @@ export function registerRestockCommands(program: Command, opts: HttpOptions): vo
         failCli(`Érvénytelen --status érték: "${o.status}". Lehetséges értékek: ${Object.keys(STATUS).join(', ')}`, 2, { json: wantsJson(cmd) })
       }
       await run(cmd, async () => {
-        const { data: { orders = [] }, incomplete } = await apiCall<Orders>('GET', '/api/restock/purchase-orders', opts)
-        return { orders: o.status ? orders.filter((order) => order.status === o.status) : orders, ...(incomplete && { incomplete }) } as Orders
-      }, ({ orders, incomplete }) => [...(orders.length ? orderLines(orders)
+        const { orders, cutOrder, ...rest } = ordersOf(await apiCall<Orders>('GET', '/api/restock/purchase-orders', opts))
+        const wanted = (order: { status?: string }) => !o.status || order.status === o.status
+        return { orders: orders.filter(wanted), ...rest, ...(cutOrder && wanted(cutOrder) && { cutOrder }) } as Orders
+      }, ({ orders, incomplete, cutOrder }) => [...orderLines(orders), ...cutOrderLines(cutOrder), ...(orders.length || cutOrder ? []
         : incomplete ? ['A legújabb beszerzéseid között nincs ilyen.'] : [o.status ? 'Nincs ilyen állapotú beszerzésed.' : 'Még nincs beszerzésed.', 'Mit érdemes rendelni: haszno restock']),
       ...(incomplete ? ['', `HIÁNYOS LISTA: csak a legújabb beszerzések fértek bele a válaszba. Mind: ${PAGE}`] : [])])
     })
@@ -149,7 +216,10 @@ export function registerRestockCommands(program: Command, opts: HttpOptions): vo
     .action(async (wanted: string[], o: { yes?: boolean }, cmd: Command) => {
       const json = wantsJson(cmd)
       requireLogin(opts, json)
-      const data = await loadRestock(opts).catch((error: unknown) => failCli(error, 1, { json }))
+      // A p… ID holds no "=", so it is known at once; only the server's own lists tell where a store's product key ends.
+      const ids = wanted.map((text) => /^(p\d+)(?:=|$)/.exec(text)?.[1])
+      const need = { ...EVERYTHING, enough: (seen: Row[]) => { const known = new Set(seen.map((r) => r.id)); return ids.every((id) => id && known.has(id)) } }
+      const data = await loadRestock(opts, need).catch((error: unknown) => failCli(error, 1, { json }))
       const rows = new Map([data.reorder, data.soon, data.dontReorder, data.lowData].flat().map((r) => [r.id, r]))
       const lines = wanted.map((text) => {
         // The key of a store's product may hold a "=" itself.
@@ -169,10 +239,10 @@ export function registerRestockCommands(program: Command, opts: HttpOptions): vo
 
       if (o.yes) {
         return run(cmd, async () => {
-          const { data: { orders = [] }, incomplete } = await apiCall<Orders>('POST', '/api/restock/purchase-orders', opts, { items: lines.map(({ row, quantity }) => ({ id: row.id, quantity })) })
-          return { orders, ...(incomplete && { incomplete }) } as Orders
-        }, ({ orders, incomplete }) => [incomplete ? 'A piszkozatok létrejöttek, itt csak egy részük látszik. A beszállítónak nem ment ki semmi.'
-          : `Létrejött ${orders.length} piszkozat. A beszállítónak nem ment ki semmi.`, ...orderLines(orders), `Szerkesztés és megrendelés: ${PAGE}`])
+          const body = { items: lines.map(({ row, quantity }) => ({ id: row.id, quantity })) }
+          return { created: true, ...ordersOf(await apiCall<Orders>('POST', '/api/restock/purchase-orders', opts, { body })) }
+        }, ({ orders, incomplete, cutOrder }) => [incomplete ? 'A piszkozat létrejött, de túl hosszú ahhoz, hogy itt teljesen megjelenjen. Ne hozd létre újra. A beszállítónak nem ment ki semmi.'
+          : `Létrejött ${orders.length} piszkozat. A beszállítónak nem ment ki semmi.`, ...orderLines(orders), ...cutOrderLines(cutOrder), `Szerkesztés és megrendelés: ${PAGE}`])
       }
       const items = lines.map(({ row: r, quantity }) => ({
         id: r.id, name: r.name, sku: r.sku, supplierName: r.supplierName, quantity, costNet: r.costNet,

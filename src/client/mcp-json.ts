@@ -11,9 +11,14 @@ import { callMcpTool, McpToolError } from './mcp.js'
 
 interface Failure { status?: number; error?: string; code?: string; data?: { error?: string; code?: string } | null }
 
+/** The tools say it in slightly different words, with or without a status and a code. */
+const WRITE_SCOPE = /(?:requires|need) a write-scope token|write-scope token is required/i
+export const NEEDS_WRITE_KEY = 'Ehhez írási (write) jogú kulcs kell. Ez a kulcs csak olvashat.'
+
 /** A tool's own error keeps its HTTP status and code, so the usual hints and the `status` field work. */
 function apiError(error: unknown): unknown {
   if (!(error instanceof McpToolError)) return error
+  if (WRITE_SCOPE.test(error.first)) return new HasznoApiError(403, NEEDS_WRITE_KEY, 'forbidden')
   const [, status, message] = /^(?:Hiba|Error) \((\d{3})\): ([\s\S]*)$/.exec(error.first) ?? []
   if (status) return new HasznoApiError(Number(status), message!)
   try {
@@ -43,11 +48,14 @@ export async function mcpJson<T>(name: string, args: Record<string, unknown>, op
 
 /**
  * haszno_api_call cuts an answer above 8000 characters to a text preview. This keeps what is whole in it: the
- * finished fields of the object and the finished items of the list where it was cut.
+ * finished fields of the object and the finished items of the list where it was cut. `cutItem`: the finished fields of
+ * the item in which it was cut.
  */
-export function wholePart(preview: string): Record<string, unknown> {
+export function wholePart(preview: string): { data: Record<string, unknown>; cutItem?: Record<string, unknown> } {
   const open: string[] = []
   let cut = ''
+  let itemStart = 0
+  let itemCut = ''
   let inString = false
   for (let i = 0; i < preview.length; i++) {
     const c = preview[i]!
@@ -55,19 +63,29 @@ export function wholePart(preview: string): Record<string, unknown> {
       if (c === '\\') i++
       else if (c === '"') inString = false
     } else if (c === '"') inString = true
-    else if (c === '{' || c === '[') open.push(c === '{' ? '}' : ']')
-    else if (c === '}' || c === ']') open.pop()
+    else if (c === '{' || c === '[') {
+      open.push(c === '{' ? '}' : ']')
+      if (open.length === 3 && open[1] === ']') itemStart = i
+    } else if (c === '}' || c === ']') {
+      open.pop()
+      if (open.length === 2) itemCut = ''
+    } else if (c === ',' && open.length === 3 && open[1] === ']' && open[2] === '}') itemCut = `${preview.slice(itemStart, i)}}`
     else if (c === ',' && (open.length === 1 || (open.length === 2 && open[1] === ']'))) cut = preview.slice(0, i) + [...open].reverse().join('')
   }
-  return cut ? JSON.parse(cut) as Record<string, unknown> : {}
+  const parse = (text: string) => JSON.parse(text) as Record<string, unknown>
+  return { data: cut ? parse(cut) : {}, ...(itemCut && { cutItem: parse(itemCut) }) }
 }
 
 interface CallAnswer { data?: unknown; truncated?: boolean; pending?: boolean; actionId?: number }
 
-/** `incomplete`: the answer was too long, `data` holds only its beginning. */
-export async function apiCall<T extends object>(method: 'GET' | 'POST', path: string, opts: HttpOptions, body?: unknown): Promise<{ data: Partial<T>; incomplete: boolean }> {
+/** `incomplete`: the answer was too long, `data` holds only its beginning; `cutItem`: see wholePart. */
+interface Called<T> { data: Partial<T>; incomplete: boolean; cutItem?: Record<string, unknown> }
+
+export async function apiCall<T extends object>(
+  method: 'GET' | 'POST', path: string, opts: HttpOptions, { body, query }: { body?: unknown; query?: Record<string, string> } = {},
+): Promise<Called<T>> {
   // confirm: the person already said --yes. It never skips the owner: such a call is only queued for approval.
-  const args = { method, path, ...(method === 'POST' ? { body, confirm: true, idempotencyKey: randomUUID() } : {}) }
+  const args = { method, path, ...(query && { query }), ...(method === 'POST' ? { body, confirm: true, idempotencyKey: randomUUID() } : {}) }
   const call = () => mcpJson<CallAnswer>('haszno_api_call', args, opts)
   let answer: CallAnswer
   try {
@@ -81,7 +99,7 @@ export async function apiCall<T extends object>(method: 'GET' | 'POST', path: st
     throw new CodedError(`A művelet a tulajdonos jóváhagyására vár (azonosító: ${answer.actionId}), még nem történt meg. Jóváhagyás: https://haszno.com/app/jovahagyas. Ne küldd újra.`, 'approval_pending')
   }
   const { preview } = (answer.data ?? {}) as { preview?: unknown }
-  if (answer.truncated && typeof preview === 'string') return { data: wholePart(preview) as Partial<T>, incomplete: true }
+  if (answer.truncated && typeof preview === 'string') return { ...wholePart(preview), incomplete: true } as Called<T>
   return { data: (answer.data ?? {}) as Partial<T>, incomplete: answer.truncated === true }
 }
 
