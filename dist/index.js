@@ -19,7 +19,7 @@ import {
   searchCommands,
   shellQuote,
   writeCliError
-} from "./chunk-Z5F2B4CF.js";
+} from "./chunk-4XJOSIVO.js";
 import {
   CLI_VERSION,
   HasznoApiError,
@@ -39,7 +39,7 @@ import {
   request,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-STKIWNTI.js";
+} from "./chunk-WAJXLWW3.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -3952,7 +3952,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-H374U4VM.js");
+        const { post: httpPost } = await import("./http-WAJ4LEH6.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -4056,12 +4056,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
-    const { isShopToken: isShopToken2 } = await import("./http-H374U4VM.js");
+    const { isShopToken: isShopToken2 } = await import("./http-WAJ4LEH6.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-H374U4VM.js");
+        const { get: httpGet } = await import("./http-WAJ4LEH6.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson4(me);
@@ -4239,7 +4239,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-H374U4VM.js");
+      const { get: httpGet } = await import("./http-WAJ4LEH6.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(me);
@@ -4438,7 +4438,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-H374U4VM.js");
+      const { get: httpGet } = await import("./http-WAJ4LEH6.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(items);
@@ -4481,7 +4481,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-H374U4VM.js");
+      const { del: httpDel } = await import("./http-WAJ4LEH6.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson4(result);
       else process.stdout.write(`Token #${id} visszavonva.

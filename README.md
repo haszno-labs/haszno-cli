@@ -102,6 +102,26 @@ newest orders (20 with a shop token, 50 with an API key) and warns when some may
 `recommendedChange`; operators `lt lte gt gte eq neq changed`; actions `propose_price` (`--strategy quote|floor`,
 `--max-change-pct`), `unlist`, `list`, `notify` (`--text`).
 
+## All your shops, product texts, restocking
+
+```bash
+haszno stores [--period 7|30|90|365]            # every connected shop: orders vs. the previous period, revenue, Google places, what needs attention
+haszno stores show 3                            # one shop: sales, best sellers, every measured search
+haszno stores texts list 3 --band bad --sort score-asc     # products with their SEO score (--q, --page)
+haszno stores texts show 3 17                   # the live texts, what to improve, and the textsVersion
+haszno stores texts save 3 17 --seo-title "…" --description @new.txt       # preview only
+haszno stores texts save 3 17 --seo-title "…" --description @new.txt --texts-version <v> --yes   # saves to the live shop
+haszno restock [--list reorder|soon|dont|low-data] [--limit 20]            # what runs out and how much to order
+haszno restock orders [--status draft]          # purchase orders
+haszno restock draft p12=40 p15 [--yes]         # purchase-order draft per supplier; nothing is sent to the supplier
+haszno orders late [--all]                      # forwarded orders the supplier did not dispatch in time
+```
+
+All of these take `--json` and need a shop token (`haszno_…`), with write scope for `save --yes` and `draft --yes`.
+Missing revenue or a place that was never measured is shown as such, never as 0; place 0 means "measured, not found".
+An attention code this version has no text for is printed as it is. `save` refuses (`texts_changed`, exit code 1) when the
+product changed in the shop since it was read. `restock` with a token does not include the connected shops' own sales.
+
 ## Errors and retries
 
 `GET` requests are repeated after network errors, timeouts, `5xx` and `429`. A write is repeated only after `429`
@@ -389,6 +409,7 @@ haszno data task <id>                              # state and result, free
 
 # Find a command by task, in your own words (`capabilities search <q>` works too)
 haszno capabilities "versenytárs árak"
+haszno capabilities "késik a rendelés" --offline   # searches this CLI only: no connection, no sign-in
 
 # Price watch (no credits; add, remove and changing settings need a write key and run without --yes)
 haszno data watch add 5901234123457                # 1–500 barcodes
@@ -455,6 +476,11 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno feeds import-supplier ...` | legacy | Import supplier feed |
 | `haszno ideas list` | legacy | AI product ideas |
 | `haszno orders list` | both | List orders |
+| `haszno orders late` | shop token | Orders the supplier did not dispatch in time |
+| `haszno stores`, `haszno stores show <id>` | shop token | Overview of the connected shops, or one shop |
+| `haszno stores texts list\|show\|save` | shop token (save: write) | Product texts with SEO scores; `save` previews without `--yes` |
+| `haszno restock`, `haszno restock orders` | shop token | What to reorder; purchase orders |
+| `haszno restock draft <id[=qty]...>` | shop token (write) | Purchase-order draft; previews without `--yes` |
 | `haszno shop partner profile show` | both | Partner profile (refCode, feed URL) |
 | `haszno shop partner profile update` | both (write) | Update partner profile |
 | `haszno shop partner syndications list` | both | List syndicated partner ads |
@@ -570,12 +596,16 @@ haszno webshop batch --ops @ops.json --base-version 7      # apply page ops in o
 echo '[{"op":"create_page","slug":"rolunk","title":"Rólunk"}]' | haszno webshop batch --ops - --dry-run
 haszno webshop brand --primary '#0f766e' --font Inter --base-version 8
 haszno webshop validate
-haszno webshop preview --page rolunk
+haszno webshop preview --page rolunk             # address of the published site (the draft is in the web editor)
 haszno webshop undo
-haszno webshop publish --yes                     # makes the draft live — only when the owner asked
+haszno webshop publish --webshop-id 4 --expected-version 42 --approval-code - --yes   # needs the owner's approval
 haszno webshop guide                             # the site builder guide (ops, limits, examples)
 haszno webshop tool haszno_webshop_get_theme     # any haszno_webshop_* tool, raw (--args '<json>')
 ```
+
+`publish` needs the approval code that the signed-in owner issued for exactly that version (valid for five minutes). It is
+read from a hidden prompt or standard input (`-`) or from a file (`@file`), never from the command line. Without a code the
+owner can publish the draft in the web editor.
 
 Add `--slug <slug>` when the account has several webshops, and `--json` for one-line JSON output.
 
@@ -637,8 +667,11 @@ Every API error is written to **stderr** and exits with a non-zero code:
 
 | Exit code | Meaning |
 |---|---|
-| 1 | API error (401, 403, 404, 409, 422, 429, 5xx) |
-| 2 | Input validation error (bad flag value, missing required option) |
+| 0 | Done, or a preview (a write without `--yes` in text mode changes nothing) |
+| 1 | API error (401, 403, 404, 409, 422, 429, 5xx), no connection (`network_error`), an unconfirmed write (`confirmation_required`), or a command line that cannot be parsed (unknown command or flag, missing required argument) |
+| 2 | A value the command refuses (`invalid_input`), before anything is sent |
+
+Prices, quantities and ids are whole numbers without separators: `25000`, not `25.000` or `25 000 Ft`.
 
 Error lines include the HTTP status, the machine-readable `code` field from the API envelope, and the `requestId` for support correlation:
 
