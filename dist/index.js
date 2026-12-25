@@ -400,20 +400,20 @@ function createShopTokenClient(opts) {
     booking: {
       getSetup: () => get("/api/agent/booking/setup", o),
       applySetup: (body, dryRun) => put("/api/agent/booking/setup", dryRun ? { ...body, dryRun: true } : body, o),
-      setTheme: (partial) => put("/api/agent/booking/theme", partial, o),
-      listServices: () => get("/api/agent/booking/services", o),
+      setTheme: async (partial) => (await put("/api/agent/booking/theme", partial, o)).theme,
+      listServices: async () => (await get("/api/agent/booking/services", o)).services,
       createService: (body) => post("/api/agent/booking/services", body, o),
       updateService: (id, body) => patch(`/api/agent/booking/services/${id}`, body, o),
       deleteService: (id) => del(`/api/agent/booking/services/${id}`, o),
-      listResources: () => get("/api/agent/booking/resources", o),
+      listResources: async () => (await get("/api/agent/booking/resources", o)).resources,
       createResource: (body) => post("/api/agent/booking/resources", body, o),
       updateResource: (id, body) => patch(`/api/agent/booking/resources/${id}`, body, o),
       deleteResource: (id) => del(`/api/agent/booking/resources/${id}`, o),
-      setHours: (hours) => put("/api/agent/booking/hours", { hours }, o),
+      setHours: async (rows2) => (await put("/api/agent/booking/hours", { rows: rows2 }, o)).hours,
       addClosure: (body) => post("/api/agent/booking/exceptions", body, o),
       removeClosure: (id) => del(`/api/agent/booking/exceptions/${id}`, o),
       publish: (published) => post("/api/agent/booking/publish", { published }, o),
-      listAppointments: (params) => get(`/api/agent/booking/appointments?from=${encodeURIComponent(params.from)}&to=${encodeURIComponent(params.to)}`, o)
+      listAppointments: async (params) => (await get(`/api/agent/booking/appointments?from=${encodeURIComponent(params.from)}&to=${encodeURIComponent(params.to)}`, o)).appointments
     },
     repo: {
       list: () => get(repos, o),
@@ -7501,16 +7501,52 @@ function parseJson2(text, label) {
   }
 }
 function fmtService(s) {
-  const price = s.priceGross != null ? `${s.priceGross.toLocaleString("hu-HU")} Ft` : "\xE1r nincs";
+  const price = s.priceHuf ? `${s.priceHuf.toLocaleString("hu-HU")} Ft` : "\xE1r nincs";
   const active = s.active ? "" : " [inakt\xEDv]";
   return `  #${String(s.id).padStart(4)}  ${s.name.padEnd(30)} ${String(s.durationMin).padStart(3)} perc  ${price}${active}`;
 }
 function fmtResource(r) {
   const active = r.active ? "" : " [inakt\xEDv]";
-  return `  #${String(r.id).padStart(4)}  ${r.name}${active}${r.description ? `  \u2014 ${r.description}` : ""}`;
+  return `  #${String(r.id).padStart(4)}  ${r.name}${active}`;
 }
+var DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+var DAY_LABELS = ["h\xE9tf\u0151", "kedd", "szerda", "cs\xFCt\xF6rt\xF6k", "p\xE9ntek", "szombat", "vas\xE1rnap"];
+var budapest = (iso) => new Date(iso).toLocaleString("sv-SE", { timeZone: "Europe/Budapest", dateStyle: "short", timeStyle: "short" });
 function fmtAppointment(a) {
-  return `  ${a.date} ${a.startTime}\u2013${a.endTime}  ${a.serviceName.padEnd(28)}  ${a.customerName}  ${a.status}`;
+  return `  ${budapest(a.startsAt)}\u2013${budapest(a.endsAt).slice(-5)}  ${a.serviceName.padEnd(28)}  ${a.customerName}  ${a.status}`;
+}
+function minutes(value, label) {
+  const match = typeof value === "string" ? /^(\d{1,2}):([0-5]\d)$/.exec(value) : null;
+  const total = match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+  if (!(total <= 24 * 60)) failCli(`${label}: az id\u0151t \xD3\xD3:PP form\xE1ban add meg, pl. 09:00.`, 2);
+  return total;
+}
+var clock = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+function openingWindow(open, close, label) {
+  const opensMin = minutes(open, label);
+  const closesMin = minutes(close, label);
+  if (closesMin <= opensMin) failCli(`${label}: a z\xE1r\xE1s legyen k\xE9s\u0151bb, mint a nyit\xE1s.`, 2);
+  return { opensMin, closesMin };
+}
+function hoursRows(items) {
+  return items.flatMap((item) => {
+    const row = item ?? {};
+    if (!("day" in row)) return [item];
+    const weekday = DAYS.indexOf(String(row.day));
+    if (weekday < 0) failCli(`Ismeretlen nap: \u201E${String(row.day)}\u201D. Lehet: ${DAYS.join(", ")}.`, 2);
+    if (row.open == null && row.close == null) return [];
+    return [{ weekday, ...openingWindow(row.open, row.close, String(row.day)) }];
+  });
+}
+var STEPS = [
+  { key: "hasPage", label: "Foglal\xE1si oldal l\xE9trehozva", next: 'Hozd l\xE9tre az oldalt: haszno booking apply <f\xE1jl> --yes, a f\xE1jlban { "page": { "name": "\u2026", "preset": "salon|clinic|other" } }' },
+  { key: "hasService", label: "Van akt\xEDv szolg\xE1ltat\xE1s", next: "Adj hozz\xE1 szolg\xE1ltat\xE1st: haszno booking service add --name <n\xE9v> --duration <perc>" },
+  { key: "hasResource", label: "Van akt\xEDv er\u0151forr\xE1s (munkat\xE1rs, helyis\xE9g)", next: "Adj hozz\xE1 er\u0151forr\xE1st: haszno booking resource add --name <n\xE9v>" },
+  { key: "hasHours", label: "Nyitvatart\xE1s be\xE1ll\xEDtva", next: "\xC1ll\xEDtsd be a nyitvatart\xE1st: haszno booking hours set <f\xE1jl>" },
+  { key: "published", label: "K\xF6zz\xE9t\xE9ve", next: "Tedd k\xF6zz\xE9: haszno booking publish --yes" }
+];
+function warnDescription(given2) {
+  if (given2 !== void 0) process.stderr.write("Figyelem: az er\u0151forr\xE1snak nincs le\xEDr\xE1sa a Haszn\xF3ban, a --description \xE9rt\xE9ke nem lett elmentve.\n");
 }
 function registerBookingCommands(program2, client2) {
   const booking = program2.command("booking").description("Foglal\xE1si modul konfigur\xE1l\xE1sa \xE9s lek\xE9rdez\xE9se (bolt API-token sz\xFCks\xE9ges)");
@@ -7521,21 +7557,21 @@ function registerBookingCommands(program2, client2) {
         printJson4({ checklist: setup.checklist, nextStep: setup.nextStep });
         return;
       }
-      const published = setup.page.published ? "k\xF6zz\xE9t\xE9ve" : "v\xE1zlat";
-      process.stdout.write(`Foglal\xE1si oldal \xE1llapota: ${published}
+      const { checklist } = setup;
+      const state = !checklist.hasPage ? "m\xE9g nincs l\xE9trehozva" : checklist.published ? "k\xF6zz\xE9t\xE9ve" : "v\xE1zlat";
+      process.stdout.write(`Foglal\xE1si oldal \xE1llapota: ${state}
 
 `);
-      for (const item of setup.checklist) {
-        const mark = item.done ? "[x]" : "[ ]";
-        process.stdout.write(`  ${mark}  ${item.label}
+      for (const { key, label } of STEPS) process.stdout.write(`  ${checklist[key] ? "[x]" : "[ ]"}  ${label}
 `);
-      }
-      if (setup.nextStep) {
-        process.stdout.write(`
+      const next = STEPS.find(({ key }) => !checklist[key]);
+      if (next) process.stdout.write(`
 K\xF6vetkez\u0151 l\xE9p\xE9s:
-  ${setup.nextStep}
+  ${next.next}
 `);
-      }
+      else if (setup.page?.publicUrl) process.stdout.write(`
+C\xEDm: ${setup.page.publicUrl}
+`);
     } catch (err) {
       handleError2(err);
     }
@@ -7543,11 +7579,12 @@ K\xF6vetkez\u0151 l\xE9p\xE9s:
   booking.command("export").description("Teljes konfigur\xE1ci\xF3 JSON-ban (haszno booking apply bemenetk\xE9nt haszn\xE1lhat\xF3)").action(async (_opts, _cmd) => {
     try {
       const setup = await client2.booking.getSetup();
+      const { page } = setup;
       const exportPayload = {
-        theme: setup.page.theme,
+        ...page ? { page: { name: page.name, slug: page.slug, preset: page.preset, settings: page.settings } } : {},
         services: setup.services,
         resources: setup.resources,
-        hours: setup.hours,
+        ...setup.hours.length ? { hours: setup.hours } : {},
         exceptions: setup.exceptions
       };
       printJson4(exportPayload);
@@ -7558,7 +7595,15 @@ K\xF6vetkez\u0151 l\xE9p\xE9s:
   booking.command("apply <forr\xE1s>").description("Konfigur\xE1ci\xF3 alkalmaz\xE1sa JSON f\xE1jlb\xF3l vagy stdin-r\u0151l (alap\xE9rt. dry-run)").option("--dry-run", "Csak a v\xE1ltoz\xE1sokat list\xE1zza, nem ment (alap\xE9rtelmezett --yes n\xE9lk\xFCl)").option("--yes", "T\xE9nyleges alkalmaz\xE1s (dry-run kihagy\xE1sa)").action(async (source, opts, cmd) => {
     try {
       const rawText = await readStdinOrFile(source);
-      const body = parseJson2(rawText, source);
+      const { theme: theme2, ...body } = parseJson2(rawText, source);
+      if (Array.isArray(body["hours"])) body["hours"] = hoursRows(body["hours"]);
+      if (Array.isArray(body["exceptions"]) && body["exceptions"].length) {
+        process.stderr.write("Figyelem: a z\xE1r\xE1sokat (exceptions) ez a parancs nem menti: haszno booking closure add\n");
+      }
+      if (theme2 !== void 0) {
+        const page = body["page"] ?? {};
+        body["page"] = { ...page, settings: { theme: theme2, ...page.settings } };
+      }
       const dryRun = !!opts.dryRun || !opts.yes;
       const result = await client2.booking.applySetup(body, dryRun);
       if (getJsonFlag4(cmd)) {
@@ -7660,8 +7705,8 @@ K\xF6vetkez\u0151 l\xE9p\xE9s:
         const body = {
           name: opts.name,
           durationMin,
-          priceGross: opts.price != null ? wholeFlag(opts.price, "--price") : null,
-          description: opts.description ?? null
+          ...opts.price !== void 0 ? { priceHuf: wholeFlag(opts.price, "--price") } : {},
+          ...opts.description !== void 0 ? { description: opts.description } : {}
         };
         const result = await client2.booking.createService(body);
         if (getJsonFlag4(cmd)) {
@@ -7695,7 +7740,7 @@ ${fmtService(result)}
         }
         body.durationMin = dur;
       }
-      if (opts.price !== void 0) body.priceGross = wholeFlag(opts.price, "--price");
+      if (opts.price !== void 0) body.priceHuf = wholeFlag(opts.price, "--price");
       if (opts.description !== void 0) body.description = opts.description;
       if (opts.active !== void 0) body.active = opts.active;
       if (Object.keys(body).length === 0) {
@@ -7753,14 +7798,11 @@ ${fmtService(result)}
       handleError2(err);
     }
   });
-  resource.command("add").description("\xDAj er\u0151forr\xE1s hozz\xE1ad\xE1sa").requiredOption("--name <n\xE9v>", "Er\u0151forr\xE1s neve").option("--description <sz\xF6veg>", "Le\xEDr\xE1s").action(
+  resource.command("add").description("\xDAj er\u0151forr\xE1s hozz\xE1ad\xE1sa").requiredOption("--name <n\xE9v>", "Er\u0151forr\xE1s neve").option("--description <sz\xF6veg>", "Nem ment\u0151dik: az er\u0151forr\xE1snak nincs le\xEDr\xE1sa").action(
     async (opts, cmd) => {
       try {
-        const body = {
-          name: opts.name,
-          description: opts.description ?? null
-        };
-        const result = await client2.booking.createResource(body);
+        const result = await client2.booking.createResource({ name: opts.name });
+        warnDescription(opts.description);
         if (getJsonFlag4(cmd)) {
           printJson4(result);
           return;
@@ -7773,7 +7815,7 @@ ${fmtResource(result)}
       }
     }
   );
-  resource.command("update <id>").description("Megl\xE9v\u0151 er\u0151forr\xE1s m\xF3dos\xEDt\xE1sa").option("--name <n\xE9v>", "\xDAj neve").option("--description <sz\xF6veg>", "Le\xEDr\xE1s").option("--active", "Aktiv\xE1l\xE1s").option("--no-active", "Deaktiv\xE1l\xE1s").action(
+  resource.command("update <id>").description("Megl\xE9v\u0151 er\u0151forr\xE1s m\xF3dos\xEDt\xE1sa").option("--name <n\xE9v>", "\xDAj neve").option("--description <sz\xF6veg>", "Nem ment\u0151dik: az er\u0151forr\xE1snak nincs le\xEDr\xE1sa").option("--active", "Aktiv\xE1l\xE1s").option("--no-active", "Deaktiv\xE1l\xE1s").action(
     async (idStr, opts, cmd) => {
       const id = parseWhole(idStr);
       if (isNaN(id)) {
@@ -7783,7 +7825,7 @@ ${fmtResource(result)}
       }
       const body = {};
       if (opts.name !== void 0) body.name = opts.name;
-      if (opts.description !== void 0) body.description = opts.description;
+      warnDescription(opts.description);
       if (opts.active !== void 0) body.active = opts.active;
       if (Object.keys(body).length === 0) {
         writeCliError("Legal\xE1bb egy m\xF3dos\xEDtand\xF3 mez\u0151t adj meg.\n", { code: "invalid_input" });
@@ -7825,15 +7867,12 @@ ${fmtResource(result)}
   });
   const hours = booking.command("hours").description("Nyitvatart\xE1s be\xE1ll\xEDt\xE1sa");
   hours.command("set <forr\xE1s>").description(
-    'Nyitvatart\xE1s teljes fel\xFCl\xEDr\xE1sa JSON f\xE1jlb\xF3l vagy stdin-r\u0151l\n  Form\xE1tum: { "hours": [{ "day": "mon", "open": "09:00", "close": "17:00" }, \u2026] }\n  Z\xE1rva tart\xE1s jelz\xE9se: "open": null, "close": null'
+    'Nyitvatart\xE1s teljes fel\xFCl\xEDr\xE1sa JSON f\xE1jlb\xF3l vagy stdin-r\u0151l\n  Form\xE1tum: { "hours": [{ "day": "mon", "open": "09:00", "close": "17:00" }, \u2026] }\n  Z\xE1rva tart\xE1s jelz\xE9se: "open": null, "close": null \u2014 a fel nem sorolt napok is z\xE1rva lesznek'
   ).action(async (source, _opts, cmd) => {
     try {
       const rawText = await readStdinOrFile(source);
-      const parsed = parseJson2(
-        rawText,
-        source
-      );
-      const hoursArray = Array.isArray(parsed) ? parsed : parsed.hours ?? parsed;
+      const parsed = parseJson2(rawText, source);
+      const hoursArray = Array.isArray(parsed) ? parsed : parsed?.hours;
       if (!Array.isArray(hoursArray) || hoursArray.length === 0) {
         writeCliError(
           '\xC9rv\xE9nytelen form\xE1tum. Elv\xE1rt: { "hours": [...] } vagy [{ "day": ..., "open": ..., "close": ... }]',
@@ -7842,17 +7881,20 @@ ${fmtResource(result)}
         process.exitCode = 2;
         return;
       }
-      const result = await client2.booking.setHours(hoursArray);
+      const result = await client2.booking.setHours(hoursRows(hoursArray));
       if (getJsonFlag4(cmd)) {
         printJson4(result);
         return;
       }
       process.stdout.write("Nyitvatart\xE1s be\xE1ll\xEDtva:\n");
-      for (const h of Array.isArray(result) ? result : hoursArray) {
-        const time = h.open && h.close ? `${h.open} \u2013 ${h.close}` : "z\xE1rva";
-        process.stdout.write(`  ${h.day.padEnd(4)}  ${time}
+      const general = result.filter((h) => h.resourceId == null);
+      DAY_LABELS.forEach((label, weekday) => {
+        const windows = general.filter((h) => h.weekday === weekday).map((h) => `${clock(h.opensMin)} \u2013 ${clock(h.closesMin)}`);
+        process.stdout.write(`  ${label.padEnd(9)}  ${windows.join(", ") || "z\xE1rva"}
 `);
-      }
+      });
+      if (general.length < result.length) process.stdout.write(`  (+ ${result.length - general.length} k\xFCl\xF6n sor er\u0151forr\xE1shoz)
+`);
     } catch (err) {
       handleError2(err);
     }
@@ -7861,19 +7903,24 @@ ${fmtResource(result)}
   closure.command("add").description("Z\xE1r\xE1s / kiv\xE9tel nap hozz\xE1ad\xE1sa").requiredOption("--date <\xC9\xC9\xC9\xC9-HH-NN>", "D\xE1tum (ISO-8601)").option("--label <sz\xF6veg>", 'Felirat (pl. \u201E\xC1llami \xFCnnep")').option("--open <\xD3\xD3:PP>", "K\xFCl\xF6nleges nyitvatart\xE1s kezdete (\xFCresen = z\xE1rva)").option("--close <\xD3\xD3:PP>", "K\xFCl\xF6nleges nyitvatart\xE1s v\xE9ge").action(
     async (opts, cmd) => {
       try {
-        const result = await client2.booking.addClosure({
+        const special = opts.open !== void 0 || opts.close !== void 0;
+        if (special && (opts.open === void 0 || opts.close === void 0)) {
+          failCli("K\xFCl\xF6nleges nyitvatart\xE1shoz az --open \xE9s a --close is kell; eg\xE9sz napos z\xE1r\xE1shoz egyiket se add meg.", 2);
+        }
+        const body = {
           date: opts.date,
-          label: opts.label ?? null,
-          open: opts.open ?? null,
-          close: opts.close ?? null
-        });
+          closed: !special,
+          ...special ? openingWindow(opts.open, opts.close, "--open / --close") : {},
+          ...opts.label !== void 0 ? { note: opts.label } : {}
+        };
+        const result = await client2.booking.addClosure(body);
         if (getJsonFlag4(cmd)) {
           printJson4(result);
           return;
         }
-        const time = result.open && result.close ? `${result.open} \u2013 ${result.close}` : "z\xE1rva";
+        const time = !result.closed && result.opensMin !== null && result.closesMin !== null ? `${clock(result.opensMin)} \u2013 ${clock(result.closesMin)}` : "z\xE1rva";
         process.stdout.write(
-          `Z\xE1r\xE1s/kiv\xE9tel hozz\xE1adva: #${result.id}  ${result.date}  ${time}${result.label ? `  (${result.label})` : ""}
+          `Z\xE1r\xE1s/kiv\xE9tel hozz\xE1adva: #${result.id}  ${result.date}  ${time}${result.note ? `  (${result.note})` : ""}
 `
         );
       } catch (err) {
@@ -7916,7 +7963,8 @@ ${fmtResource(result)}
         return;
       }
       process.stdout.write(
-        result.published ? "Foglal\xE1si oldal k\xF6zz\xE9t\xE9ve.\n" : "A k\xF6zz\xE9t\xE9tel sikertelen (ellen\u0151rizd az ellen\u0151rz\u0151list\xE1t: haszno booking status).\n"
+        result.published ? `Foglal\xE1si oldal k\xF6zz\xE9t\xE9ve.${result.publicUrl ? ` C\xEDm: ${result.publicUrl}` : ""}
+` : "A k\xF6zz\xE9t\xE9tel sikertelen (ellen\u0151rizd az ellen\u0151rz\u0151list\xE1t: haszno booking status).\n"
       );
     } catch (err) {
       handleError2(err);
@@ -7962,7 +8010,7 @@ ${fmtResource(result)}
         process.stdout.write(fmtAppointment(a) + "\n");
         if (a.customerPhone) process.stdout.write(`         Tel: ${a.customerPhone}
 `);
-        if (a.notes) process.stdout.write(`         Megjegyz\xE9s: ${a.notes}
+        if (a.note) process.stdout.write(`         Megjegyz\xE9s: ${a.note}
 `);
       }
     } catch (err) {
@@ -9713,6 +9761,20 @@ function print(text, json) {
   }
   process.stdout.write(JSON.stringify(parsed, null, json ? 0 : 2) + "\n");
 }
+var APPROVAL_HINT = "A k\xF3dot a bejelentkezett tulajdonos adja ki egy konkr\xE9t verzi\xF3ra, \xF6t percig \xE9rv\xE9nyes (https://docs.haszno.com). K\xF3d n\xE9lk\xFCl a tulajdonos maga teheti k\xF6zz\xE9 a v\xE1zlatot a szerkeszt\u0151ben: https://haszno.com/app/webshop/editor";
+async function approval(source, json) {
+  let code = "";
+  if (source === "-") code = await readSecret("J\xF3v\xE1hagy\xE1si k\xF3d: ");
+  else if (source.startsWith("@")) {
+    try {
+      code = readFileSync10(source.slice(1), "utf8").trim();
+    } catch {
+      failCli(`Nem olvashat\xF3: ${source.slice(1)}`, 2, { json });
+    }
+  } else failCli("A j\xF3v\xE1hagy\xE1si k\xF3dot ne \xEDrd a parancsba: --approval-code - (rejtett k\xE9rd\xE9s vagy standard bemenet) vagy @f\xE1jl.", 2, { json });
+  if (!code.startsWith("v2:")) failCli("Ez nem j\xF3v\xE1hagy\xE1si k\xF3d (v2: kezdet\u0171).", 2, { json, hint: APPROVAL_HINT });
+  return code;
+}
 function registerWebshopCommands(program2, opts, call) {
   const callTool = call ?? ((name, args) => callMcpTool(name, args, opts));
   const run2 = async (cmd, name, build) => {
@@ -9753,21 +9815,33 @@ function registerWebshopCommands(program2, opts, call) {
     baseVersion: o.baseVersion === void 0 ? void 0 : wholeNumber(o.baseVersion, "--base-version")
   })));
   webshop.command("validate").description("A v\xE1zlat ellen\u0151rz\xE9se (hib\xE1k \xE9s figyelmeztet\xE9sek)").option(...slugOpt).action((o, cmd) => run2(cmd, "haszno_webshop_validate", () => ({ slug: o.slug })));
-  webshop.command("preview").description("El\u0151n\xE9zeti link a v\xE1zlathoz").option("--page <page>", "melyik oldal").option(...slugOpt).action((o, cmd) => run2(cmd, "haszno_webshop_preview_url", () => ({ slug: o.slug, page: o.page })));
+  webshop.command("preview").description("A k\xF6zz\xE9tett webshop (vagy egy oldala) c\xEDme; a v\xE1zlatot a szerkeszt\u0151 mutatja").option("--page <page>", "melyik oldal").option(...slugOpt).action(async (o, cmd) => {
+    await run2(cmd, "haszno_webshop_preview_url", () => ({ slug: o.slug, page: o.page }));
+    if (!isJsonMode11(cmd) && !process.exitCode) {
+      process.stderr.write("Ez a k\xF6zz\xE9tett oldal, nem a v\xE1zlat. A v\xE1zlat itt l\xE1that\xF3: https://haszno.com/app/webshop/editor\n");
+    }
+  });
   webshop.command("undo").description("A v\xE1zlat visszal\xE9ptet\xE9se egy verzi\xF3val").option(...baseOpt).option(...slugOpt).action((o, cmd) => run2(cmd, "haszno_webshop_undo", () => ({
     slug: o.slug,
     baseVersion: o.baseVersion === void 0 ? void 0 : wholeNumber(o.baseVersion, "--base-version")
   })));
-  webshop.command("publish").description("A v\xE1zlat k\xF6zz\xE9t\xE9tele \u2014 a v\xE1s\xE1rl\xF3k ezt l\xE1tj\xE1k").option("--yes", "meger\u0151s\xEDt\xE9s").option(...slugOpt).action((o, cmd) => {
+  webshop.command("publish").description("A tulajdonos \xE1ltal j\xF3v\xE1hagyott v\xE1zlat k\xF6zz\xE9t\xE9tele \u2014 a v\xE1s\xE1rl\xF3k ezt l\xE1tj\xE1k").option("--webshop-id <id>", "a j\xF3v\xE1hagyott webshop azonos\xEDt\xF3ja").option("--expected-version <n>", "a j\xF3v\xE1hagyott v\xE1zlat verzi\xF3ja").option("--approval-code <forr\xE1s>", "a tulajdonos \xF6tperces k\xF3dja: - (rejtett k\xE9rd\xE9s vagy standard bemenet) vagy @f\xE1jl").option("--yes", "meger\u0151s\xEDt\xE9s").option("--slug <slug>", "r\xE9gi kapcsol\xF3, a k\xF6zz\xE9t\xE9telhez a --webshop-id kell").action(async (o, cmd) => {
+    const json = isJsonMode11(cmd);
     if (!o.yes) {
-      writeCliError(
-        "A k\xF6zz\xE9t\xE9tel \xE9les\xEDti a v\xE1zlatot. Add meg a --yes kapcsol\xF3t a meger\u0151s\xEDt\xE9shez.",
-        { json: isJsonMode11(cmd), code: "confirmation_required" }
-      );
+      writeCliError("A k\xF6zz\xE9t\xE9tel \xE9les\xEDti a v\xE1zlatot. Add meg a --yes kapcsol\xF3t a meger\u0151s\xEDt\xE9shez.", { json, code: "confirmation_required" });
       process.exitCode = 1;
       return;
     }
-    return run2(cmd, "haszno_webshop_publish", () => ({ slug: o.slug }));
+    const missing = [
+      o.webshopId === void 0 && "--webshop-id",
+      o.expectedVersion === void 0 && "--expected-version",
+      o.approvalCode === void 0 && "--approval-code"
+    ].filter(Boolean);
+    if (missing.length) failCli(`A k\xF6zz\xE9t\xE9telhez a tulajdonos j\xF3v\xE1hagy\xE1sa kell. Hi\xE1nyzik: ${missing.join(", ")}.`, 2, { json, code: "approval_required", hint: APPROVAL_HINT });
+    const webshopId = wholeFlag(o.webshopId, "--webshop-id");
+    const expectedVersion = wholeFlag(o.expectedVersion, "--expected-version");
+    const approvalCode = await approval(o.approvalCode, json);
+    return run2(cmd, "haszno_webshop_publish", () => ({ webshopId, expectedVersion, approvalCode }));
   });
   webshop.command("guide [section]").description("Az oldal\xE9p\xEDt\u0151 \xFAtmutat\xF3 (vagy egy fejezete)").action((section, _o, cmd) => run2(cmd, "haszno_site_builder_skill", () => ({ section })));
   webshop.command("tool <name>").description("B\xE1rmelyik haszno_webshop_* eszk\xF6z h\xEDv\xE1sa nyers argumentumokkal").option("--args <json>", "az argumentumok objektuma: JSON, @f\xE1jl vagy -", "{}").action((name, o, cmd) => {

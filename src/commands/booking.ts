@@ -35,7 +35,11 @@ import type {
   BookingTheme,
   BookingService,
   BookingResource,
-  BookingDayHours,
+  BookingExceptionInput,
+  BookingHoursRow,
+  BookingResourceInput,
+  BookingServiceInput,
+  BookingSetup,
   BookingAppointment,
 } from '../client/index.js'
 import { handleError, printJson } from './account.js'
@@ -68,21 +72,70 @@ function parseJson<T>(text: string, label: string): T {
 }
 
 function fmtService(s: BookingService): string {
-  const price = s.priceGross != null ? `${s.priceGross.toLocaleString('hu-HU')} Ft` : 'ár nincs'
+  const price = s.priceHuf ? `${s.priceHuf.toLocaleString('hu-HU')} Ft` : 'ár nincs'
   const active = s.active ? '' : ' [inaktív]'
   return `  #${String(s.id).padStart(4)}  ${s.name.padEnd(30)} ${String(s.durationMin).padStart(3)} perc  ${price}${active}`
 }
 
 function fmtResource(r: BookingResource): string {
   const active = r.active ? '' : ' [inaktív]'
-  return `  #${String(r.id).padStart(4)}  ${r.name}${active}${r.description ? `  — ${r.description}` : ''}`
+  return `  #${String(r.id).padStart(4)}  ${r.name}${active}`
 }
+
+const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+const DAY_LABELS = ['hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat', 'vasárnap']
+
+/** Appointments are stored in UTC; the shop's opening hours are Hungarian time, whatever this computer is set to. */
+const budapest = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Europe/Budapest', dateStyle: 'short', timeStyle: 'short' })
 
 function fmtAppointment(a: BookingAppointment): string {
   return (
-    `  ${a.date} ${a.startTime}–${a.endTime}  ${a.serviceName.padEnd(28)}  ` +
+    `  ${budapest(a.startsAt)}–${budapest(a.endsAt).slice(-5)}  ${a.serviceName.padEnd(28)}  ` +
     `${a.customerName}  ${a.status}`
   )
+}
+
+/** "09:30" → 570. Anything else ends the command with exit code 2. */
+function minutes(value: unknown, label: string): number {
+  const match = typeof value === 'string' ? /^(\d{1,2}):([0-5]\d)$/.exec(value) : null
+  const total = match ? Number(match[1]) * 60 + Number(match[2]) : NaN
+  if (!(total <= 24 * 60)) failCli(`${label}: az időt ÓÓ:PP formában add meg, pl. 09:00.`, 2)
+  return total
+}
+
+const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
+
+function openingWindow(open: unknown, close: unknown, label: string): { opensMin: number; closesMin: number } {
+  const opensMin = minutes(open, label)
+  const closesMin = minutes(close, label)
+  if (closesMin <= opensMin) failCli(`${label}: a zárás legyen később, mint a nyitás.`, 2)
+  return { opensMin, closesMin }
+}
+
+/** The rows the server stores, from `{ day, open, close }` items or from its own form (as `booking export` prints it). */
+function hoursRows(items: unknown[]): BookingHoursRow[] {
+  return items.flatMap((item) => {
+    const row = (item ?? {}) as { day?: string; open?: string | null; close?: string | null }
+    if (!('day' in row)) return [item as BookingHoursRow]
+    const weekday = DAYS.indexOf(String(row.day))
+    if (weekday < 0) failCli(`Ismeretlen nap: „${String(row.day)}”. Lehet: ${DAYS.join(', ')}.`, 2)
+    // Only an explicit null pair (or neither key) is a closed day: one missing time is a mistake, not a closure.
+    if (row.open == null && row.close == null) return []
+    return [{ weekday, ...openingWindow(row.open, row.close, String(row.day)) }]
+  })
+}
+
+const STEPS: { key: keyof BookingSetup['checklist']; label: string; next: string }[] = [
+  { key: 'hasPage', label: 'Foglalási oldal létrehozva', next: 'Hozd létre az oldalt: haszno booking apply <fájl> --yes, a fájlban { "page": { "name": "…", "preset": "salon|clinic|other" } }' },
+  { key: 'hasService', label: 'Van aktív szolgáltatás', next: 'Adj hozzá szolgáltatást: haszno booking service add --name <név> --duration <perc>' },
+  { key: 'hasResource', label: 'Van aktív erőforrás (munkatárs, helyiség)', next: 'Adj hozzá erőforrást: haszno booking resource add --name <név>' },
+  { key: 'hasHours', label: 'Nyitvatartás beállítva', next: 'Állítsd be a nyitvatartást: haszno booking hours set <fájl>' },
+  { key: 'published', label: 'Közzétéve', next: 'Tedd közzé: haszno booking publish --yes' },
+]
+
+/** The server ignores a resource description; say so instead of pretending that it was saved. */
+function warnDescription(given: string | undefined): void {
+  if (given !== undefined) process.stderr.write('Figyelem: az erőforrásnak nincs leírása a Hasznóban, a --description értéke nem lett elmentve.\n')
 }
 
 // ── Registration ──────────────────────────────────────────────────────────────
@@ -104,15 +157,13 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
           printJson({ checklist: setup.checklist, nextStep: setup.nextStep })
           return
         }
-        const published = setup.page.published ? 'közzétéve' : 'vázlat'
-        process.stdout.write(`Foglalási oldal állapota: ${published}\n\n`)
-        for (const item of setup.checklist) {
-          const mark = item.done ? '[x]' : '[ ]'
-          process.stdout.write(`  ${mark}  ${item.label}\n`)
-        }
-        if (setup.nextStep) {
-          process.stdout.write(`\nKövetkező lépés:\n  ${setup.nextStep}\n`)
-        }
+        const { checklist } = setup
+        const state = !checklist.hasPage ? 'még nincs létrehozva' : checklist.published ? 'közzétéve' : 'vázlat'
+        process.stdout.write(`Foglalási oldal állapota: ${state}\n\n`)
+        for (const { key, label } of STEPS) process.stdout.write(`  ${checklist[key] ? '[x]' : '[ ]'}  ${label}\n`)
+        const next = STEPS.find(({ key }) => !checklist[key])
+        if (next) process.stdout.write(`\nKövetkező lépés:\n  ${next.next}\n`)
+        else if (setup.page?.publicUrl) process.stdout.write(`\nCím: ${setup.page.publicUrl}\n`)
       } catch (err) {
         handleError(err)
       }
@@ -126,12 +177,13 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
     .action(async (_opts: Record<string, unknown>, _cmd: Command) => {
       try {
         const setup = await client.booking.getSetup()
-        // Export only the mutable parts (page, services, resources, hours, exceptions)
+        // What `apply` takes back; the exceptions are there for reading, `closure add` saves them.
+        const { page } = setup
         const exportPayload = {
-          theme: setup.page.theme,
+          ...(page ? { page: { name: page.name, slug: page.slug, preset: page.preset, settings: page.settings } } : {}),
           services: setup.services,
           resources: setup.resources,
-          hours: setup.hours,
+          ...(setup.hours.length ? { hours: setup.hours } : {}),
           exceptions: setup.exceptions,
         }
         printJson(exportPayload)
@@ -150,7 +202,16 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
     .action(async (source: string, opts: { dryRun?: boolean; yes?: boolean }, cmd: Command) => {
       try {
         const rawText = await readStdinOrFile(source)
-        const body = parseJson<Record<string, unknown>>(rawText, source)
+        const { theme, ...body } = parseJson<Record<string, unknown>>(rawText, source)
+        if (Array.isArray(body['hours'])) body['hours'] = hoursRows(body['hours'])
+        if (Array.isArray(body['exceptions']) && body['exceptions'].length) {
+          process.stderr.write('Figyelem: a zárásokat (exceptions) ez a parancs nem menti: haszno booking closure add\n')
+        }
+        // Exports made before 0.25 have the theme at the top, where the server does not look.
+        if (theme !== undefined) {
+          const page = (body['page'] ?? {}) as { settings?: Record<string, unknown> }
+          body['page'] = { ...page, settings: { theme, ...page.settings } }
+        }
 
         // --dry-run overrides --yes; without --yes it's always a dry run
         const dryRun = !!opts.dryRun || !opts.yes
@@ -294,11 +355,11 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
           return
         }
         try {
-          const body: Omit<BookingService, 'id' | 'active'> = {
+          const body: BookingServiceInput = {
             name: opts.name,
             durationMin,
-            priceGross: opts.price != null ? wholeFlag(opts.price, '--price') : null,
-            description: opts.description ?? null,
+            ...(opts.price !== undefined ? { priceHuf: wholeFlag(opts.price, '--price') } : {}),
+            ...(opts.description !== undefined ? { description: opts.description } : {}),
           }
           const result = await client.booking.createService(body)
           if (getJsonFlag(cmd)) {
@@ -339,7 +400,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
           process.exitCode = 2
           return
         }
-        const body: Partial<Omit<BookingService, 'id'>> = {}
+        const body: Partial<BookingServiceInput> = {}
         if (opts.name !== undefined) body.name = opts.name
         if (opts.duration !== undefined) {
           const dur = parseWhole(opts.duration)
@@ -350,7 +411,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
           }
           body.durationMin = dur
         }
-        if (opts.price !== undefined) body.priceGross = wholeFlag(opts.price, '--price')
+        if (opts.price !== undefined) body.priceHuf = wholeFlag(opts.price, '--price')
         if (opts.description !== undefined) body.description = opts.description
         if (opts.active !== undefined) body.active = opts.active
 
@@ -424,15 +485,12 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
     .command('add')
     .description('Új erőforrás hozzáadása')
     .requiredOption('--name <név>', 'Erőforrás neve')
-    .option('--description <szöveg>', 'Leírás')
+    .option('--description <szöveg>', 'Nem mentődik: az erőforrásnak nincs leírása')
     .action(
       async (opts: { name: string; description?: string }, cmd: Command) => {
         try {
-          const body: Omit<BookingResource, 'id' | 'active'> = {
-            name: opts.name,
-            description: opts.description ?? null,
-          }
-          const result = await client.booking.createResource(body)
+          const result = await client.booking.createResource({ name: opts.name })
+          warnDescription(opts.description)
           if (getJsonFlag(cmd)) {
             printJson(result)
             return
@@ -448,7 +506,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
     .command('update <id>')
     .description('Meglévő erőforrás módosítása')
     .option('--name <név>', 'Új neve')
-    .option('--description <szöveg>', 'Leírás')
+    .option('--description <szöveg>', 'Nem mentődik: az erőforrásnak nincs leírása')
     .option('--active', 'Aktiválás')
     .option('--no-active', 'Deaktiválás')
     .action(
@@ -463,9 +521,9 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
           process.exitCode = 2
           return
         }
-        const body: Partial<Omit<BookingResource, 'id'>> = {}
+        const body: Partial<BookingResourceInput> = {}
         if (opts.name !== undefined) body.name = opts.name
-        if (opts.description !== undefined) body.description = opts.description
+        warnDescription(opts.description)
         if (opts.active !== undefined) body.active = opts.active
 
         if (Object.keys(body).length === 0) {
@@ -519,35 +577,31 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
     .description(
       'Nyitvatartás teljes felülírása JSON fájlból vagy stdin-ről\n' +
         '  Formátum: { "hours": [{ "day": "mon", "open": "09:00", "close": "17:00" }, …] }\n' +
-        '  Zárva tartás jelzése: "open": null, "close": null',
+        '  Zárva tartás jelzése: "open": null, "close": null — a fel nem sorolt napok is zárva lesznek',
     )
     .action(async (source: string, _opts: Record<string, unknown>, cmd: Command) => {
       try {
         const rawText = await readStdinOrFile(source)
-        const parsed = parseJson<{ hours?: BookingDayHours[] } | BookingDayHours[]>(
-          rawText,
-          source,
-        )
-        const hoursArray: BookingDayHours[] = Array.isArray(parsed)
-          ? parsed
-          : (parsed.hours ?? (parsed as unknown as BookingDayHours[]))
-
+        const parsed = parseJson<{ hours?: unknown } | unknown[] | null>(rawText, source)
+        const hoursArray = Array.isArray(parsed) ? parsed : parsed?.hours
         if (!Array.isArray(hoursArray) || hoursArray.length === 0) {
           writeCliError('Érvénytelen formátum. Elvárt: { "hours": [...] } vagy [{ "day": ..., "open": ..., "close": ... }]',
             { code: 'invalid_input' })
           process.exitCode = 2
           return
         }
-        const result = await client.booking.setHours(hoursArray)
+        const result = await client.booking.setHours(hoursRows(hoursArray))
         if (getJsonFlag(cmd)) {
           printJson(result)
           return
         }
         process.stdout.write('Nyitvatartás beállítva:\n')
-        for (const h of Array.isArray(result) ? result : hoursArray) {
-          const time = h.open && h.close ? `${h.open} – ${h.close}` : 'zárva'
-          process.stdout.write(`  ${h.day.padEnd(4)}  ${time}\n`)
-        }
+        const general = result.filter((h) => h.resourceId == null)
+        DAY_LABELS.forEach((label, weekday) => {
+          const windows = general.filter((h) => h.weekday === weekday).map((h) => `${clock(h.opensMin)} – ${clock(h.closesMin)}`)
+          process.stdout.write(`  ${label.padEnd(9)}  ${windows.join(', ') || 'zárva'}\n`)
+        })
+        if (general.length < result.length) process.stdout.write(`  (+ ${result.length - general.length} külön sor erőforráshoz)\n`)
       } catch (err) {
         handleError(err)
       }
@@ -572,19 +626,25 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
         cmd: Command,
       ) => {
         try {
-          const result = await client.booking.addClosure({
+          const special = opts.open !== undefined || opts.close !== undefined
+          if (special && (opts.open === undefined || opts.close === undefined)) {
+            failCli('Különleges nyitvatartáshoz az --open és a --close is kell; egész napos záráshoz egyiket se add meg.', 2)
+          }
+          const body: BookingExceptionInput = {
             date: opts.date,
-            label: opts.label ?? null,
-            open: opts.open ?? null,
-            close: opts.close ?? null,
-          })
+            closed: !special,
+            ...(special ? openingWindow(opts.open, opts.close, '--open / --close') : {}),
+            ...(opts.label !== undefined ? { note: opts.label } : {}),
+          }
+          const result = await client.booking.addClosure(body)
           if (getJsonFlag(cmd)) {
             printJson(result)
             return
           }
-          const time = result.open && result.close ? `${result.open} – ${result.close}` : 'zárva'
+          const time = !result.closed && result.opensMin !== null && result.closesMin !== null
+            ? `${clock(result.opensMin)} – ${clock(result.closesMin)}` : 'zárva'
           process.stdout.write(
-            `Zárás/kivétel hozzáadva: #${result.id}  ${result.date}  ${time}${result.label ? `  (${result.label})` : ''}\n`,
+            `Zárás/kivétel hozzáadva: #${result.id}  ${result.date}  ${time}${result.note ? `  (${result.note})` : ''}\n`,
           )
         } catch (err) {
           handleError(err)
@@ -635,7 +695,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
         }
         process.stdout.write(
           result.published
-            ? 'Foglalási oldal közzétéve.\n'
+            ? `Foglalási oldal közzétéve.${result.publicUrl ? ` Cím: ${result.publicUrl}` : ''}\n`
             : 'A közzététel sikertelen (ellenőrizd az ellenőrzőlistát: haszno booking status).\n',
         )
       } catch (err) {
@@ -690,7 +750,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
         for (const a of appointments) {
           process.stdout.write(fmtAppointment(a) + '\n')
           if (a.customerPhone) process.stdout.write(`         Tel: ${a.customerPhone}\n`)
-          if (a.notes) process.stdout.write(`         Megjegyzés: ${a.notes}\n`)
+          if (a.note) process.stdout.write(`         Megjegyzés: ${a.note}\n`)
         }
       } catch (err) {
         handleError(err)

@@ -11,9 +11,9 @@
  *   haszno webshop batch --ops <json|@file|->   apply page ops in one save (the main write command)
  *   haszno webshop brand [--primary …]          brand colours, fonts, logo, design
  *   haszno webshop validate                     check the draft
- *   haszno webshop preview [--page <p>]         a preview link of the draft
+ *   haszno webshop preview [--page <p>]         the address of the published site
  *   haszno webshop undo                         step the draft back one version
- *   haszno webshop publish --yes                make the draft live
+ *   haszno webshop publish --webshop-id … --expected-version … --approval-code - --yes   publish what the owner approved
  *   haszno webshop guide [section]              the site builder guide
  *   haszno webshop tool <name> [--args <json>]  any haszno_webshop_* tool, raw
  *
@@ -24,7 +24,9 @@ import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import type { HttpOptions } from '../client/http.js'
 import { callMcpTool } from '../client/mcp.js'
-import { writeCliError } from '../client/cli-error.js'
+import { failCli, writeCliError } from '../client/cli-error.js'
+import { wholeFlag } from '../client/numbers.js'
+import { readSecret } from './account.js'
 import { registerStudioCommand } from './studio.js'
 
 export type ToolCaller = (name: string, args: Record<string, unknown>) => Promise<string>
@@ -68,6 +70,24 @@ function print(text: string, json: boolean): void {
     return
   }
   process.stdout.write(JSON.stringify(parsed, null, json ? 0 : 2) + '\n')
+}
+
+const APPROVAL_HINT = 'A kódot a bejelentkezett tulajdonos adja ki egy konkrét verzióra, öt percig érvényes (https://docs.haszno.com). ' +
+  'Kód nélkül a tulajdonos maga teheti közzé a vázlatot a szerkesztőben: https://haszno.com/app/webshop/editor'
+
+/** The code is as good as a signature, so it is taken only from where no history or process list keeps it. */
+async function approval(source: string, json: boolean): Promise<string> {
+  let code = ''
+  if (source === '-') code = await readSecret('Jóváhagyási kód: ')
+  else if (source.startsWith('@')) {
+    try {
+      code = readFileSync(source.slice(1), 'utf8').trim()
+    } catch {
+      failCli(`Nem olvasható: ${source.slice(1)}`, 2, { json })
+    }
+  } else failCli('A jóváhagyási kódot ne írd a parancsba: --approval-code - (rejtett kérdés vagy standard bemenet) vagy @fájl.', 2, { json })
+  if (!code.startsWith('v2:')) failCli('Ez nem jóváhagyási kód (v2: kezdetű).', 2, { json, hint: APPROVAL_HINT })
+  return code
 }
 
 export function registerWebshopCommands(program: Command, opts: HttpOptions, call?: ToolCaller): void {
@@ -144,8 +164,13 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
   webshop.command('validate').description('A vázlat ellenőrzése (hibák és figyelmeztetések)').option(...slugOpt)
     .action((o: { slug?: string }, cmd: Command) => run(cmd, 'haszno_webshop_validate', () => ({ slug: o.slug })))
 
-  webshop.command('preview').description('Előnézeti link a vázlathoz').option('--page <page>', 'melyik oldal').option(...slugOpt)
-    .action((o: { page?: string; slug?: string }, cmd: Command) => run(cmd, 'haszno_webshop_preview_url', () => ({ slug: o.slug, page: o.page })))
+  webshop.command('preview').description('A közzétett webshop (vagy egy oldala) címe; a vázlatot a szerkesztő mutatja').option('--page <page>', 'melyik oldal').option(...slugOpt)
+    .action(async (o: { page?: string; slug?: string }, cmd: Command) => {
+      await run(cmd, 'haszno_webshop_preview_url', () => ({ slug: o.slug, page: o.page }))
+      if (!isJsonMode(cmd) && !process.exitCode) {
+        process.stderr.write('Ez a közzétett oldal, nem a vázlat. A vázlat itt látható: https://haszno.com/app/webshop/editor\n')
+      }
+    })
 
   webshop.command('undo').description('A vázlat visszaléptetése egy verzióval').option(...baseOpt).option(...slugOpt)
     .action((o: { baseVersion?: string; slug?: string }, cmd: Command) =>
@@ -154,15 +179,27 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
         baseVersion: o.baseVersion === undefined ? undefined : wholeNumber(o.baseVersion, '--base-version'),
       })))
 
-  webshop.command('publish').description('A vázlat közzététele — a vásárlók ezt látják').option('--yes', 'megerősítés').option(...slugOpt)
-    .action((o: { yes?: boolean; slug?: string }, cmd: Command) => {
+  webshop.command('publish').description('A tulajdonos által jóváhagyott vázlat közzététele — a vásárlók ezt látják')
+    .option('--webshop-id <id>', 'a jóváhagyott webshop azonosítója')
+    .option('--expected-version <n>', 'a jóváhagyott vázlat verziója')
+    .option('--approval-code <forrás>', 'a tulajdonos ötperces kódja: - (rejtett kérdés vagy standard bemenet) vagy @fájl')
+    .option('--yes', 'megerősítés')
+    .option('--slug <slug>', 'régi kapcsoló, a közzétételhez a --webshop-id kell')
+    .action(async (o: { webshopId?: string; expectedVersion?: string; approvalCode?: string; yes?: boolean }, cmd: Command) => {
+      const json = isJsonMode(cmd)
       if (!o.yes) {
-        writeCliError('A közzététel élesíti a vázlatot. Add meg a --yes kapcsolót a megerősítéshez.',
-          { json: isJsonMode(cmd), code: 'confirmation_required' })
+        writeCliError('A közzététel élesíti a vázlatot. Add meg a --yes kapcsolót a megerősítéshez.', { json, code: 'confirmation_required' })
         process.exitCode = 1
         return
       }
-      return run(cmd, 'haszno_webshop_publish', () => ({ slug: o.slug }))
+      const missing = [
+        o.webshopId === undefined && '--webshop-id', o.expectedVersion === undefined && '--expected-version', o.approvalCode === undefined && '--approval-code',
+      ].filter(Boolean)
+      if (missing.length) failCli(`A közzétételhez a tulajdonos jóváhagyása kell. Hiányzik: ${missing.join(', ')}.`, 2, { json, code: 'approval_required', hint: APPROVAL_HINT })
+      const webshopId = wholeFlag(o.webshopId!, '--webshop-id')
+      const expectedVersion = wholeFlag(o.expectedVersion!, '--expected-version')
+      const approvalCode = await approval(o.approvalCode!, json)
+      return run(cmd, 'haszno_webshop_publish', () => ({ webshopId, expectedVersion, approvalCode }))
     })
 
   webshop.command('guide [section]').description('Az oldalépítő útmutató (vagy egy fejezete)')

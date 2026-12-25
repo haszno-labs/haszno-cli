@@ -79,7 +79,10 @@ import type {
   BookingTheme,
   BookingService,
   BookingResource,
-  BookingDayHours,
+  BookingHoursRow,
+  BookingServiceInput,
+  BookingResourceInput,
+  BookingExceptionInput,
   BookingException,
   BookingSetup,
   BookingApplyResult,
@@ -352,16 +355,16 @@ export interface HasznoClient {
     applySetup(body: Record<string, unknown>, dryRun?: boolean): Promise<BookingApplyResult>
     setTheme(partial: BookingTheme): Promise<BookingTheme>
     listServices(): Promise<BookingService[]>
-    createService(body: Omit<BookingService, 'id' | 'active'>): Promise<BookingService>
-    updateService(id: number, body: Partial<Omit<BookingService, 'id'>>): Promise<BookingService>
-    deleteService(id: number): Promise<{ deleted: boolean }>
+    createService(body: BookingServiceInput): Promise<BookingService>
+    updateService(id: number, body: Partial<BookingServiceInput>): Promise<BookingService>
+    deleteService(id: number): Promise<{ ok: boolean }>
     listResources(): Promise<BookingResource[]>
-    createResource(body: Omit<BookingResource, 'id' | 'active'>): Promise<BookingResource>
-    updateResource(id: number, body: Partial<Omit<BookingResource, 'id'>>): Promise<BookingResource>
-    deleteResource(id: number): Promise<{ deleted: boolean }>
-    setHours(hours: BookingDayHours[]): Promise<BookingDayHours[]>
-    addClosure(body: Omit<BookingException, 'id'>): Promise<BookingException>
-    removeClosure(id: number): Promise<{ deleted: boolean }>
+    createResource(body: BookingResourceInput): Promise<BookingResource>
+    updateResource(id: number, body: Partial<BookingResourceInput>): Promise<BookingResource>
+    deleteResource(id: number): Promise<{ ok: boolean }>
+    setHours(rows: BookingHoursRow[]): Promise<BookingHoursRow[]>
+    addClosure(body: BookingExceptionInput): Promise<BookingException>
+    removeClosure(id: number): Promise<{ ok: boolean }>
     publish(published: boolean): Promise<BookingPublishResult>
     listAppointments(params: { from: string; to: string }): Promise<BookingAppointment[]>
   }
@@ -633,27 +636,28 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       getSetup: () => get('/api/agent/booking/setup', o),
       applySetup: (body: Record<string, unknown>, dryRun?: boolean) =>
         put('/api/agent/booking/setup', dryRun ? { ...body, dryRun: true } : body, o),
-      setTheme: (partial: BookingTheme) => put('/api/agent/booking/theme', partial, o),
-      listServices: () => get('/api/agent/booking/services', o),
-      createService: (body: Omit<BookingService, 'id' | 'active'>) =>
+      setTheme: async (partial: BookingTheme) => (await put<{ theme: BookingTheme }>('/api/agent/booking/theme', partial, o)).theme,
+      listServices: async () => (await get<{ services: BookingService[] }>('/api/agent/booking/services', o)).services,
+      createService: (body: BookingServiceInput) =>
         post('/api/agent/booking/services', body, o),
-      updateService: (id: number, body: Partial<Omit<BookingService, 'id'>>) =>
+      updateService: (id: number, body: Partial<BookingServiceInput>) =>
         patch(`/api/agent/booking/services/${id}`, body, o),
       deleteService: (id: number) => del(`/api/agent/booking/services/${id}`, o),
-      listResources: () => get('/api/agent/booking/resources', o),
-      createResource: (body: Omit<BookingResource, 'id' | 'active'>) =>
+      listResources: async () => (await get<{ resources: BookingResource[] }>('/api/agent/booking/resources', o)).resources,
+      createResource: (body: BookingResourceInput) =>
         post('/api/agent/booking/resources', body, o),
-      updateResource: (id: number, body: Partial<Omit<BookingResource, 'id'>>) =>
+      updateResource: (id: number, body: Partial<BookingResourceInput>) =>
         patch(`/api/agent/booking/resources/${id}`, body, o),
       deleteResource: (id: number) => del(`/api/agent/booking/resources/${id}`, o),
-      setHours: (hours: BookingDayHours[]) => put('/api/agent/booking/hours', { hours }, o),
-      addClosure: (body: Omit<BookingException, 'id'>) =>
+      setHours: async (rows: BookingHoursRow[]) =>
+        (await put<{ hours: BookingHoursRow[] }>('/api/agent/booking/hours', { rows }, o)).hours,
+      addClosure: (body: BookingExceptionInput) =>
         post('/api/agent/booking/exceptions', body, o),
       removeClosure: (id: number) => del(`/api/agent/booking/exceptions/${id}`, o),
       publish: (published: boolean) =>
         post('/api/agent/booking/publish', { published }, o),
-      listAppointments: (params: { from: string; to: string }) =>
-        get(`/api/agent/booking/appointments?from=${encodeURIComponent(params.from)}&to=${encodeURIComponent(params.to)}`, o),
+      listAppointments: async (params: { from: string; to: string }) =>
+        (await get<{ appointments: BookingAppointment[] }>(`/api/agent/booking/appointments?from=${encodeURIComponent(params.from)}&to=${encodeURIComponent(params.to)}`, o)).appointments,
     },
 
     repo: {
