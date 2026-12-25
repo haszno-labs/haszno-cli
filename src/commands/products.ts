@@ -13,7 +13,8 @@
  *
  * Exit codes: 0 OK, 1 runtime error, 2 usage/validation error.
  */
-import { failCli, writeCliError } from '../client/cli-error.js'
+import { parseWhole, wholeFlag } from '../client/numbers.js'
+import { declined, failCli, writeCliError } from '../client/cli-error.js'
 import readline from 'node:readline'
 import type { Command } from 'commander'
 import type { HasznoClient, Product } from '../client/index.js'
@@ -59,6 +60,7 @@ function statusLabel(p: Product): string {
 
 /** Prompt the user on stderr; resolve true only on "y". */
 export async function askConfirm(question: string): Promise<boolean> {
+  if (!process.stdin.isTTY) return false
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr })
   return new Promise<boolean>((resolve) => {
     rl.question(`${question} [y/N] `, (answer) => {
@@ -172,9 +174,9 @@ export interface UpdateOpts {
 
 export async function cmdUpdate(client: HasznoClient, id: number, opts: UpdateOpts): Promise<void> {
   const body: { marketMinGross?: number | null; marketShop?: string | null; priceGross?: number } = {}
-  if (opts.marketMin !== undefined) body.marketMinGross = opts.marketMin === 'null' ? null : Number(opts.marketMin)
+  if (opts.marketMin !== undefined) body.marketMinGross = opts.marketMin === 'null' ? null : wholeFlag(opts.marketMin, '--market-min')
   if (opts.marketShop !== undefined) body.marketShop = opts.marketShop === 'null' ? null : opts.marketShop
-  if (opts.price !== undefined) body.priceGross = Number(opts.price)
+  if (opts.price !== undefined) body.priceGross = wholeFlag(opts.price, '--price')
 
   if (Object.keys(body).length === 0) {
     writeCliError('Legalább egy mezőt meg kell adni: --market-min, --market-shop vagy --price', { code: 'invalid_input' })
@@ -185,7 +187,7 @@ export async function cmdUpdate(client: HasznoClient, id: number, opts: UpdateOp
   if (!opts.yes) {
     const confirmFn = opts.confirm ?? (() => askConfirm(`Frissíti a termék #${id} adatait?`))
     const ok = await confirmFn()
-    if (!ok) { console.log('Megszakítva.'); return }
+    if (!ok) { declined(opts.json === true, opts.confirm !== undefined || process.stdin.isTTY === true); return }
   }
 
   const updated = await client.products.update(id, body)
@@ -223,7 +225,7 @@ export async function cmdListing(client: HasznoClient, id: number, opts: Listing
   if (!opts.yes) {
     const confirmFn = opts.confirm ?? (() => askConfirm(`Termék #${id}: ${action}?`))
     const ok = await confirmFn()
-    if (!ok) { console.log('Megszakítva.'); return }
+    if (!ok) { declined(opts.json === true, opts.confirm !== undefined || process.stdin.isTTY === true); return }
   }
 
   const updated = await client.products.setListing(id, { listed })
@@ -244,15 +246,17 @@ export interface ApplyPricesOpts {
 }
 
 export async function cmdApplyPrices(client: HasznoClient, opts: ApplyPricesOpts): Promise<void> {
-  const ids = opts.ids
-    ? opts.ids.split(',').map(x => Number(x.trim())).filter(n => Number.isFinite(n) && n > 0)
-    : undefined
+  const ids = opts.ids === undefined ? undefined : opts.ids.split(',').filter(x => x.trim()).map(parseWhole)
+  // A dropped or empty id must never widen the change to every product.
+  if (ids && (!ids.length || ids.some(id => !(id > 0)))) {
+    failCli('Érvénytelen --ids: pozitív egész számokat adj meg, vesszővel elválasztva, például 12,34.', 2)
+  }
   const scope = ids ? `${ids.length} db kiválasztott termék` : 'összes termék'
 
   if (!opts.yes) {
     const confirmFn = opts.confirm ?? (() => askConfirm(`Alkalmazza az ajánlott árakat (${scope})?`))
     const ok = await confirmFn()
-    if (!ok) { console.log('Megszakítva.'); return }
+    if (!ok) { declined(opts.json === true, opts.confirm !== undefined || process.stdin.isTTY === true); return }
   }
 
   const result = await client.products.applyPrices(ids ? { ids } : undefined)
@@ -274,7 +278,7 @@ export async function cmdDescribe(client: HasznoClient, id: number, opts: Descri
   if (!opts.yes) {
     const confirmFn = opts.confirm ?? (() => askConfirm(`AI termékleírás generálása (termék #${id})?`))
     const ok = await confirmFn()
-    if (!ok) { console.log('Megszakítva.'); return }
+    if (!ok) { declined(opts.json === true, opts.confirm !== undefined || process.stdin.isTTY === true); return }
   }
 
   const result = await client.products.generateAiDescription(id)

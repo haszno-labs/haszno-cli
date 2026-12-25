@@ -17,7 +17,8 @@
  *   1  runtime error (API failure, etc.)
  *   2  usage error / validation failure
  */
-import { exitCli, failCli, writeCliError } from '../client/cli-error.js'
+import { wholeOption } from '../client/numbers.js'
+import { declined, exitCli, failCli } from '../client/cli-error.js'
 import { Command } from 'commander'
 import type { HasznoClient, RecommendationItem, Recommendations } from '../client/index.js'
 import * as readline from 'node:readline'
@@ -78,7 +79,7 @@ function buildListCommand(rootProgram: Command, client: HasznoClient): Command {
     .description('AI-termékötlet lista pontszám-részletezővel (csak olvasás)')
     .option('--min-score <n>', 'minimális trendpontszám szűrő (0–100)', parseFloat)
     .option('--supplier <name>', 'szűrés beszállítóra (részleges egyezés, kis/nagybetű-érzéketlen)')
-    .option('--limit <n>', 'maximálisan megjelenített tételek száma', parseInt)
+    .option('--limit <n>', 'maximálisan megjelenített tételek száma', wholeOption)
     .action(async (opts: { minScore?: number; supplier?: string; limit?: number }) => {
       const json = isJson(rootProgram)
 
@@ -185,15 +186,10 @@ function buildFillKeywordsCommand(rootProgram: Command, client: HasznoClient): C
         ? true
         : json
           ? false // --json mode: writes must be explicit → reject
-          : await confirm('Kulcsszófrissítés elindítása AI-jal? Ez valódi API-hívást kezdeményez.')
+          : process.stdin.isTTY === true && await confirm('Kulcsszófrissítés elindítása AI-jal? Ez valódi API-hívást kezdeményez.')
 
       if (!confirmed) {
-        const msg = 'Megszakítva. Használd a --yes kapcsolót a megerősítéshez.'
-        if (json) {
-          writeCliError(msg, { json, code: 'confirmation_required' })
-        } else {
-          console.log(msg)
-        }
+        declined(json, !json && process.stdin.isTTY === true)
         exitCli(0)
       }
 

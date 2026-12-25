@@ -31,6 +31,8 @@ import { registerProductsCommands } from './commands/products.js'
 import { registerProposalsCommands } from './commands/proposals.js'
 import { registerRulesCommands } from './commands/rules.js'
 import { registerOrdersCommands } from './commands/orders.js'
+import { registerStoresCommands } from './commands/stores.js'
+import { registerRestockCommands } from './commands/restock.js'
 import { registerIdeasCommands } from './commands/ideas.js'
 import { registerGoogleCommands } from './commands/google.js'
 import { registerFeedsCommands } from './commands/feeds.js'
@@ -106,7 +108,9 @@ registerCatalogCommands(program, client)
 registerProductsCommands(program, client)
 registerProposalsCommands(program, client)
 registerRulesCommands(program, client)
-registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedOpts, retry: false }) })
+registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedOpts, retry: false }), httpOpts: sharedOpts })
+registerStoresCommands(program, sharedOpts)
+registerRestockCommands(program, sharedOpts)
 registerIdeasCommands(program, client)
 registerFeedsCommands(program, client)
 registerAccountCommands(program, client, { httpOpts: sharedOpts })

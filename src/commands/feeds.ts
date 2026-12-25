@@ -10,6 +10,7 @@
  *   haszno feeds urls [--fetch]
  *     Show the shop's own (secret) product feed URLs; with --fetch also print their content.
  */
+import { parseWhole } from '../client/numbers.js'
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { InvalidArgumentError, type Command } from 'commander'
@@ -181,7 +182,7 @@ export function registerFeedsCommands(program: Command, client: HasznoClient): v
       '--supplier <id>',
       'Szállító azonosítója (egész szám)',
       (v: string) => {
-        const n = parseInt(v, 10)
+        const n = parseWhole(v)
         if (isNaN(n) || n <= 0)
           throw new InvalidArgumentError(
             `Érvénytelen szállító azonosító: "${v}". Pozitív egész szám szükséges.`,

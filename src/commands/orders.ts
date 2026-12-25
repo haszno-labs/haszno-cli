@@ -7,6 +7,7 @@
  *   haszno orders show <id>             show one order with items and event log
  *   haszno orders ship <id>             mark an order as shipped (write, requires --yes)
  *   haszno orders demo                  create a demo order (demo mode only, requires --yes)
+ *   haszno orders late [--all]          orders the supplier has not dispatched in time (read-only)
  *   haszno orders watch [--interval s]  print new orders as they arrive (read-only)
  *
  * Exit codes:
@@ -14,10 +15,15 @@
  *   1  runtime error (API error, order not found, …)
  *   2  usage error (missing required argument, bad flag value, …)
  */
-import { exitCli, failCli, redactSecrets } from '../client/cli-error.js'
+import { declined, exitCli, failCli, redactSecrets } from '../client/cli-error.js'
 import { HasznoApiError } from '../client/error.js'
 import { stripVTControlCharacters } from 'node:util'
 import { Command } from 'commander'
+import type { HttpOptions } from '../client/http.js'
+import { mcpJson } from '../client/mcp-json.js'
+import { parseWhole } from '../client/numbers.js'
+import { clean, printJson, printLines, requireLogin, table } from '../client/text.js'
+import { localDateTime } from '../client/time.js'
 import type { HasznoClient, Order } from '../client/index.js'
 
 // ---- helpers ----------------------------------------------------------------
@@ -33,8 +39,9 @@ function isJsonMode(cmd: Command): boolean {
   return false
 }
 
+/** Order amounts are whole forints. */
 function fmt(n: number): string {
-  return `${(n / 100).toFixed(0)} Ft`
+  return `${n.toLocaleString('hu-HU')} Ft`
 }
 
 function statusEmoji(status: Order['status']): string {
@@ -60,9 +67,9 @@ function printOrdersTable(orders: Order[]): void {
   const header = ['ID', 'Külső ID', 'Vevő', 'Állapot', 'Összeg', 'Dátum']
   const rows = orders.map((o) => [
     String(o.id),
-    o.externalId,
-    o.customerName,
-    `${statusEmoji(o.status)} ${o.status}`,
+    safe(o.externalId),
+    safe(o.customerName),
+    `${statusEmoji(o.status)} ${safe(o.status)}`,
     fmt(o.totalGross),
     new Date(o.createdAt).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' }),
   ])
@@ -77,27 +84,28 @@ function printOrdersTable(orders: Order[]): void {
 
 function printOrderDetail(o: Order): void {
   console.log(`\nRendelés #${o.id}`)
-  console.log(`  Külső ID:      ${o.externalId}`)
-  console.log(`  Vevő:          ${o.customerName}`)
-  console.log(`  Cím:           ${o.address}`)
-  console.log(`  Állapot:       ${statusEmoji(o.status)} ${o.status}`)
-  if (o.supplierOrderId) console.log(`  Szállítói ID:  ${o.supplierOrderId}`)
-  if (o.trackingNumber) console.log(`  Tracking:      ${o.trackingNumber}`)
+  console.log(`  Külső ID:      ${safe(o.externalId)}`)
+  console.log(`  Vevő:          ${safe(o.customerName)}`)
+  if (o.address) console.log(`  Cím:           ${safe(o.address)}`)
+  console.log(`  Állapot:       ${statusEmoji(o.status)} ${safe(o.status)}`)
+  if (o.supplierOrderId) console.log(`  Szállítói ID:  ${safe(o.supplierOrderId)}`)
+  if (o.trackingNumber) console.log(`  Tracking:      ${safe(o.trackingNumber)}`)
   console.log(`  Összeg:        ${fmt(o.totalGross)}`)
   console.log(`  Létrehozva:    ${new Date(o.createdAt).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' })}`)
 
   if (o.items.length > 0) {
     console.log('\n  Tételek:')
     for (const item of o.items) {
-      console.log(`    - ${item.name} (SKU: ${item.sku})  ${item.qty} db  × ${fmt(item.priceGross)}`)
+      console.log(`    - ${safe(item.name)} (SKU: ${safe(item.sku)})  ${item.qty} db  × ${fmt(item.priceGross)}`)
     }
   }
 
-  if (o.events.length > 0) {
+  // The agent API leaves the address and the event log out.
+  if (o.events?.length) {
     console.log('\n  Eseménynapló:')
     for (const ev of o.events) {
       const ts = new Date(ev.at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' })
-      console.log(`    [${ts}] ${ev.text}`)
+      console.log(`    [${ts}] ${safe(ev.text)}`)
     }
   }
   console.log()
@@ -192,7 +200,32 @@ async function watchOrders(client: HasznoClient, intervalMs: number, json: boole
   }
 }
 
+// ---- late -------------------------------------------------------------------
+
+/** GET /api/orders/dispatch-delay/alerts. No customer data. */
+interface DelayAlert {
+  id: number; orderId: number; externalId: string; supplierName: string | null; forwardedAt: string; deadlineHours: number
+  resolved: boolean; reroutedSupplierId: number | null
+}
+
+function lateLines(alerts: DelayAlert[], all: boolean, now: number): string[] {
+  if (!alerts.length) return [all ? 'Még nem volt késő feladás.' : 'Nincs késő feladás: minden továbbított rendelésnél rendben van a határidő.']
+  return [
+    ...table(['Rendelés', 'Külső ID', 'Beszállító', 'Továbbítva', 'Határidő', 'Állapot'], alerts.map((a) => {
+      const late = Math.floor((now - Date.parse(a.forwardedAt)) / 3_600_000) - a.deadlineHours
+      return [
+        `#${a.orderId}`, clean(a.externalId), clean(a.supplierName) || '–', localDateTime(new Date(a.forwardedAt)), `${a.deadlineHours} óra`,
+        a.resolved ? 'lezárva' : `${late > 48 ? `${Math.floor(late / 24)} napja` : `${Math.max(late, 0)} órája`} késik${a.reroutedSupplierId ? ', átirányítva másik beszállítóhoz' : ''}`,
+      ]
+    })), '',
+    `Egy rendelés részletei: haszno orders show ${alerts[0]!.orderId}`,
+    'Kérdezd meg a beszállítót, vagy zárd le a riasztást: https://haszno.com/app/rendelesek',
+  ]
+}
+
 export interface OrdersOptions {
+  /** Connection of the commands that call a route directly. */
+  httpOpts?: HttpOptions
   /** A client that sends each request once, so that `watch` controls the back-off itself. */
   watchClient?: HasznoClient
   sleep?: typeof abortableSleep
@@ -206,7 +239,7 @@ const VALID_STATUSES: ValidStatus[] = ['received', 'forwarded', 'shipped', 'erro
 export function registerOrdersCommands(
   program: Command,
   client: HasznoClient,
-  { watchClient = client, sleep = abortableSleep }: OrdersOptions = {},
+  { watchClient = client, sleep = abortableSleep, httpOpts = {} }: OrdersOptions = {},
 ): void {
   const orders = program
     .command('orders')
@@ -215,7 +248,7 @@ export function registerOrdersCommands(
   // ── orders list ────────────────────────────────────────────────────────────
   orders
     .command('list')
-    .description('Az utolsó 50 rendelés listázása')
+    .description('A legutóbbi rendelések listázása (bolt-tokennel 20, API-kulccsal 50)')
     .option(
       '--status <állapot>',
       `Szűrés állapotra (${VALID_STATUSES.join(', ')})`,
@@ -240,6 +273,25 @@ export function registerOrdersCommands(
       }
     })
 
+  // ── orders late ────────────────────────────────────────────────────────────
+  orders
+    .command('late')
+    .description('Késő feladások: továbbított rendelések, amelyeket a beszállító nem adott fel határidőre')
+    .option('--all', 'A lezárt riasztások is')
+    .action(async (opts: { all?: boolean }, cmd: Command) => {
+      const json = isJsonMode(cmd)
+      requireLogin(httpOpts, json)
+      let alerts: DelayAlert[]
+      try {
+        // The route itself opens only to a browser session; the hosted tool reads it with the key.
+        alerts = await mcpJson('haszno_list_dispatch_delay_alerts', { status: opts.all ? 'all' : 'open' }, httpOpts)
+      } catch (err) {
+        return failCli(err, 1, { json })
+      }
+      if (json) printJson(alerts)
+      else printLines(lateLines(alerts, opts.all === true, Date.now()))
+    })
+
   // ── orders watch ───────────────────────────────────────────────────────────
   orders
     .command('watch')
@@ -258,7 +310,7 @@ export function registerOrdersCommands(
     .command('show <id>')
     .description('Egy rendelés részletes adatai tételekkel és eseménynaplóval')
     .action(async (idStr: string, _opts: unknown, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id) || id <= 0) {
         failCli('Hiba: az <id> egész szám kell legyen.', 2)
       }
@@ -270,7 +322,7 @@ export function registerOrdersCommands(
       }
       const order = list.find((o) => o.id === id)
       if (!order) {
-        failCli(`Hiba: a #${id} rendelés nem található.`, 1)
+        failCli(`Hiba: a #${id} rendelés nem található a legutóbbi ${list.length} rendelés között.`, 1, { code: 'not_found', hint: 'A régebbi rendeléseket itt találod: https://haszno.com/app/rendelesek' })
       }
       if (isJsonMode(cmd)) {
         process.stdout.write(JSON.stringify(order, null, 2) + '\n')
@@ -285,14 +337,14 @@ export function registerOrdersCommands(
     .description('Rendelés megjelölése szállítottként (írás — szükséges: --yes)')
     .option('--yes', 'Megerősítés kihagyása')
     .action(async (idStr: string, opts: { yes?: boolean }, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id) || id <= 0) {
         failCli('Hiba: az <id> egész szám kell legyen.', 2)
       }
       if (!opts.yes) {
         const ok = await interactiveConfirm(`Biztosan szállítottként jelöled a #${id} rendelést?`)
         if (!ok) {
-          console.log('Megszakítva.')
+          declined(isJsonMode(cmd))
           exitCli(0)
         }
       }
@@ -318,7 +370,7 @@ export function registerOrdersCommands(
       if (!opts.yes) {
         const ok = await interactiveConfirm('Demo rendelést hozol létre. Folytatod?')
         if (!ok) {
-          console.log('Megszakítva.')
+          declined(isJsonMode(cmd))
           exitCli(0)
         }
       }

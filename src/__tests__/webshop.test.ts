@@ -3,6 +3,9 @@
  * caller must send the shop token as Bearer and surface a tool error. No live network calls.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Command } from 'commander'
 import { registerWebshopCommands } from '../commands/webshop.js'
 import { callMcpTool, McpToolError } from '../client/mcp.js'
@@ -68,11 +71,50 @@ describe('haszno webshop commands → MCP tools', () => {
     ])
   })
 
-  it('publish needs --yes', async () => {
-    expect(await runCli(['webshop', 'publish'])).toEqual([])
-    expect(process.exitCode).toBe(1)
-    process.exitCode = 0
-    expect(await runCli(['webshop', 'publish', '--yes'])).toEqual([{ name: 'haszno_webshop_publish', args: {} }])
+  describe('publish', () => {
+    const code = 'v2:private-code'
+    const approved = ['webshop', 'publish', '--webshop-id', '4', '--expected-version', '42']
+    const file = join(mkdtempSync(join(tmpdir(), 'haszno-approval-')), 'code')
+    writeFileSync(file, `${code}\n`)
+    /** The exit code of a command that ends itself, and the calls it made before. */
+    const refused = async (argv: string[]) => {
+      const call = vi.fn()
+      vi.spyOn(process, 'exit').mockImplementation((n) => { throw new Error(`exit ${n}`) })
+      const program = new Command().option('--json').exitOverride()
+      registerWebshopCommands(program, {}, call)
+      await expect(program.parseAsync(['node', 'haszno', ...argv])).rejects.toThrow('exit 2')
+      expect(call).not.toHaveBeenCalled()
+      return err.join('')
+    }
+
+    it('needs --yes', async () => {
+      expect(await runCli([...approved, '--approval-code', `@${file}`])).toEqual([])
+      expect(process.exitCode).toBe(1)
+    })
+
+    it('sends the version and the code that the owner approved', async () => {
+      expect(await runCli([...approved, '--approval-code', `@${file}`, '--yes']))
+        .toEqual([{ name: 'haszno_webshop_publish', args: { webshopId: 4, expectedVersion: 42, approvalCode: code } }])
+      expect(out.join('') + err.join('')).not.toContain(code)
+    })
+
+    it('says where the approval comes from when it is missing, also for the old form', async () => {
+      const text = await refused(['--json', 'webshop', 'publish', '--slug', 'pekseg', '--yes'])
+      expect(JSON.parse(text)).toMatchObject({ code: 'approval_required', hint: expect.stringContaining('tulajdonos') })
+      expect(text).toContain('--webshop-id, --expected-version, --approval-code')
+    })
+
+    it('does not take the code from the command line, and does not repeat it', async () => {
+      expect(await refused([...approved, '--approval-code', code, '--yes'])).not.toContain(code)
+    })
+  })
+
+  it('preview says that the address shows the published site', async () => {
+    expect(await runCli(['webshop', 'preview', '--page', 'rolunk'])).toEqual([{ name: 'haszno_webshop_preview_url', args: { page: 'rolunk' } }])
+    expect(err.join('')).toContain('nem a vázlat')
+    err.length = 0
+    await runCli(['--json', 'webshop', 'preview'])
+    expect(err).toEqual([])
   })
 
   it('tool calls only haszno_webshop_* tools', async () => {

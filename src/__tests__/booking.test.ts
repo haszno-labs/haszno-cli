@@ -46,7 +46,7 @@ describe('booking — shop-token client HTTP contract', () => {
   })
 
   it('getSetup() → GET /api/agent/booking/setup with Bearer', async () => {
-    const { fn, calls } = makeFetch(200, { page: { published: false, theme: {} }, services: [], resources: [], hours: [], exceptions: [], checklist: [], nextStep: null })
+    const { fn, calls } = makeFetch(200, { page: { published: false, theme: {} }, services: [], resources: [], hours: [], exceptions: [], checklist: { hasPage: true, hasService: false, hasResource: false, hasHours: false, published: false }, nextStep: '' })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
     await client.booking.getSetup()
     expect(calls).toHaveLength(1)
@@ -74,9 +74,9 @@ describe('booking — shop-token client HTTP contract', () => {
   })
 
   it('setTheme(partial) → PUT /api/agent/booking/theme with partial body', async () => {
-    const { fn, calls } = makeFetch(200, { accent: '#12b5a0', background: 'light' })
+    const { fn, calls } = makeFetch(200, { theme: { accent: '#12b5a0', background: 'light' } })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
-    await client.booking.setTheme({ accent: '#12b5a0', background: 'light' })
+    expect(await client.booking.setTheme({ accent: '#12b5a0', background: 'light' })).toEqual({ accent: '#12b5a0', background: 'light' })
     expect(calls[0].init.method).toBe('PUT')
     expect(calls[0].url).toContain('/api/agent/booking/theme')
     const sent = JSON.parse(calls[0].init.body as string)
@@ -85,26 +85,27 @@ describe('booking — shop-token client HTTP contract', () => {
   })
 
   it('listServices() → GET /api/agent/booking/services', async () => {
-    const { fn, calls } = makeFetch(200, [])
+    const { fn, calls } = makeFetch(200, { services: [{ id: 1 }] })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
-    await client.booking.listServices()
+    expect(await client.booking.listServices()).toEqual([{ id: 1 }])
     expect(calls[0].init.method).toBe('GET')
     expect(calls[0].url).toContain('/api/agent/booking/services')
   })
 
   it('createService(body) → POST /api/agent/booking/services', async () => {
-    const { fn, calls } = makeFetch(201, { id: 1, name: 'Teszt', durationMin: 60, priceGross: 5000, description: null, active: true })
+    const { fn, calls } = makeFetch(201, { id: 1, name: 'Teszt', durationMin: 60, priceHuf: 5000, description: null, active: true })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
-    await client.booking.createService({ name: 'Teszt', durationMin: 60, priceGross: 5000, description: null })
+    await client.booking.createService({ name: 'Teszt', durationMin: 60, priceHuf: 5000 })
     expect(calls[0].init.method).toBe('POST')
     expect(calls[0].url).toContain('/api/agent/booking/services')
     const sent = JSON.parse(calls[0].init.body as string)
     expect(sent.name).toBe('Teszt')
     expect(sent.durationMin).toBe(60)
+    expect(sent.priceHuf).toBe(5000)
   })
 
   it('updateService(id, body) → PATCH /api/agent/booking/services/:id', async () => {
-    const { fn, calls } = makeFetch(200, { id: 3, name: 'Frissítve', durationMin: 30, priceGross: null, description: null, active: true })
+    const { fn, calls } = makeFetch(200, { id: 3, name: 'Frissítve', durationMin: 30, priceHuf: 0, description: '', active: true })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
     await client.booking.updateService(3, { name: 'Frissítve' })
     expect(calls[0].init.method).toBe('PATCH')
@@ -112,7 +113,7 @@ describe('booking — shop-token client HTTP contract', () => {
   })
 
   it('deleteService(id) → DELETE /api/agent/booking/services/:id', async () => {
-    const { fn, calls } = makeFetch(200, { deleted: true })
+    const { fn, calls } = makeFetch(200, { ok: true })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
     await client.booking.deleteService(5)
     expect(calls[0].init.method).toBe('DELETE')
@@ -120,9 +121,9 @@ describe('booking — shop-token client HTTP contract', () => {
   })
 
   it('listResources() → GET /api/agent/booking/resources', async () => {
-    const { fn, calls } = makeFetch(200, [])
+    const { fn, calls } = makeFetch(200, { resources: [{ id: 1 }] })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
-    await client.booking.listResources()
+    expect(await client.booking.listResources()).toEqual([{ id: 1 }])
     expect(calls[0].init.method).toBe('GET')
     expect(calls[0].url).toContain('/api/agent/booking/resources')
   })
@@ -130,7 +131,7 @@ describe('booking — shop-token client HTTP contract', () => {
   it('createResource(body) → POST /api/agent/booking/resources', async () => {
     const { fn, calls } = makeFetch(201, { id: 1, name: 'Fogorvos', description: null, active: true })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
-    await client.booking.createResource({ name: 'Fogorvos', description: null })
+    await client.booking.createResource({ name: 'Fogorvos' })
     expect(calls[0].init.method).toBe('POST')
     expect(calls[0].url).toContain('/api/agent/booking/resources')
     const sent = JSON.parse(calls[0].init.body as string)
@@ -146,32 +147,31 @@ describe('booking — shop-token client HTTP contract', () => {
   })
 
   it('deleteResource(id) → DELETE /api/agent/booking/resources/:id', async () => {
-    const { fn, calls } = makeFetch(200, { deleted: true })
+    const { fn, calls } = makeFetch(200, { ok: true })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
     await client.booking.deleteResource(4)
     expect(calls[0].init.method).toBe('DELETE')
     expect(calls[0].url).toContain('/api/agent/booking/resources/4')
   })
 
-  it('setHours(hours) → PUT /api/agent/booking/hours with hours array in body', async () => {
+  it('setHours(hours) → PUT /api/agent/booking/hours with the rows in the body', async () => {
     const hoursPayload = [
-      { day: 'mon' as const, open: '09:00', close: '17:00' },
-      { day: 'tue' as const, open: '09:00', close: '17:00' },
+      { weekday: 0, opensMin: 540, closesMin: 1020 },
+      { weekday: 1, opensMin: 540, closesMin: 1020 },
     ]
-    const { fn, calls } = makeFetch(200, hoursPayload)
+    const { fn, calls } = makeFetch(200, { hours: hoursPayload })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
-    await client.booking.setHours(hoursPayload)
+    expect(await client.booking.setHours(hoursPayload)).toEqual(hoursPayload)
     expect(calls[0].init.method).toBe('PUT')
     expect(calls[0].url).toContain('/api/agent/booking/hours')
     const sent = JSON.parse(calls[0].init.body as string)
-    expect(Array.isArray(sent.hours)).toBe(true)
-    expect(sent.hours[0].day).toBe('mon')
+    expect(sent).toEqual({ rows: hoursPayload })
   })
 
   it('addClosure(body) → POST /api/agent/booking/exceptions', async () => {
     const { fn, calls } = makeFetch(201, { id: 7, date: '2026-12-25', label: 'Karácsony', open: null, close: null })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
-    await client.booking.addClosure({ date: '2026-12-25', label: 'Karácsony', open: null, close: null })
+    await client.booking.addClosure({ date: '2026-12-25', closed: true, note: 'Karácsony' })
     expect(calls[0].init.method).toBe('POST')
     expect(calls[0].url).toContain('/api/agent/booking/exceptions')
     const sent = JSON.parse(calls[0].init.body as string)
@@ -179,7 +179,7 @@ describe('booking — shop-token client HTTP contract', () => {
   })
 
   it('removeClosure(id) → DELETE /api/agent/booking/exceptions/:id', async () => {
-    const { fn, calls } = makeFetch(200, { deleted: true })
+    const { fn, calls } = makeFetch(200, { ok: true })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
     await client.booking.removeClosure(7)
     expect(calls[0].init.method).toBe('DELETE')
@@ -206,9 +206,9 @@ describe('booking — shop-token client HTTP contract', () => {
   })
 
   it('listAppointments({ from, to }) → GET /api/agent/booking/appointments?from=…&to=…', async () => {
-    const { fn, calls } = makeFetch(200, [])
+    const { fn, calls } = makeFetch(200, { appointments: [{ id: 1 }] })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
-    await client.booking.listAppointments({ from: '2026-11-01', to: '2026-11-30' })
+    expect(await client.booking.listAppointments({ from: '2026-11-01', to: '2026-11-30' })).toEqual([{ id: 1 }])
     expect(calls[0].init.method).toBe('GET')
     expect(calls[0].url).toContain('/api/agent/booking/appointments')
     expect(calls[0].url).toContain('from=2026-11-01')
@@ -242,24 +242,24 @@ describe('booking — legacy client rejects all ops with LegacyKeyNotSupportedEr
     { label: 'booking.listServices', call: (c) => c.booking.listServices() },
     {
       label: 'booking.createService',
-      call: (c) => c.booking.createService({ name: 'X', durationMin: 30, priceGross: null, description: null }),
+      call: (c) => c.booking.createService({ name: 'X', durationMin: 30 }),
     },
     { label: 'booking.updateService', call: (c) => c.booking.updateService(1, { name: 'Y' }) },
     { label: 'booking.deleteService', call: (c) => c.booking.deleteService(1) },
     { label: 'booking.listResources', call: (c) => c.booking.listResources() },
     {
       label: 'booking.createResource',
-      call: (c) => c.booking.createResource({ name: 'R', description: null }),
+      call: (c) => c.booking.createResource({ name: 'R' }),
     },
     { label: 'booking.updateResource', call: (c) => c.booking.updateResource(1, { name: 'S' }) },
     { label: 'booking.deleteResource', call: (c) => c.booking.deleteResource(1) },
     {
       label: 'booking.setHours',
-      call: (c) => c.booking.setHours([{ day: 'mon', open: '09:00', close: '17:00' }]),
+      call: (c) => c.booking.setHours([{ weekday: 0, opensMin: 540, closesMin: 1020 }]),
     },
     {
       label: 'booking.addClosure',
-      call: (c) => c.booking.addClosure({ date: '2026-12-25', label: null, open: null, close: null }),
+      call: (c) => c.booking.addClosure({ date: '2026-12-25', closed: true }),
     },
     { label: 'booking.removeClosure', call: (c) => c.booking.removeClosure(1) },
     { label: 'booking.publish', call: (c) => c.booking.publish(true) },

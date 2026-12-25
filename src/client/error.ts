@@ -43,3 +43,22 @@ export function lostWriteError(cause: unknown): Error {
   if (cause instanceof Error) error.name = cause.name
   return error
 }
+
+/** An outcome of our own with a code for scripts, e.g. a write that waits for the owner's approval. */
+export class CodedError extends Error {
+  constructor(message: string, readonly code: string) { super(message) }
+}
+
+/** A read that got no answer at all: wrong address, no internet, or the server is down. Keeps the cause's message. */
+export class NetworkError extends Error {
+  readonly code = 'network_error'
+  /** For the person at the terminal; fetch hides the reason ("fetch failed") one level down. */
+  readonly text: string
+
+  constructor(cause: unknown, attempts = 1) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    const inner = cause instanceof Error ? (cause.cause as { code?: unknown } | undefined)?.code : undefined
+    this.text = `A Haszno szervere nem érhető el${attempts > 1 ? `, ${attempts} próbálkozás után sem` : ''} (${typeof inner === 'string' ? inner : this.message}).`
+    if (cause instanceof Error) this.name = cause.name
+  }
+}

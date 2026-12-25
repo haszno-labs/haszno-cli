@@ -11,6 +11,9 @@
  *   - cmdApiCall: blocked → exit 1, non-TTY confirm without --yes → exit 1,
  *                 non-TTY confirm with --yes → proceeds, pretty-print output
  */
+import { rmSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   deriveRisk,
@@ -285,6 +288,8 @@ describe('cmdApiCall', () => {
   let exitCode: number | undefined
 
   beforeEach(() => {
+    // Every test downloads its own spec.
+    rmSync(join(homedir(), '.config', 'haszno', 'cache'), { recursive: true, force: true })
     stdoutLines = []
     origLog = console.log
     console.log = (...args: unknown[]) => { stdoutLines.push(args.join(' ')) }
@@ -454,7 +459,7 @@ describe('cmdApiCall', () => {
   })
 
   it('spec cache hit: second call does not re-fetch spec', async () => {
-    // Note: the spec cache is file-based; in tests HOME=/nonexistent so writeCache fails silently.
+    // Note: the spec cache is file-based; beforeEach empties it, in the suite's own temporary home.
     // We verify the shape, not the cache count directly.
     const result = { ok: true }
     const fetchFn = vi.fn()

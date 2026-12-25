@@ -667,79 +667,111 @@ export interface BookingTheme {
   buttonLabel?: string | null
 }
 
+/** `priceHuf` 0 = no price given. */
 export interface BookingService {
   id: number
   name: string
+  description: string
   durationMin: number
-  priceGross: number | null
-  description?: string | null
+  priceHuf: number
+  bufferMin: number
+  resourceIds: number[]
   active: boolean
+}
+
+export interface BookingServiceInput {
+  name: string
+  durationMin: number
+  priceHuf?: number
+  description?: string
+  active?: boolean
 }
 
 export interface BookingResource {
   id: number
   name: string
-  description?: string | null
+  kind: string
+  capacity: number
   active: boolean
 }
 
-export interface BookingDayHours {
-  day: 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
-  open: string | null
-  close: string | null
+export interface BookingResourceInput {
+  name: string
+  active?: boolean
+}
+
+/** One opening window. `weekday` 0 = Monday, times in minutes after midnight; a day without a row is closed. */
+export interface BookingHoursRow {
+  resourceId?: number | null
+  weekday: number
+  opensMin: number
+  closesMin: number
+}
+
+export interface BookingExceptionInput {
+  date: string
+  closed: boolean
+  opensMin?: number
+  closesMin?: number
+  note?: string
 }
 
 export interface BookingException {
   id: number
+  resourceId: number | null
   date: string
-  label?: string | null
-  open?: string | null
-  close?: string | null
+  dateTo: string | null
+  closed: boolean
+  opensMin: number | null
+  closesMin: number | null
+  note: string
 }
 
-export interface BookingChecklistItem {
-  key: string
-  label: string
-  done: boolean
+export interface BookingPage {
+  name: string
+  slug: string
+  preset: string
+  published: boolean
+  settings: Record<string, unknown>
+  publicUrl?: string
 }
 
 export interface BookingSetup {
-  page: {
-    published: boolean
-    theme: BookingTheme
-  }
+  /** null until the booking page is created. */
+  page: BookingPage | null
   services: BookingService[]
   resources: BookingResource[]
-  hours: BookingDayHours[]
+  hours: BookingHoursRow[]
   exceptions: BookingException[]
-  checklist: BookingChecklistItem[]
-  nextStep: string | null
+  checklist: { hasPage: boolean; hasService: boolean; hasResource: boolean; hasHours: boolean; published: boolean }
+  /** English, names the API route. */
+  nextStep: string
 }
 
 export interface BookingApplyResult {
-  dryRun: boolean
+  applied: boolean
+  dryRun?: boolean
   changes: string[]
-  applied?: number
 }
 
 export interface BookingPublishResult {
   published: boolean
+  publicUrl?: string
 }
 
 export interface BookingAppointment {
   id: number
-  serviceId: number
+  serviceId: number | null
   serviceName: string
   resourceId: number | null
-  resourceName: string | null
-  date: string
-  startTime: string
-  endTime: string
+  resourceName: string
+  startsAt: string
+  endsAt: string
   customerName: string
-  customerEmail: string | null
-  customerPhone: string | null
+  customerEmail: string
+  customerPhone: string
   status: string
-  notes?: string | null
+  note: string
   createdAt: string
 }
 

@@ -77,6 +77,7 @@ haszno data task <id>                              # állapot és eredmény, ing
 
 # Parancs keresése feladat alapján, saját szavakkal (a `capabilities search <q>` is működik)
 haszno capabilities "versenytárs árak"
+haszno capabilities "késik a rendelés" --offline   # csak a CLI-ben keres: kapcsolat és bejelentkezés nélkül
 
 # Jobb Google-helyezés: útmutató az AI-ügynöködnek és egy oldal ellenőrzése
 haszno google guide
@@ -93,6 +94,27 @@ haszno data watch settings --email on --postback https://bolt.hu/hook   # --post
 A szöveges kimenetben az időbélyegek helyi időben, az ezresek tagolva jelennek meg; a `--json` és a `--csv` nyers marad.
 A `--csv` nem használható a `--json` vagy a `--fields` mellett. Az `= + - @` jellel kezdődő szöveges cellák elé `'` kerül
 (táblázatkezelő-képlet elleni védelem).
+
+## Minden boltod, termékszövegek, utánrendelés
+
+```bash
+haszno stores [--period 7|30|90|365]            # minden bekötött bolt: rendelések az előző időszakhoz mérve, bevétel, Google-helyezések, teendők
+haszno stores show 3                            # egy bolt: forgalom, legkelendőbb termékek, minden mért keresés
+haszno stores texts list 3 --band bad --sort score-asc     # termékek SEO-pontszámmal (--q, --page)
+haszno stores texts show 3 17                   # az élő szövegek, mi javítható, és a textsVersion
+haszno stores texts save 3 17 --seo-title "…" --description @uj.txt        # csak előnézet
+haszno stores texts save 3 17 --seo-title "…" --description @uj.txt --texts-version <v> --yes    # mentés az élő boltba
+haszno restock [--list reorder|soon|dont|low-data] [--limit 20]            # mi fogy ki, és mennyit rendelj
+haszno restock orders [--status draft]          # a beszerzéseid
+haszno restock draft p12=40 p15 [--yes]         # beszerzési piszkozat beszállítónként; a beszállítónak nem megy ki semmi
+haszno orders late [--all]                      # továbbított rendelések, amelyeket a beszállító nem adott fel időben
+```
+
+Mindegyik tud `--json` kimenetet, és bolt-tokent (`haszno_…`) kér; a `texts save` (az előnézet is) és a `draft --yes` írási jogút.
+A hiányzó bevétel és a soha nem mért helyezés nem 0-ként jelenik meg; a 0. helyezés azt jelenti: mértük, de nincs a találatok
+között. Az ismeretlen figyelmeztető kód változatlanul látszik. A `save` nem ment (`texts_changed`, 1-es kilépési kód), ha a
+termék a beolvasás óta megváltozott a boltban. A `restock` tokennel nem tartalmazza a bekötött boltok saját eladásait. A hosszú lista (nagyjából egy tucat
+termék felett) csonkán érkezik meg: a kimenet ezt kiírja, a `--json` pedig `"incomplete": true` mezőt ad.
 
 ## Modulok be- és kikapcsolása agenttel
 
@@ -392,7 +414,15 @@ A `haszno account doctor --json` külön mutatja az API elérhetőségét (`api.
 
 A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitás miatt maradnak; a konkrét token hatóköre szerinti döntéshez a `permissions` mezőt használd.
 
-`--json` esetén a parancshibák az stderr-re kerülnek `error` és `code` mezővel, HTTP-hibánál az elérhető `status`, `requestId` és `hint` mezőkkel. A kilépési kódok változatlanok.
+`--json` esetén a parancshibák az stderr-re kerülnek `error` és `code` mezővel, HTTP-hibánál az elérhető `status`, `requestId` és `hint` mezőkkel.
+
+| Kilépési kód | Jelentés |
+|---|---|
+| 0 | Kész, előnézet, vagy a megerősítő kérdésre adott „nem” |
+| 1 | API-hiba, nincs kapcsolat (`network_error`), `--yes` nélküli írás terminál nélkül, amikor nincs kit megkérdezni (`confirmation_required`; néhány régebbi parancsnál 2), a tulajdonosra váró írás (`approval_pending`), vagy értelmezhetetlen parancssor (ismeretlen parancs vagy kapcsoló, hiányzó kötelező argumentum) |
+| 2 | A parancs nem fogadja el a megadott értéket (`invalid_input`); semmi nem ment el |
+
+Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25000`, nem `25.000` vagy `25 000 Ft`.
 
 ### Parancsok áttekintése
 
@@ -417,6 +447,11 @@ A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitá
 | `haszno feeds import-supplier ...` | hagyományos | Szállítói feed import |
 | `haszno ideas list` | hagyományos | AI termékötletek |
 | `haszno orders list` | mindkét | Rendelések |
+| `haszno orders late` | bolt-token | Határidőre fel nem adott rendelések |
+| `haszno stores`, `haszno stores show <id>` | bolt-token | A bekötött boltok áttekintése, vagy egy bolt |
+| `haszno stores texts list\|show\|save` | bolt-token (save: write, az előnézethez is) | Termékszövegek SEO-pontszámmal; a `save` `--yes` nélkül csak előnézet |
+| `haszno restock`, `haszno restock orders` | bolt-token | Mit rendelj utána; beszerzések |
+| `haszno restock draft <id[=db]...>` | bolt-token (write) | Beszerzési piszkozat; `--yes` nélkül csak előnézet |
 | `haszno booking status` | bolt-token | Foglalási ellenőrzőlista + következő lépés |
 | `haszno booking export` | bolt-token | Teljes foglalási konfiguráció JSON-ban |
 | `haszno booking apply <fájl\|->` | bolt-token | Konfig alkalmazása (alapért. dry-run; `--yes` a mentéshez) |
@@ -547,12 +582,16 @@ haszno webshop widgets                           # widgetkatalógus; egy widget:
 haszno webshop batch --ops @ops.json --base-version 7      # oldalműveletek egy mentésben
 haszno webshop brand --primary '#0f766e' --font Inter --base-version 8
 haszno webshop validate
-haszno webshop preview --page rolunk
+haszno webshop preview --page rolunk             # a közzétett oldal címe (a vázlat a webes szerkesztőben látszik)
 haszno webshop undo
-haszno webshop publish --yes                     # élesíti a vázlatot — csak ha a tulajdonos kérte
+haszno webshop publish --webshop-id 4 --expected-version 42 --approval-code - --yes   # a tulajdonos jóváhagyása kell hozzá
 haszno webshop guide                             # az oldalépítő útmutató
 haszno webshop tool haszno_webshop_get_theme     # bármelyik haszno_webshop_* eszköz nyersen (--args '<json>')
 ```
+
+A `publish` a bejelentkezett tulajdonos által pontosan arra a verzióra kiadott, öt percig érvényes kódot kéri. A kódot rejtett
+kérdésből vagy a standard bemenetről (`-`), illetve fájlból (`@fájl`) olvassa, a parancssorból soha. Kód nélkül a tulajdonos a
+webes szerkesztőben teheti közzé a vázlatot.
 
 Több webshop esetén add meg a `--slug <slug>` kapcsolót; `--json` egysoros JSON kimenetet ad.
 

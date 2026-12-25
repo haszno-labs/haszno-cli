@@ -3,10 +3,11 @@
  * Candidates come from the registered command tree, so there is no second list to keep up to date.
  */
 import type { Command, Option } from 'commander'
+import { searchCommands } from './command-search.js'
 
 /** Not offered for a mere typo: a command or flag that changes or removes something, or approves it. */
 const DESTRUCTIVE = /^(--)?(yes|force|apply|delete|remove|rm|cancel|reject|rollback|revoke|destroy|purge|reset|approve|publish|unpublish|unlist|disable|uninstall)(-|$)/
-const SECRET_NAME = /pass|pwd|psw|secret|tok|key(?!word)|auth|cookie|cred|jelsz/i
+const SECRET_NAME = /pass|pwd|psw|secret|tok|key(?!word)|auth|cookie|cred|jelsz|approval/i
 
 const norm = (value: string) => value.toLowerCase().replace(/(?!^)[-_]/g, '').replace(/^-+/, '')
 
@@ -177,7 +178,12 @@ export function explainParseError(command: Command, message: string, argv: strin
       const word = scan(root, typed).words.find((w) => !w.sub && w.at.commands.length && !w.at.registeredArguments.length)
       if (!word) break
       const name = closest(typed[word.index]!, commandNames(word.at)) ?? synonym(typed[word.index]!, commandNames(word.at))
-      if (!name) return answer(subcommandList(word.at))
+      // No typo: perhaps an everyday word for a task („keszlet”). Like a typo, it never leads to a command that removes something.
+      if (!name) {
+        const said = scan(root, typed).words.filter((w) => w.index >= word.index).map((w) => typed[w.index]).join(' ')
+        const found = searchCommands(word.at, said, { accept: (c) => !DESTRUCTIVE.test(c.name()) })
+        return answer(found.length ? `Ezt keresed? ${found.map((f) => `haszno ${f.path}`).join(', ')}` : subcommandList(word.at))
+      }
       typed[word.index] = quoted[word.index] = name
       fixed = true
     }

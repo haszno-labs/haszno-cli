@@ -1,6 +1,6 @@
 import type { Command } from 'commander'
 import { explainParseError } from './did-you-mean.js'
-import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError } from './error.js'
+import { CodedError, DAILY_LIMIT_CODES, docsUrl, HasznoApiError, NetworkError } from './error.js'
 import { invocationResult } from './invocation-diagnostics.js'
 import { localDateTime } from './time.js'
 
@@ -53,7 +53,8 @@ export function redactSecrets(value: string): string {
 
 function redact(value: string): string {
   for (const secret of redactions) value = value.replace(secret, '[kitakarva]')
-  return redactGitHubTokens(value.replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, '[kitakarva]'))
+  // v2:… is the owner's approval code (haszno webshop publish).
+  return redactGitHubTokens(value.replace(/\bv2:\S+/g, '[kitakarva]').replace(/\bhaszno_(?:live|test|oa|adm)_[A-Za-z0-9_-]+\b/g, '[kitakarva]'))
 }
 
 interface ErrorOptions {
@@ -87,6 +88,8 @@ function apiHint(status: number, code?: string, context?: ErrorOptions['context'
   }
   if (code === 'price_plan_stale' || code === 'price_plan_expired') return 'Készíts új árazási előnézetet: haszno products price-plan'
   if (code === 'price_plan_not_found') return 'Ellenőrizd a műveletazonosítót és a kiválasztott boltot.'
+  // The key is fine, so signing in again would not help.
+  if (code === 'key_not_accepted_here') return 'A kulcsod jó, de ez a cím közvetlenül nem hívható vele. Nyisd meg a funkciót itt: https://haszno.com/app, vagy hívd MCP-n keresztül (haszno_api_call).'
   if (status === 401 || code === 'unauthenticated') return 'Futtasd: haszno login'
   if (status === 403 || code === 'forbidden') return 'Ellenőrizd a token hatókörét (read/write) és a bolt-token korlátozásait.'
   if (status === 404 || code === 'not_found') return 'Ellenőrizd az azonosítót.'
@@ -127,16 +130,19 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
     throw new CliCapturedError(msg, (typeof apiErr?.code === 'string' && apiErr.code) || code || 'command_failed', fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs))
   }
   if (deferExit) observedFailure = invocationResult(1, err, code)
-  const message = redact(err instanceof Error ? err.message : String(err)).trim()
+  const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err))
+    // A server message may quote other people's text: nothing in it may steer the terminal.
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ' ').trim()
   const api = err instanceof HasznoApiError ? err : undefined
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
   const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint))
+    ?? (err instanceof NetworkError ? 'Ellenőrizd az internetkapcsolatot és a címet (--api-url, HASZNO_API_URL): haszno account doctor' : undefined)
   const link = docsUrl(api?.docs ?? docs)
   const docsLink = link && redact(link)
   if (json) {
     process.stderr.write(JSON.stringify({
-      error: message, code: apiCode || code || 'command_failed', status: api?.status, requestId, hint, docs: docsLink,
+      error: message, code: apiCode || code || (err instanceof NetworkError || err instanceof CodedError ? err.code : 'command_failed'), status: api?.status, requestId, hint, docs: docsLink,
     }) + '\n')
     return
   }
@@ -154,6 +160,17 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
 export function failCli(err: unknown, exitCode = 1, options?: ErrorOptions): never {
   writeCliError(err, { code: exitCode === 2 ? 'invalid_input' : undefined, ...options })
   exitCli(exitCode)
+}
+
+/**
+ * A write that was not confirmed. A "no" typed at the prompt is a normal end (exit code 0). Without a terminal
+ * nobody could be asked: that ends with exit code 1, because 0 would look like a finished write.
+ */
+export function declined(json: boolean, asked = process.stdin.isTTY === true): void {
+  if (!asked) failCli('Nem történt semmi: a művelethez add meg a --yes kapcsolót.', 1, { json, code: 'confirmation_required' })
+  // stdout is for the JSON answer, and there is none.
+  if (json) process.stderr.write('Megszakítva.\n')
+  else console.log('Megszakítva.')
 }
 
 export class CliExit extends Error {

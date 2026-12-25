@@ -4,7 +4,7 @@
  * Uses a mocked HasznoClient — no network calls.
  * Tests cover:
  *   - ideas list (success, json, filters: min-score / supplier / limit, error path)
- *   - ideas fill-keywords (--yes confirms, missing --yes exits 0, API error exits 1)
+ *   - ideas fill-keywords (--yes confirms, missing --yes without a terminal exits 1, API error exits 1)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { Command } from 'commander'
@@ -299,7 +299,7 @@ describe('ideas fill-keywords', () => {
     expect(payload.updated).toBe(7)
   })
 
-  it('without --yes in --json mode exits 0 and does NOT call API', async () => {
+  it('without --yes in --json mode exits 1 and does NOT call API', async () => {
     // In json mode there is no TTY confirm — it must abort without calling the API.
     const { program, client } = makeProgram({ json: true })
     const err = captureError()
@@ -314,7 +314,7 @@ describe('ideas fill-keywords', () => {
       process.exit = origExit
       err.restore()
     }
-    expect(exitCode).toBe(0)
+    expect(exitCode).toBe(1)
     expect(client.recommendations.fillTrendKeywords).not.toHaveBeenCalled()
   })
 

@@ -46,7 +46,8 @@
  * Note: reserving is free — payment happens directly between buyer and seller.
  */
 
-import { exitCli, failCli } from '../client/cli-error.js'
+import { parseWhole, wholeFlag } from '../client/numbers.js'
+import { declined, exitCli, failCli } from '../client/cli-error.js'
 import { createInterface } from 'node:readline'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, extname } from 'node:path'
@@ -240,12 +241,12 @@ export function registerShopCommands(
             q: query,
             category: opts.category,
             subcategory: opts.subcategory,
-            minPrice: opts.minPrice ? parseInt(opts.minPrice, 10) : undefined,
-            maxPrice: opts.maxPrice ? parseInt(opts.maxPrice, 10) : undefined,
+            minPrice: opts.minPrice ? wholeFlag(opts.minPrice, '--min-price') : undefined,
+            maxPrice: opts.maxPrice ? wholeFlag(opts.maxPrice, '--max-price') : undefined,
             county: opts.county,
             city: opts.city,
             sort: opts.sort as 'newest' | 'price_asc' | 'price_desc' | undefined,
-            page: opts.page ? parseInt(opts.page, 10) : undefined,
+            page: opts.page ? wholeFlag(opts.page, '--page') : undefined,
           })
           if (getJsonFlag(cmd)) {
             printJson(result)
@@ -264,7 +265,7 @@ export function registerShopCommands(
     .command('show <id>')
     .description('Hirdetés részletei')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) {
         failCli('Érvénytelen hirdetés-azonosító.\n', 2)
         return
@@ -380,6 +381,8 @@ export function registerShopCommands(
         cmd: Command,
       ) => {
         try {
+          // Checked first: a mistyped price must not cost photo uploads.
+          const priceGross = opts.price != null ? wholeFlag(opts.price, '--price') : null
           // Upload images first; track both url strings (for ad body) and
           // numeric ids (for fromPhotos)
           const imageUrls: string[] = []
@@ -427,7 +430,7 @@ export function registerShopCommands(
             subcategory: opts.subcategory ?? (aiSuggest.subcategoryId as string | undefined) ?? null,
             priceGross:
               opts.price != null
-                ? parseInt(opts.price, 10)
+                ? priceGross
                 : (aiSuggest.suggestedPriceGross as number | undefined) ?? null,
             negotiable: opts.negotiable ?? false,
             condition,
@@ -474,7 +477,7 @@ export function registerShopCommands(
             printJson(body)
             const ok = await askConfirm('Feladjuk így?')
             if (!ok) {
-              process.stdout.write('Megszakítva.\n')
+              declined(getJsonFlag(cmd))
               exitCli(0)
               return
             }
@@ -548,7 +551,7 @@ export function registerShopCommands(
         },
         cmd: Command,
       ) => {
-        const id = parseInt(idStr, 10)
+        const id = parseWhole(idStr)
         if (isNaN(id)) {
           failCli('Érvénytelen azonosító.\n', 2)
           return
@@ -557,7 +560,7 @@ export function registerShopCommands(
           const attrs = parseAttrs(opts.attr)
           const body: Record<string, unknown> = {}
           if (opts.title) body.title = opts.title
-          if (opts.price) body.priceGross = parseInt(opts.price, 10)
+          if (opts.price) body.priceGross = wholeFlag(opts.price, '--price')
           if (opts.negotiable !== undefined) body.negotiable = opts.negotiable
           if (opts.condition) body.condition = opts.condition
           if (opts.description) body.description = opts.description
@@ -588,7 +591,7 @@ export function registerShopCommands(
     .command('pause <id>')
     .description('Hirdetés szüneteltetése')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const ad = await shopClient.myAds.pause(id)
@@ -602,7 +605,7 @@ export function registerShopCommands(
     .command('activate <id>')
     .description('Hirdetés aktiválása')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const ad = await shopClient.myAds.activate(id)
@@ -617,10 +620,10 @@ export function registerShopCommands(
     .description('Hirdetés eladottnak jelölése')
     .option('--price <Ft>', 'Tényleges eladási ár (bruttó Ft)')
     .action(async (idStr: string, opts: { price?: string }, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
-        const body = opts.price ? { soldPriceGross: parseInt(opts.price, 10) } : {}
+        const body = opts.price ? { soldPriceGross: wholeFlag(opts.price, '--price') } : {}
         const ad = await shopClient.myAds.sold(id, body)
         if (getJsonFlag(cmd)) printJson(ad)
         else process.stdout.write(`Hirdetés #${id} eladottnak jelölve.\n`)
@@ -632,7 +635,7 @@ export function registerShopCommands(
     .command('renew <id>')
     .description('Hirdetés megújítása')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const ad = await shopClient.myAds.renew(id)
@@ -646,7 +649,7 @@ export function registerShopCommands(
     .command('delete <id>')
     .description('Hirdetés törlése')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const result = await shopClient.myAds.delete(id)
@@ -687,7 +690,7 @@ export function registerShopCommands(
     .option('--phone <telefon>', 'A feladó telefonszáma (opcionális)')
     .option('--message <szöveg>', 'Üzenet szövege (kötelező)')
     .action(async (adIdStr: string, opts: { name?: string; email?: string; phone?: string; message?: string }, cmd: Command) => {
-      const adId = parseInt(adIdStr, 10)
+      const adId = parseWhole(adIdStr)
       if (isNaN(adId)) { failCli('Érvénytelen hirdetés-azonosító.\n', 2); return }
       if (!opts.name) { failCli('--name megadása kötelező.\n', 2); return }
       if (!opts.email) { failCli('--email megadása kötelező.\n', 2); return }
@@ -710,7 +713,7 @@ export function registerShopCommands(
     .command('favorite <adId>')
     .description('Hirdetés mentése kedvencekbe')
     .action(async (adIdStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const adId = parseInt(adIdStr, 10)
+      const adId = parseWhole(adIdStr)
       if (isNaN(adId)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const result = await shopClient.favorites.add(adId)
@@ -724,7 +727,7 @@ export function registerShopCommands(
     .command('unfavorite <adId>')
     .description('Hirdetés eltávolítása kedvencekből')
     .action(async (adIdStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const adId = parseInt(adIdStr, 10)
+      const adId = parseWhole(adIdStr)
       if (isNaN(adId)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const result = await shopClient.favorites.remove(adId)
@@ -762,7 +765,7 @@ export function registerShopCommands(
         opts: { message?: string; offer?: string; phone?: string; yes?: boolean },
         cmd: Command,
       ) => {
-        const adId = parseInt(adIdStr, 10)
+        const adId = parseWhole(adIdStr)
         if (isNaN(adId)) { failCli('Érvénytelen azonosító.\n', 2); return }
 
         if (!opts.yes) {
@@ -770,13 +773,13 @@ export function registerShopCommands(
             'A foglalás INGYENES — a fizetés és az átadás közvetlenül az eladóval történik.\n',
           )
           const ok = await askConfirm(`Lefoglalod a #${adId} hirdetést?`)
-          if (!ok) { process.stdout.write('Megszakítva.\n'); exitCli(0); return }
+          if (!ok) { declined(getJsonFlag(cmd)); exitCli(0); return }
         }
 
         try {
           const body: { message?: string; offerPriceGross?: number; phone?: string } = {}
           if (opts.message) body.message = opts.message
-          if (opts.offer) body.offerPriceGross = parseInt(opts.offer, 10)
+          if (opts.offer) body.offerPriceGross = wholeFlag(opts.offer, '--offer')
           if (opts.phone) body.phone = opts.phone
 
           const { reservation } = await shopClient.reservations.create(adId, body)
@@ -808,7 +811,7 @@ export function registerShopCommands(
           const result = await shopClient.reservations.list({
             role: (opts.as ?? 'buyer') as 'buyer' | 'seller',
             status: opts.status,
-            page: opts.page ? parseInt(opts.page, 10) : undefined,
+            page: opts.page ? wholeFlag(opts.page, '--page') : undefined,
           })
           if (getJsonFlag(cmd)) {
             printJson(result)
@@ -839,7 +842,7 @@ export function registerShopCommands(
     .description('Foglalás elfogadása (eladóként)')
     .option('--held-until <ISO>', 'Határidő a vevőnek (ISO-8601 dátum/idő)')
     .action(async (idStr: string, opts: { heldUntil?: string }, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const { reservation: r } = await shopClient.reservations.accept(id, { heldUntil: opts.heldUntil })
@@ -852,7 +855,7 @@ export function registerShopCommands(
     .command('decline <id>')
     .description('Foglalás elutasítása (eladóként)')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const { reservation: r } = await shopClient.reservations.decline(id)
@@ -865,7 +868,7 @@ export function registerShopCommands(
     .command('cancel <id>')
     .description('Foglalás lemondása (vevőként)')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const { reservation: r } = await shopClient.reservations.cancel(id)
@@ -879,10 +882,10 @@ export function registerShopCommands(
     .description('Foglalás teljesítése (eladóként)')
     .option('--price <Ft>', 'Tényleges eladási ár (bruttó Ft)')
     .action(async (idStr: string, opts: { price?: string }, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
-        const body = opts.price ? { soldPriceGross: parseInt(opts.price, 10) } : {}
+        const body = opts.price ? { soldPriceGross: wholeFlag(opts.price, '--price') } : {}
         const { reservation: r } = await shopClient.reservations.complete(id, body)
         if (getJsonFlag(cmd)) printJson(r)
         else process.stdout.write(`Foglalás #${id} teljesítve.\n`)
@@ -895,9 +898,9 @@ export function registerShopCommands(
     .description('Ellenajánlat küldése (eladóként, amíg a foglalás függőben van)')
     .requiredOption('--price <Ft>', 'Ellenajánlott ár (bruttó Ft)')
     .action(async (idStr: string, opts: { price: string }, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
-      const price = parseInt(opts.price, 10)
+      const price = wholeFlag(opts.price, '--price')
       if (isNaN(price) || price <= 0) { failCli('Érvénytelen ár.\n', 2); return }
       try {
         const { reservation: r } = await shopClient.reservations.counter(id, price)
@@ -911,7 +914,7 @@ export function registerShopCommands(
     .command('accept-counter <id>')
     .description('Eladói ellenajánlat elfogadása (vevőként)')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const { reservation: r } = await shopClient.reservations.acceptCounter(id)
@@ -925,7 +928,7 @@ export function registerShopCommands(
     .command('messages <id>')
     .description('Foglalás üzenetei')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const { items } = await shopClient.reservations.messages(id)
@@ -947,7 +950,7 @@ export function registerShopCommands(
     .description('Üzenet küldése a foglaláson')
     .requiredOption('--text <szöveg>', 'Üzenet szövege (1–2000 karakter)')
     .action(async (idStr: string, opts: { text: string }, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       if (!opts.text.trim()) { failCli('--text megadása kötelező.\n', 2); return }
       try {
@@ -964,9 +967,9 @@ export function registerShopCommands(
     .requiredOption('--rating <1-5>', 'Értékelés (1–5 csillag)')
     .option('--comment <szöveg>', 'Szöveges megjegyzés (max. 1000 karakter)')
     .action(async (idStr: string, opts: { rating: string; comment?: string }, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
-      const rating = parseInt(opts.rating, 10)
+      const rating = parseWhole(opts.rating)
       if (isNaN(rating) || rating < 1 || rating > 5) {
         failCli('--rating értéke 1 és 5 közé kell essen.\n', 2)
         return
@@ -988,7 +991,7 @@ export function registerShopCommands(
     .description('Válasz küldése érdeklődőnek (eladóként)')
     .requiredOption('--message <szöveg>', 'Válasz szövege (1–2000 karakter)')
     .action(async (idStr: string, opts: { message: string }, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       if (!opts.message.trim()) { failCli('--message megadása kötelező.\n', 2); return }
       try {
@@ -1058,8 +1061,8 @@ export function registerShopCommands(
       if (opts.query) filters.q = opts.query
       if (opts.category) filters.cat = opts.category
       if (opts.subcategory) filters.sub = opts.subcategory
-      if (opts.minPrice) filters.min = parseInt(opts.minPrice, 10)
-      if (opts.maxPrice) filters.max = parseInt(opts.maxPrice, 10)
+      if (opts.minPrice) filters.min = wholeFlag(opts.minPrice, '--min-price')
+      if (opts.maxPrice) filters.max = wholeFlag(opts.maxPrice, '--max-price')
       if (opts.county) filters.county = opts.county
       if (opts.condition) filters.cond = opts.condition
       try {
@@ -1073,7 +1076,7 @@ export function registerShopCommands(
     .command('remove <id>')
     .description('Mentett keresés törlése')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const result = await shopClient.savedSearches.remove(id)
@@ -1087,7 +1090,7 @@ export function registerShopCommands(
     .command('watch <adId>')
     .description('Feliratkozás áresés-értesítőre egy hirdetésnél')
     .action(async (adIdStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const adId = parseInt(adIdStr, 10)
+      const adId = parseWhole(adIdStr)
       if (isNaN(adId)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const result = await shopClient.watch.watch(adId)
@@ -1100,7 +1103,7 @@ export function registerShopCommands(
     .command('unwatch <adId>')
     .description('Leiratkozás áresés-értesítőről')
     .action(async (adIdStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const adId = parseInt(adIdStr, 10)
+      const adId = parseWhole(adIdStr)
       if (isNaN(adId)) { failCli('Érvénytelen azonosító.\n', 2); return }
       try {
         const result = await shopClient.watch.unwatch(adId)
@@ -1141,7 +1144,7 @@ export function registerShopCommands(
         if (opts.post) {
           if (!opts.yes) {
             const ok = await askConfirm('Hirdetést adsz fel ezekkel az adatokkal?')
-            if (!ok) { process.stdout.write('Megszakítva.\n'); exitCli(0); return }
+            if (!ok) { declined(getJsonFlag(cmd)); exitCli(0); return }
           }
           // Build body from extracted data and post
           const body: Record<string, unknown> = {
@@ -1314,7 +1317,7 @@ export function registerShopCommands(
         process.stdout.write('  #   Cím'.padEnd(45) + '  Kategória  Ár\n')
         process.stdout.write('  ' + '-'.repeat(60) + '\n')
         rows.forEach((r, i) => {
-          const price = r.price ? fmt(parseInt(r.price, 10)) : '—'
+          const price = r.price ? fmt(wholeFlag(r.price, `${i + 1}. sor ára`)) : '—'
           process.stdout.write(`  ${String(i + 1).padStart(3)}  ${r.title.slice(0, 36).padEnd(36)}  ${(r.category || '—').padEnd(10)}  ${price}\n`)
         })
 
@@ -1325,7 +1328,7 @@ export function registerShopCommands(
 
         if (!opts.yes) {
           const ok = await askConfirm(`\nFeladod mind a ${rows.length} hirdetést?`)
-          if (!ok) { process.stdout.write('Megszakítva.\n'); exitCli(0); return }
+          if (!ok) { declined(getJsonFlag(cmd)); exitCli(0); return }
         }
 
         let posted = 0
@@ -1383,7 +1386,7 @@ export function registerShopCommands(
                 title: row.title,
                 category: row.category,
                 subcategory: row.subcategory || null,
-                priceGross: row.price ? parseInt(row.price, 10) : null,
+                priceGross: row.price ? wholeFlag(row.price, 'price') : null,
                 negotiable: row.negotiable === 'true' || row.negotiable === '1',
                 condition: row.condition || 'hasznalt',
                 defects: row.defects || null,
@@ -1562,7 +1565,7 @@ export function registerShopCommands(
     .requiredOption('--markup-pct <pct>', 'Felár százaléka (pl. 10 = +10%)')
     .requiredOption('--markup-ft <ft>', 'Fix felár Ft-ban (0–50 000 000)')
     .action(async (adIdStr: string, opts: { markupPct: string; markupFt: string }, cmd: Command) => {
-      const adId = parseInt(adIdStr, 10)
+      const adId = parseWhole(adIdStr)
       if (isNaN(adId) || adId <= 0) {
         failCli('Érvénytelen hirdetés-azonosító.\n', 2)
         return
@@ -1572,7 +1575,7 @@ export function registerShopCommands(
         failCli('Érvénytelen felár: nem negatív számot adj meg.\n', 2)
         return
       }
-      const markupFt = parseInt(opts.markupFt, 10)
+      const markupFt = parseWhole(opts.markupFt)
       if (isNaN(markupFt) || markupFt < 0 || markupFt > 50_000_000) {
         failCli('Érvénytelen fix felár: 0 és 50 000 000 közötti egész számot adj meg.\n', 2)
         return
@@ -1588,7 +1591,7 @@ export function registerShopCommands(
     .command('remove <adId>')
     .description('Szindikáció törlése (DELETE /api/v1/shop/partner/syndications/:adId) — hatókör: write')
     .action(async (adIdStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const adId = parseInt(adIdStr, 10)
+      const adId = parseWhole(adIdStr)
       if (isNaN(adId) || adId <= 0) {
         failCli('Érvénytelen hirdetés-azonosító.\n', 2)
         return
@@ -1636,7 +1639,7 @@ export function registerShopCommands(
     .description('Moderációs döntés elleni fellebbezés (POST /api/v1/shop/my/moderation/:id/appeal) — hatókör: write; az üzenet min. 10 karakter')
     .requiredOption('--message <szöveg>', 'Fellebbezés szövege (min. 10, max. 2000 karakter)')
     .action(async (idStr: string, opts: { message: string }, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id) || id <= 0) {
         failCli('Érvénytelen moderáció-azonosító.\n', 2)
         return
