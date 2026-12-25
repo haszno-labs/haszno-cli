@@ -2237,7 +2237,7 @@ function registerGoogleCommands(program2, httpOpts) {
     const json = asJson === true;
     const query = new URLSearchParams({ url: url.trim(), ...type ? { pageType: type } : {} });
     try {
-      const r = await get(`/api/agent/google-page-check?${query}`, httpOpts);
+      const r = await get(`/api/agent/google-page-check?${query}`, { ...httpOpts, retry: false });
       if (json) {
         process.stdout.write(JSON.stringify(r, null, 2) + "\n");
         return;
