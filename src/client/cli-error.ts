@@ -1,6 +1,6 @@
 import type { Command } from 'commander'
 import { explainParseError } from './did-you-mean.js'
-import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError } from './error.js'
+import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError, NetworkError } from './error.js'
 import { invocationResult } from './invocation-diagnostics.js'
 import { localDateTime } from './time.js'
 
@@ -127,16 +127,17 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
     throw new CliCapturedError(msg, (typeof apiErr?.code === 'string' && apiErr.code) || code || 'command_failed', fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs))
   }
   if (deferExit) observedFailure = invocationResult(1, err, code)
-  const message = redact(err instanceof Error ? err.message : String(err)).trim()
+  const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err)).trim()
   const api = err instanceof HasznoApiError ? err : undefined
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
   const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint))
+    ?? (err instanceof NetworkError ? 'Ellenőrizd az internetkapcsolatot és a címet (--api-url, HASZNO_API_URL): haszno account doctor' : undefined)
   const link = docsUrl(api?.docs ?? docs)
   const docsLink = link && redact(link)
   if (json) {
     process.stderr.write(JSON.stringify({
-      error: message, code: apiCode || code || 'command_failed', status: api?.status, requestId, hint, docs: docsLink,
+      error: message, code: apiCode || code || (err instanceof NetworkError ? err.code : 'command_failed'), status: api?.status, requestId, hint, docs: docsLink,
     }) + '\n')
     return
   }
@@ -154,6 +155,16 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
 export function failCli(err: unknown, exitCode = 1, options?: ErrorOptions): never {
   writeCliError(err, { code: exitCode === 2 ? 'invalid_input' : undefined, ...options })
   exitCli(exitCode)
+}
+
+/**
+ * A write that was not confirmed. Without a terminal nobody was asked, so say what is missing;
+ * a script reading JSON gets an error, because an exit code of 0 would look like a finished write.
+ */
+export function declined(json: boolean): void {
+  const missing = 'Nem történt semmi: a művelethez add meg a --yes kapcsolót.'
+  if (json) failCli(missing, 1, { json, code: 'confirmation_required' })
+  console.log(process.stdin.isTTY ? 'Megszakítva.' : `Megszakítva. ${missing}`)
 }
 
 export class CliExit extends Error {

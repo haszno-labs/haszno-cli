@@ -35,6 +35,17 @@ function lostWriteError(cause) {
   if (cause instanceof Error) error.name = cause.name;
   return error;
 }
+var NetworkError = class extends Error {
+  code = "network_error";
+  /** For the person at the terminal; fetch hides the reason ("fetch failed") one level down. */
+  text;
+  constructor(cause, attempts = 1) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    const inner = cause instanceof Error ? cause.cause?.code : void 0;
+    this.text = `A Haszno szervere nem \xE9rhet\u0151 el${attempts > 1 ? `, ${attempts} pr\xF3b\xE1lkoz\xE1s ut\xE1n sem` : ""} (${typeof inner === "string" ? inner : this.message}).`;
+    if (cause instanceof Error) this.name = cause.name;
+  }
+};
 
 // src/client/tool-context.ts
 var TOOL_HEADER_RE = /^[a-zA-Z0-9_.:\- ]{1,80}$/;
@@ -231,7 +242,8 @@ async function request(method, path, body, opts) {
   }
   if (lastError instanceof HasznoApiError) throw lastError;
   if (!read) throw lostWriteError(lastError);
-  throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`);
+  if (lastError instanceof SyntaxError) throw lastError;
+  throw new NetworkError(lastError, maxRetries);
 }
 function get(path, opts) {
   return request("GET", path, void 0, opts);
@@ -257,6 +269,7 @@ export {
   isReadMethod,
   uncertainWrite,
   lostWriteError,
+  NetworkError,
   setCurrentCommandPath,
   isSecureUrl,
   assertSecureUrl,
@@ -271,4 +284,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-LXRMYD5D.js.map
+//# sourceMappingURL=chunk-STKIWNTI.js.map

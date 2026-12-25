@@ -34,6 +34,7 @@
  *   haszno admin request <METHOD> <path> [--data '<json>']
  *                                                 generic write (non-GET --yes required)
  */
+import { wholeOption } from '../client/numbers.js'
 import { Command } from 'commander'
 import readline from 'node:readline'
 import {
@@ -637,7 +638,7 @@ export function registerAdminCommands(
   admin
     .command('summary')
     .description('Látogatások összesítő')
-    .option('--days <N>', 'időszak (napokban)', (v) => parseInt(v, 10))
+    .option('--days <N>', 'időszak (napokban)', wholeOption)
     .option('--admin-token <token>', 'admin token')
     .action(async (opts: { days?: number; adminToken?: string }, cmd: Command) => {
       await cmdAdminSummary({ ...clientOpts, adminToken: opts.adminToken, days: opts.days }, isJsonMode(cmd))
@@ -646,12 +647,12 @@ export function registerAdminCommands(
   admin
     .command('visits')
     .description('Látogatások listája')
-    .option('--days <N>', 'időszak (napokban)', (v) => parseInt(v, 10))
+    .option('--days <N>', 'időszak (napokban)', wholeOption)
     .option('--who <csoport>', 'szűrés: user|visitor|agent|human|team|noteam|errors')
-    .option('--min <N>', 'minimum emberszázalék', (v) => parseInt(v, 10))
+    .option('--min <N>', 'minimum emberszázalék', wholeOption)
     .option('--team', 'csak csapattagok')
     .option('--q <szöveg>', 'szöveges keresés')
-    .option('--limit <N>', 'max sorok', (v) => parseInt(v, 10))
+    .option('--limit <N>', 'max sorok', wholeOption)
     .option('--before <ISO>', 'ennél régebbi találatok')
     .option('--steps', 'lépések megjelenítése')
     .option('--admin-token <token>', 'admin token')
@@ -662,7 +663,7 @@ export function registerAdminCommands(
   admin
     .command('insights')
     .description('Statisztika, oldalak, földrajz, utak, botok')
-    .option('--days <N>', 'időszak (napokban)', (v) => parseInt(v, 10))
+    .option('--days <N>', 'időszak (napokban)', wholeOption)
     .option('--section <a.b>', 'csak ez a szakasz')
     .option('--admin-token <token>', 'admin token')
     .action(async (opts: { days?: number; section?: string; adminToken?: string }, cmd: Command) => {
@@ -672,7 +673,7 @@ export function registerAdminCommands(
   admin
     .command('errors')
     .description('Rögzített hibák csoportosítva')
-    .option('--days <N>', 'időszak (napokban)', (v) => parseInt(v, 10))
+    .option('--days <N>', 'időszak (napokban)', wholeOption)
     .option('--section <a.b>', 'csak ez a szakasz')
     .option('--admin-token <token>', 'admin token')
     .action(async (opts: { days?: number; section?: string; adminToken?: string }, cmd: Command) => {
@@ -682,7 +683,7 @@ export function registerAdminCommands(
   admin
     .command('activity')
     .description('Tevékenységnapló (legutóbbi események)')
-    .option('--limit <N>', 'max sorok', (v) => parseInt(v, 10))
+    .option('--limit <N>', 'max sorok', wholeOption)
     .option('--admin-token <token>', 'admin token')
     .action(async (opts: { limit?: number; adminToken?: string }, cmd: Command) => {
       await cmdAdminActivity({ ...clientOpts, adminToken: opts.adminToken, limit: opts.limit }, isJsonMode(cmd))

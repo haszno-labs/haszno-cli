@@ -13,6 +13,7 @@
  *
  *   haszno connections list [--status <s>]
  */
+import { parseWhole, wholeOption } from '../client/numbers.js'
 import { exitCli, failCli } from '../client/cli-error.js'
 import { Command } from 'commander'
 import type {
@@ -134,15 +135,15 @@ export function registerCatalogueCommands(program: Command, client: HasznoClient
     .description('Termékek keresése a partnerkatalógusban')
     .option('--q <szöveg>', 'Szabad-szöveges keresés (név vagy kategória)')
     .option('--cats <kulcsok>', 'Kategória-kulcsok vesszővel elválasztva, pl. "elektronika,ruházat"')
-    .option('--partner <id>', 'Szállító/partner azonosítója', (v) => parseInt(v, 10))
+    .option('--partner <id>', 'Szállító/partner azonosítója', wholeOption)
     .option('--min-margin <pct>', 'Minimum haszonkulcs %-ban, pl. 15', (v) => parseFloat(v))
-    .option('--max-price <ft>', 'Maximum RRP bruttó ár forintban', (v) => parseInt(v, 10))
-    .option('--min-price <ft>', 'Minimum RRP bruttó ár forintban', (v) => parseInt(v, 10))
+    .option('--max-price <ft>', 'Maximum RRP bruttó ár forintban', wholeOption)
+    .option('--min-price <ft>', 'Minimum RRP bruttó ár forintban', wholeOption)
     .option('--in-stock', 'Csak készleten lévő termékek')
     .option('--country <kód>', 'Szállító ország kódja, pl. HU, DE')
     .option('--sort <rendezés>', 'Rendezés: margin_desc, price_asc, price_desc, name_asc', 'name_asc')
-    .option('--page <n>', 'Oldalszám (1-tól)', (v) => parseInt(v, 10), 1)
-    .option('--page-size <n>', 'Oldalméret, max 100 (alapértelmezett 24)', (v) => parseInt(v, 10), 24)
+    .option('--page <n>', 'Oldalszám (1-tól)', wholeOption, 1)
+    .option('--page-size <n>', 'Oldalméret, max 100 (alapértelmezett 24)', wholeOption, 24)
     .action(async (opts, cmd) => {
       try {
         const result = await client.catalogue.search({
@@ -183,7 +184,7 @@ export function registerCatalogueCommands(program: Command, client: HasznoClient
     .command('list')
     .description('Import lista megjelenítése')
     .option('--status <állapot>', 'Szűrés állapotra: varakozik, feltoltve, elvetve')
-    .option('--partner <id>', 'Szűrés szállítóra', (v) => parseInt(v, 10))
+    .option('--partner <id>', 'Szűrés szállítóra', wholeOption)
     .option('--q <szöveg>', 'Szabad-szöveges keresés')
     .action(async (opts, cmd) => {
       try {
@@ -209,7 +210,7 @@ export function registerCatalogueCommands(program: Command, client: HasznoClient
     .action(async (rawIds: string[], _opts, cmd: Command) => {
       try {
         const networkProductIds = rawIds.map((id) => {
-          const n = parseInt(id, 10)
+          const n = parseWhole(id)
           if (isNaN(n) || n < 1) throw new Error(`Érvénytelen ID: ${id}`)
           return n
         })
@@ -228,12 +229,12 @@ export function registerCatalogueCommands(program: Command, client: HasznoClient
     .command('push')
     .description('Import listás termékek kiküldése a bekötött webshopba')
     .requiredOption('--ids <azonosítók>', 'Import lista tétel azonosítói vesszővel, pl. "1,2,3"')
-    .option('--target <connectionId>', 'Célbolt kapcsolat azonosítója (haszno connections list)', (v) => parseInt(v, 10))
+    .option('--target <connectionId>', 'Célbolt kapcsolat azonosítója (haszno connections list)', wholeOption)
     .option('--yes', 'Megerősítés kihagyása')
     .action(async (opts, cmd) => {
       try {
         const ids = (opts.ids as string).split(',').map((s) => {
-          const n = parseInt(s.trim(), 10)
+          const n = parseWhole(s.trim())
           if (isNaN(n)) throw new Error(`Érvénytelen ID: ${s}`)
           return n
         })

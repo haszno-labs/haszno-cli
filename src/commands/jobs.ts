@@ -15,7 +15,7 @@
 
 import { createInterface } from 'node:readline'
 import type { Command } from 'commander'
-import { exitCli, failCli } from '../client/cli-error.js'
+import { declined, exitCli, failCli } from '../client/cli-error.js'
 import type { ShopAdPostBody, ShopHasznoClient, ShopMyAd } from '../client/shop.js'
 import { handleError, printJson } from './account.js'
 
@@ -244,7 +244,7 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
         process.stdout.write(`Munkáltató: ${profile.companyName ?? '(nincs cégnév)'}\n`)
         printJson(body)
         if (!(await askConfirm('Feladjuk így?'))) {
-          process.stdout.write('Megszakítva.\n')
+          declined(getJsonFlag(cmd))
           exitCli(0)
         }
       }

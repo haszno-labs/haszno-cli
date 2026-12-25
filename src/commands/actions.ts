@@ -17,6 +17,7 @@
  *
  * Exit codes: 0 OK, 1 runtime error, 2 usage/validation error.
  */
+import { parseWhole } from '../client/numbers.js'
 import { failCli } from '../client/cli-error.js'
 import type { Command } from 'commander'
 import type {
@@ -164,7 +165,7 @@ export function registerActionsCommands(program: Command, client: HasznoClient):
         )
       }
 
-      const limit = parseInt(opts.limit, 10)
+      const limit = parseWhole(opts.limit)
       if (isNaN(limit) || limit < 1 || limit > 200) {
         die('A --limit értéknek 1 és 200 közé kell esnie', 2)
       }
@@ -230,14 +231,14 @@ export function registerActionsCommands(program: Command, client: HasznoClient):
         if (!productId) {
           die(`A --product-id kötelező a "${type}" típushoz`, 2)
         }
-        const pid = parseInt(productId, 10)
+        const pid = parseWhole(productId)
         if (isNaN(pid) || pid <= 0) die('Érvénytelen --product-id', 2)
         actionInput = { type: type as 'felvetel' | 'levetel', productId: pid }
       } else if (type === 'ar') {
         if (!productId) die('A --product-id kötelező az "ar" típushoz', 2)
         if (!price) die('A --price kötelező az "ar" típushoz', 2)
-        const pid = parseInt(productId, 10)
-        const priceNum = Number(price)
+        const pid = parseWhole(productId)
+        const priceNum = parseWhole(price)
         if (isNaN(pid) || pid <= 0) die('Érvénytelen --product-id', 2)
         if (!Number.isFinite(priceNum) || priceNum <= 0) die('Érvénytelen --price — pozitív egész szám szükséges (Ft)', 2)
         if (!Number.isInteger(priceNum)) die('A --price értéknek egész számnak kell lennie (Ft, pl. 180000)', 2)
@@ -245,12 +246,12 @@ export function registerActionsCommands(program: Command, client: HasznoClient):
       } else {
         // import
         if (!networkProductId) die('A --network-product-id kötelező az "import" típushoz', 2)
-        const nid = parseInt(networkProductId, 10)
+        const nid = parseWhole(networkProductId)
         if (isNaN(nid) || nid <= 0) die('Érvénytelen --network-product-id', 2)
         actionInput = { type: 'import', networkProductId: nid }
       }
 
-      const reportItemId = reportItem ? parseInt(reportItem, 10) : undefined
+      const reportItemId = reportItem ? parseWhole(reportItem) : undefined
       if (reportItemId !== undefined && (isNaN(reportItemId) || reportItemId <= 0)) {
         die('Érvénytelen --report-item — pozitív egész szám szükséges', 2)
       }

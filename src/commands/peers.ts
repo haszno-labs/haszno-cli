@@ -7,6 +7,7 @@
  *   haszno peers list                                          list own invites
  *   haszno peers accept <code> --acceptor <shopId> [--yes]    accept an invite
  */
+import { wholeOption } from '../client/numbers.js'
 import { exitCli, failCli } from '../client/cli-error.js'
 import { Command } from 'commander'
 import type { HasznoClient, PeerInvite } from '../client/index.js'
@@ -51,7 +52,7 @@ export function registerPeersCommands(program: Command, client: HasznoClient): v
   peers
     .command('invite')
     .description('Meghívó kód létrehozása egy szállítóhoz')
-    .requiredOption('--supplier <id>', 'Szállító azonosítója', (v) => parseInt(v, 10))
+    .requiredOption('--supplier <id>', 'Szállító azonosítója', wholeOption)
     .requiredOption('--expires <datetime>', 'Lejárati idő ISO-8601-ben, pl. "2026-12-31T23:59:00Z"')
     .option('--yes', 'Megerősítés kihagyása')
     .action(async (opts, cmd) => {

@@ -7,6 +7,7 @@
  *
  * Legal: data always aggregated from >= 5 shops; no per-shop info.
  */
+import { wholeOption } from '../client/numbers.js'
 import { failCli } from '../client/cli-error.js'
 import { Command } from 'commander'
 import type { HasznoClient, BlogPost } from '../client/index.js'
@@ -54,7 +55,7 @@ export function registerBlogCommands(program: Command, client: HasznoClient): vo
     .command('latest')
     .description('Legfrissebb piaci összefoglaló(k) megjelenítése')
     .option('--period <időszak>', 'Időszak: het (heti) vagy honap (havi)')
-    .option('--limit <n>', 'Megjelenítendő bejegyzések száma (alapértelmezett 1)', (v) => parseInt(v, 10), 1)
+    .option('--limit <n>', 'Megjelenítendő bejegyzések száma (alapértelmezett 1)', wholeOption, 1)
     .action(async (opts, cmd) => {
       try {
         const result = await client.blog.list({

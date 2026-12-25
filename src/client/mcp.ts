@@ -9,7 +9,7 @@
  */
 import { type HttpOptions, isShopToken } from './http.js'
 import { resolveConnection } from './config.js'
-import { docsUrl, HasznoApiError, lostWriteError, uncertainWrite } from './error.js'
+import { docsUrl, HasznoApiError, lostWriteError, NetworkError, uncertainWrite } from './error.js'
 import { assertSecureUrl } from './secure-url.js'
 
 /** A tool call the server answered with an error (`isError`), e.g. a refused or invalid write. */
@@ -30,7 +30,7 @@ export function parseRpcBody(text: string): unknown {
 }
 
 /** Tools that only read. Every other tool counts as a write when its answer is lost. */
-const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings)$/
+const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings|stores_overview|store_(list_products|get_product))$/
 
 async function errorDocs(response: Response): Promise<string | undefined> {
   try {
@@ -53,7 +53,8 @@ export async function callMcpTool(name: string, args: Record<string, unknown>, o
   }
   const fetchFn = opts.fetch ?? fetch
   assertSecureUrl(conn.baseUrl)
-  const read = READ_TOOL.test(name)
+  // Without confirm:true the store text tool only answers with a preview.
+  const read = READ_TOOL.test(name) || (name === 'haszno_store_update_product_texts' && args['confirm'] !== true)
   const lost = (err: unknown) => (read ? err : lostWriteError(err))
   let response: Response
   try {
@@ -69,7 +70,7 @@ export async function callMcpTool(name: string, args: Record<string, unknown>, o
       redirect: 'manual',
     })
   } catch (err) {
-    throw lost(err)
+    throw read ? new NetworkError(err) : lostWriteError(err)
   }
   if (response.status === 401 || response.status === 403) {
     throw new HasznoApiError(response.status, 'A kulcsot a szerver elutasította. Ellenőrizd: haszno account doctor',

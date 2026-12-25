@@ -17,6 +17,7 @@
  *   1  runtime error (API failure, etc.)
  *   2  usage error / validation failure
  */
+import { wholeOption } from '../client/numbers.js'
 import { exitCli, failCli, writeCliError } from '../client/cli-error.js'
 import { Command } from 'commander'
 import type { HasznoClient, RecommendationItem, Recommendations } from '../client/index.js'
@@ -78,7 +79,7 @@ function buildListCommand(rootProgram: Command, client: HasznoClient): Command {
     .description('AI-termékötlet lista pontszám-részletezővel (csak olvasás)')
     .option('--min-score <n>', 'minimális trendpontszám szűrő (0–100)', parseFloat)
     .option('--supplier <name>', 'szűrés beszállítóra (részleges egyezés, kis/nagybetű-érzéketlen)')
-    .option('--limit <n>', 'maximálisan megjelenített tételek száma', parseInt)
+    .option('--limit <n>', 'maximálisan megjelenített tételek száma', wholeOption)
     .action(async (opts: { minScore?: number; supplier?: string; limit?: number }) => {
       const json = isJson(rootProgram)
 

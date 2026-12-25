@@ -2,11 +2,12 @@
 import {
   DAILY_LIMIT_CODES,
   HasznoApiError,
+  NetworkError,
   docsUrl,
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-LXRMYD5D.js";
+} from "./chunk-STKIWNTI.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -41,6 +42,74 @@ async function reportCliInvocation(enabled, { baseUrl, apiKey }, target, result)
     await response.body?.cancel();
   } catch {
   }
+}
+
+// src/client/command-search.ts
+var WORDS = {
+  stores: "bolt boltok boltjaim webshopjaim weboldalaim mennek osszes attekintes forgalom bevetel eladas visszaesett visszaeses csokkent kevesebb romlik leallt overview sales revenue drop performance",
+  "stores show": "bolt forgalom bevetel eladas napi statisztika legkelendobb legjobban fogyo stats bestseller",
+  "stores texts list": "termekszoveg termekleiras szoveg leiras seo pontszam gyenge hianyzo meta description score",
+  "stores texts show": "termekszoveg termekleiras szoveg leiras seo meta kulcsszo description",
+  "stores texts save": "termekszoveg termekleiras szoveg leiras seo meta atiras atir javit modosit rewrite description title",
+  restock: "keszlet keszleten raktar raktaron utanrendeles kifogy elfogy elfogyott fogy hiany potlas beszerzes rendeljek stock inventory reorder",
+  "restock orders": "beszerzes beszerzesek beszallitoi piszkozat megrendelve keszlet purchase",
+  "restock draft": "beszerzes piszkozat utanrendeles keszlet rendeljek purchase reorder",
+  "orders late": "kesik keses keso kesnek kesedelem csuszik lekeste elakadt feladas szallitas beszallito late delayed dispatch overdue",
+  "orders list": "rendeles megrendeles vasarlas vevo vevok orders sales",
+  "orders watch": "rendeles figyel ertesit erkezik monitor",
+  "orders ship": "szallitas feladva postaz kiszallitas csomag shipped",
+  "products list": "termek termekeim arres haszon veszteseg veszteseges arak margin loss",
+  "products price-plan": "arazas ar arak emeles csokkentes atarazas reprice price",
+  "proposals list": "arjavaslat javaslat jovahagyas fuggo arak pending price",
+  "rules list": "szabaly automatizalas automatikus automation",
+  "connections list": "bekotes bekotott kapcsolat csatlakoztatott connected integration",
+  "shop my": "hirdetes hirdeteseim aprohirdetes elado classified ads",
+  "google check": "google helyezes kereso talalat seo ranking page",
+  "google guide": "google helyezes kereso seo ranking",
+  "data competitors": "versenytars versenytarsak konkurencia konkurens rival competitor",
+  "data offers": "versenytars konkurencia piaci ar arak osszehasonlitas market price",
+  "data keyword": "kulcsszo kereses keresett mennyien volumen keyword volume",
+  report: "napi jelentes osszefoglalo daily summary",
+  login: "belepes bejelentkezes jelszo fiok signin",
+  doctor: "hiba nem mukodik nem megy ellenorzes problema error broken debug",
+  "webshop pages": "weboldal oldal szerkesztes honlap site page",
+  "ads campaigns list": "hirdetes kampany google reklam campaign",
+  "booking appointments": "foglalas idopont naptar appointment calendar",
+  "docs search": "dokumentacio leiras fejlesztoi api webhook documentation"
+};
+var LEFT_OUT = /* @__PURE__ */ new Set(["admin", "completion", "help"]);
+var FILLER = new Set("a az es egy egyik is hogy hogyan mi mit mik miert van vannak volt nem ne ki el meg be fel le kell nekem nekunk en az o ez azt ezt melyik mennyi hany hol mikor most ma lehet tudom akarok szeretnem kerem haszno the a an of to my is are what how do i in for and show list".split(" "));
+var fold = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+var wordsOf = (text) => fold(text).split(/[^a-z0-9]+/).filter(Boolean);
+function alike(a, b) {
+  if (a === b) return true;
+  const shorter = Math.min(a.length, b.length);
+  let common = 0;
+  while (common < shorter && a[common] === b[common]) common++;
+  return common >= 4 && common >= shorter - 1;
+}
+function searchCommands(under, query, { limit = 3, accept = () => true } = {}) {
+  const typed = [...new Set(wordsOf(query))].filter((word) => word.length > 1 && !FILLER.has(word));
+  if (!typed.length) return [];
+  const found = [];
+  const visit = (command, path2) => {
+    for (const child of command.createHelp().visibleCommands(command)) {
+      if (!command.commands.includes(child) || !command.parent && LEFT_OUT.has(child.name())) continue;
+      const at = [...path2, child.name()];
+      const words = WORDS[at.join(" ")];
+      if ((words || !child.commands.length) && accept(child)) {
+        const said = [...at.flatMap(wordsOf), ...wordsOf(words ?? "")];
+        const described = wordsOf(child.description());
+        const score = typed.reduce((sum, word) => sum + (said.some((w) => alike(word, w)) ? 3 : described.some((w) => alike(word, w)) ? 1 : 0), 0);
+        if (score >= 3) found.push({ path: at.join(" "), description: child.description(), score });
+      }
+      visit(child, at);
+    }
+  };
+  const parents = [];
+  for (let command = under; command?.parent; command = command.parent) parents.unshift(command.name());
+  visit(under, parents);
+  return found.sort((a, b) => b.score - a.score).slice(0, limit).map(({ path: path2, description }) => ({ path: path2, description }));
 }
 
 // src/client/did-you-mean.ts
@@ -174,7 +243,11 @@ function explainParseError(command, message, argv, redact2) {
       const word = scan(root, typed).words.find((w) => !w.sub && w.at.commands.length && !w.at.registeredArguments.length);
       if (!word) break;
       const name = closest(typed[word.index], commandNames(word.at)) ?? synonym(typed[word.index], commandNames(word.at));
-      if (!name) return answer(subcommandList(word.at));
+      if (!name) {
+        const said = scan(root, typed).words.filter((w) => w.index >= word.index).map((w) => typed[w.index]).join(" ");
+        const found = searchCommands(word.at, said, { accept: (c) => !DESTRUCTIVE.test(c.name()) });
+        return answer(found.length ? `Ezt keresed? ${found.map((f) => `haszno ${f.path}`).join(", ")}` : subcommandList(word.at));
+      }
       typed[word.index] = quoted[word.index] = name;
       fixed = true;
     }
@@ -327,17 +400,17 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
     throw new CliCapturedError(msg, typeof apiErr?.code === "string" && apiErr.code || code || "command_failed", fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs));
   }
   if (deferExit) observedFailure = invocationResult(1, err, code);
-  const message = redact(err instanceof Error ? err.message : String(err)).trim();
+  const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err)).trim();
   const api = err instanceof HasznoApiError ? err : void 0;
   const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
   const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
-  const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint));
+  const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint)) ?? (err instanceof NetworkError ? "Ellen\u0151rizd az internetkapcsolatot \xE9s a c\xEDmet (--api-url, HASZNO_API_URL): haszno account doctor" : void 0);
   const link = docsUrl(api?.docs ?? docs);
   const docsLink = link && redact(link);
   if (json) {
     process.stderr.write(JSON.stringify({
       error: message,
-      code: apiCode || code || "command_failed",
+      code: apiCode || code || (err instanceof NetworkError ? err.code : "command_failed"),
       status: api?.status,
       requestId,
       hint,
@@ -360,6 +433,11 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
 function failCli(err, exitCode = 1, options) {
   writeCliError(err, { code: exitCode === 2 ? "invalid_input" : void 0, ...options });
   exitCli(exitCode);
+}
+function declined(json) {
+  const missing = "Nem t\xF6rt\xE9nt semmi: a m\u0171velethez add meg a --yes kapcsol\xF3t.";
+  if (json) failCli(missing, 1, { json, code: "confirmation_required" });
+  console.log(process.stdin.isTTY ? "Megszak\xEDtva." : `Megszak\xEDtva. ${missing}`);
 }
 var CliExit = class extends Error {
   constructor(exitCode) {
@@ -1905,12 +1983,13 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-ICJ4ZY64.js");
+    const { runAdsMcp } = await import("./ads-mcp-7YH2M4BT.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
 
 export {
+  searchCommands,
   closest,
   commandNames,
   shellQuote,
@@ -1925,6 +2004,7 @@ export {
   captureCliErrors,
   writeCliError,
   failCli,
+  declined,
   CliExit,
   deferCliExit,
   commandDiagnosticOutcome,
@@ -1974,4 +2054,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-RTQVYT24.js.map
+//# sourceMappingURL=chunk-Z5F2B4CF.js.map

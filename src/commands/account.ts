@@ -27,6 +27,7 @@
  * once configures both the CLI and the MCP server.
  */
 
+import { parseWhole } from '../client/numbers.js'
 import { chmodSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -580,7 +581,7 @@ export function registerAccountCommands(
     .description('Haszon-mero / profit impact metrics')
     .option('--days <n>', 'Visszatekintesi napok szama', '30')
     .action(async (opts: { days: string }, cmd: Command) => {
-      const days = parseInt(opts.days, 10)
+      const days = parseWhole(opts.days)
       if (isNaN(days) || days < 1) {
         failCli('Ervenytelen --days ertek; pozitiv egesz szamot adj meg.', 2)
         return
@@ -989,7 +990,7 @@ export function registerAccountCommands(
     .command('revoke <id>')
     .description('API token visszavonása azonosító alapján (session-alapú hitelesítés szükséges)')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id) || id <= 0) {
         failCli('Érvénytelen token azonosító.', 2)
         return

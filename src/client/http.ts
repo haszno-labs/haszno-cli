@@ -14,7 +14,7 @@
  * Writes: retried only on 429 (the server refused them); a lost answer or a 5xx may have been carried out.
  * A write with an Idempotency-Key is retried like a read. A spent daily allowance is never retried.
  */
-import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError, isReadMethod, lostWriteError, uncertainWrite } from './error.js'
+import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError, isReadMethod, lostWriteError, NetworkError, uncertainWrite } from './error.js'
 import { type Connection, type HasznoConfig, resolveConnection } from './config.js'
 import { currentToolName } from './tool-context.js'
 import { assertSecureUrl } from './secure-url.js'
@@ -179,7 +179,9 @@ export async function request<T>(
 
   if (lastError instanceof HasznoApiError) throw lastError
   if (!read) throw lostWriteError(lastError)
-  throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`)
+  // A broken body is no network failure.
+  if (lastError instanceof SyntaxError) throw lastError
+  throw new NetworkError(lastError, maxRetries)
 }
 
 export function get<T>(path: string, opts: HttpOptions): Promise<T> {

@@ -1,0 +1,85 @@
+/**
+ * Finds a command from everyday words („késik a rendelés”, „mi fogy ki”), offline.
+ * Names and descriptions come from the registered commands; WORDS only adds what people say instead of them.
+ */
+import type { Command } from 'commander'
+
+/** Command path → words of merchants and agents, without accents. Every path must exist (command-search.test.ts). */
+export const WORDS: Record<string, string> = {
+  stores: 'bolt boltok boltjaim webshopjaim weboldalaim mennek osszes attekintes forgalom bevetel eladas visszaesett visszaeses csokkent kevesebb romlik leallt '
+    + 'overview sales revenue drop performance',
+  'stores show': 'bolt forgalom bevetel eladas napi statisztika legkelendobb legjobban fogyo stats bestseller',
+  'stores texts list': 'termekszoveg termekleiras szoveg leiras seo pontszam gyenge hianyzo meta description score',
+  'stores texts show': 'termekszoveg termekleiras szoveg leiras seo meta kulcsszo description',
+  'stores texts save': 'termekszoveg termekleiras szoveg leiras seo meta atiras atir javit modosit rewrite description title',
+  restock: 'keszlet keszleten raktar raktaron utanrendeles kifogy elfogy elfogyott fogy hiany potlas beszerzes rendeljek stock inventory reorder',
+  'restock orders': 'beszerzes beszerzesek beszallitoi piszkozat megrendelve keszlet purchase',
+  'restock draft': 'beszerzes piszkozat utanrendeles keszlet rendeljek purchase reorder',
+  'orders late': 'kesik keses keso kesnek kesedelem csuszik lekeste elakadt feladas szallitas beszallito late delayed dispatch overdue',
+  'orders list': 'rendeles megrendeles vasarlas vevo vevok orders sales',
+  'orders watch': 'rendeles figyel ertesit erkezik monitor',
+  'orders ship': 'szallitas feladva postaz kiszallitas csomag shipped',
+  'products list': 'termek termekeim arres haszon veszteseg veszteseges arak margin loss',
+  'products price-plan': 'arazas ar arak emeles csokkentes atarazas reprice price',
+  'proposals list': 'arjavaslat javaslat jovahagyas fuggo arak pending price',
+  'rules list': 'szabaly automatizalas automatikus automation',
+  'connections list': 'bekotes bekotott kapcsolat csatlakoztatott connected integration',
+  'shop my': 'hirdetes hirdeteseim aprohirdetes elado classified ads',
+  'google check': 'google helyezes kereso talalat seo ranking page',
+  'google guide': 'google helyezes kereso seo ranking',
+  'data competitors': 'versenytars versenytarsak konkurencia konkurens rival competitor',
+  'data offers': 'versenytars konkurencia piaci ar arak osszehasonlitas market price',
+  'data keyword': 'kulcsszo kereses keresett mennyien volumen keyword volume',
+  report: 'napi jelentes osszefoglalo daily summary',
+  login: 'belepes bejelentkezes jelszo fiok signin',
+  doctor: 'hiba nem mukodik nem megy ellenorzes problema error broken debug',
+  'webshop pages': 'weboldal oldal szerkesztes honlap site page',
+  'ads campaigns list': 'hirdetes kampany google reklam campaign',
+  'booking appointments': 'foglalas idopont naptar appointment calendar',
+  'docs search': 'dokumentacio leiras fejlesztoi api webhook documentation',
+}
+
+/** Commands of the Haszno team, and the helpers around the commands. */
+const LEFT_OUT = new Set(['admin', 'completion', 'help'])
+const FILLER = new Set(('a az es egy egyik is hogy hogyan mi mit mik miert van vannak volt nem ne ki el meg be fel le kell nekem nekunk en az o ez azt ezt '
+  + 'melyik mennyi hany hol mikor most ma lehet tudom akarok szeretnem kerem haszno the a an of to my is are what how do i in for and show list').split(' '))
+
+const fold = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+const wordsOf = (text: string) => fold(text).split(/[^a-z0-9]+/).filter(Boolean)
+
+/** The same word with another ending: „rendelések” and „rendelés”, „visszaesett” and „visszaesés”. */
+function alike(a: string, b: string): boolean {
+  if (a === b) return true
+  const shorter = Math.min(a.length, b.length)
+  let common = 0
+  while (common < shorter && a[common] === b[common]) common++
+  return common >= 4 && common >= shorter - 1
+}
+
+export interface FoundCommand { path: string; description: string }
+
+/** The best commands below `under` for the typed words, best first; empty when nothing clearly fits. */
+export function searchCommands(under: Command, query: string, { limit = 3, accept = () => true }: { limit?: number; accept?: (command: Command) => boolean } = {}): FoundCommand[] {
+  const typed = [...new Set(wordsOf(query))].filter((word) => word.length > 1 && !FILLER.has(word))
+  if (!typed.length) return []
+  const found: (FoundCommand & { score: number })[] = []
+  const visit = (command: Command, path: string[]) => {
+    for (const child of command.createHelp().visibleCommands(command)) {
+      if (!command.commands.includes(child) || (!command.parent && LEFT_OUT.has(child.name()))) continue
+      const at = [...path, child.name()]
+      const words = WORDS[at.join(' ')]
+      if ((words || !child.commands.length) && accept(child)) {
+        const said = [...at.flatMap(wordsOf), ...wordsOf(words ?? '')]
+        const described = wordsOf(child.description())
+        const score = typed.reduce((sum, word) => sum + (said.some((w) => alike(word, w)) ? 3 : described.some((w) => alike(word, w)) ? 1 : 0), 0)
+        // One word of a description alone says too little.
+        if (score >= 3) found.push({ path: at.join(' '), description: child.description(), score })
+      }
+      visit(child, at)
+    }
+  }
+  const parents: string[] = []
+  for (let command: Command | null = under; command?.parent; command = command.parent) parents.unshift(command.name())
+  visit(under, parents)
+  return found.sort((a, b) => b.score - a.score).slice(0, limit).map(({ path, description }) => ({ path, description }))
+}

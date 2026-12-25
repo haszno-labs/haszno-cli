@@ -26,6 +26,7 @@
  * az összes booking művelet LegacyKeyNotSupportedError hibával meghiúsul.
  */
 
+import { parseWhole, wholeFlag } from '../client/numbers.js'
 import { failCli, writeCliError } from '../client/cli-error.js'
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
@@ -286,7 +287,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
         opts: { name: string; duration: string; price?: string; description?: string },
         cmd: Command,
       ) => {
-        const durationMin = parseInt(opts.duration, 10)
+        const durationMin = parseWhole(opts.duration)
         if (isNaN(durationMin) || durationMin <= 0) {
           writeCliError('--duration értéke pozitív egész szám kell legyen.\n', { code: 'invalid_input' })
           process.exitCode = 2
@@ -296,7 +297,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
           const body: Omit<BookingService, 'id' | 'active'> = {
             name: opts.name,
             durationMin,
-            priceGross: opts.price != null ? parseInt(opts.price, 10) : null,
+            priceGross: opts.price != null ? wholeFlag(opts.price, '--price') : null,
             description: opts.description ?? null,
           }
           const result = await client.booking.createService(body)
@@ -332,7 +333,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
         },
         cmd: Command,
       ) => {
-        const id = parseInt(idStr, 10)
+        const id = parseWhole(idStr)
         if (isNaN(id)) {
           writeCliError('Érvénytelen azonosító.\n', { code: 'invalid_input' })
           process.exitCode = 2
@@ -341,7 +342,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
         const body: Partial<Omit<BookingService, 'id'>> = {}
         if (opts.name !== undefined) body.name = opts.name
         if (opts.duration !== undefined) {
-          const dur = parseInt(opts.duration, 10)
+          const dur = parseWhole(opts.duration)
           if (isNaN(dur) || dur <= 0) {
             writeCliError('--duration értéke pozitív egész szám kell legyen.\n', { code: 'invalid_input' })
             process.exitCode = 2
@@ -349,7 +350,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
           }
           body.durationMin = dur
         }
-        if (opts.price !== undefined) body.priceGross = parseInt(opts.price, 10)
+        if (opts.price !== undefined) body.priceGross = wholeFlag(opts.price, '--price')
         if (opts.description !== undefined) body.description = opts.description
         if (opts.active !== undefined) body.active = opts.active
 
@@ -375,7 +376,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
     .command('remove <id>')
     .description('Szolgáltatás törlése (soft-delete)')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) {
         writeCliError('Érvénytelen azonosító.\n', { code: 'invalid_input' })
         process.exitCode = 2
@@ -456,7 +457,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
         opts: { name?: string; description?: string; active?: boolean },
         cmd: Command,
       ) => {
-        const id = parseInt(idStr, 10)
+        const id = parseWhole(idStr)
         if (isNaN(id)) {
           writeCliError('Érvénytelen azonosító.\n', { code: 'invalid_input' })
           process.exitCode = 2
@@ -489,7 +490,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
     .command('remove <id>')
     .description('Erőforrás törlése (soft-delete)')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) {
         writeCliError('Érvénytelen azonosító.\n', { code: 'invalid_input' })
         process.exitCode = 2
@@ -595,7 +596,7 @@ export function registerBookingCommands(program: Command, client: HasznoClient):
     .command('remove <id>')
     .description('Zárás / kivétel törlése')
     .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
-      const id = parseInt(idStr, 10)
+      const id = parseWhole(idStr)
       if (isNaN(id)) {
         writeCliError('Érvénytelen azonosító.\n', { code: 'invalid_input' })
         process.exitCode = 2

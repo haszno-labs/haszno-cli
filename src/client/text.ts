@@ -1,0 +1,47 @@
+/** Plain-text output shared by the store and restock commands. */
+import { stripVTControlCharacters } from 'node:util'
+import type { Command } from 'commander'
+import { failCli } from './cli-error.js'
+import { resolveConnection } from './config.js'
+import type { HttpOptions } from './http.js'
+
+/** Shop, product and supplier names are written by other people: no control characters may reach the terminal. */
+export const clean = (value: unknown): string => typeof value === 'string' || typeof value === 'number'
+  ? stripVTControlCharacters(String(value)).replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()
+  : ''
+
+export const cut = (value: string, max: number): string => (value.length > max ? `${value.slice(0, max - 1)}…` : value)
+
+export const whole = (n: number): string => Math.round(n).toLocaleString('hu-HU')
+
+export const wantsJson = (cmd: Command): boolean => cmd.optsWithGlobals<{ json?: boolean }>().json === true
+
+export const printJson = (value: unknown): void => { process.stdout.write(JSON.stringify(value, null, 2) + '\n') }
+
+export const printLines = (lines: string[]): void => { process.stdout.write(lines.join('\n') + '\n') }
+
+export function table(header: string[], rows: string[][]): string[] {
+  const widths = header.map((name, i) => Math.max(name.length, ...rows.map((row) => row[i]!.length)))
+  const line = (row: string[]) => row.map((cell, i) => cell.padEnd(widths[i]!)).join(' | ').trimEnd()
+  return [line(header), widths.map((w) => '-'.repeat(w)).join('-+-'), ...rows.map(line)]
+}
+
+/** Without credentials the server could answer with example data, which must not look like the shop's own. */
+export function requireLogin(opts: HttpOptions, json: boolean): void {
+  const { apiKey, basicAuth } = resolveConnection(opts, process.env, opts.readConfig)
+  if (!apiKey && !basicAuth) failCli('Ehhez be kell jelentkezni.', 1, { json, code: 'unauthenticated', hint: 'Futtasd: haszno login' })
+}
+
+/** Checks the sign-in, loads the answer and prints it as JSON or text; an error ends the command with exit code 1. */
+export async function answer<T>(cmd: Command, opts: HttpOptions, load: () => Promise<T>, lines: (value: T) => string[], hintFor?: (error: unknown) => string | undefined): Promise<void> {
+  const json = wantsJson(cmd)
+  requireLogin(opts, json)
+  let value: T
+  try {
+    value = await load()
+  } catch (error) {
+    return failCli(error, 1, { json, hint: hintFor?.(error) })
+  }
+  if (json) printJson(value)
+  else printLines(lines(value))
+}

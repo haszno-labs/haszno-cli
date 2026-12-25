@@ -12,6 +12,7 @@
  * Writes need --yes; without it the command explains what would happen and exits 0.
  * Exit codes: 0 = ok, 1 = API/runtime error, 2 = usage error.
  */
+import { parseWhole } from '../client/numbers.js'
 import { exitCli, failCli } from '../client/cli-error.js'
 import { randomUUID } from 'node:crypto'
 import { Command } from 'commander'
@@ -324,7 +325,7 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
       const productId = Number(opts.productId)
       if (!Number.isInteger(productId) || productId <= 0) die(`Érvénytelen termék ID: "${opts.productId}"`, 2)
 
-      const price = Number(opts.price)
+      const price = parseWhole(opts.price)
       if (!Number.isInteger(price) || price <= 0) die(`Érvénytelen ár: "${opts.price}"`, 2)
 
       if (!opts.reason.trim() || opts.reason.length > 500) die('Az indoklás 1–500 karakter lehet.', 2)
