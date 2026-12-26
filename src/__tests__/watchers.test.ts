@@ -63,10 +63,20 @@ describe('haszno watchers', () => {
       { kind: 'google', clicksBefore: 84, clicksNow: 37, placeBefore: 4.2 }, { kind: 'szezon', day: '2026-12-24', products: [{}, {}] },
       { kind: 'kulcsszo', keywords: [{ keyword: 'kerti ásó', low: 100, high: 1000, missing: 'title' }] },
       { kind: 'visszakuldes', orders: 24, returns: 5 }, { kind: 'kifogyott_masnal', soldOut: 4, shops: 5, stock: 40 }, { kind: 'elfekvo', stock: 32, tiedNet: 67200 }, { kind: 'uj_fajta' },
+      { kind: 'kozel', place: 16.4, views: 380, clicks: 3 }, { kind: 'kategoria', keyword: 'porszívó', missing: ['intro', 'title'], products: 14 }, { kind: 'kategoria', keyword: 'pad', missing: ['meta'], products: 2 },
+      { kind: 'hianyzo', low: 1000, high: 10000, products: [{ name: 'CleanBot S7', profitNet: 10984 }] }, { kind: 'hianyzo', products: [] },
+      { kind: 'bolti_kereses', webshopName: 'Pékség', misses: 9, days: 14, product: { title: 'Töltőkábel' } }, { kind: 'bolti_kereses', misses: 4, days: 14 },
+      { kind: 'eredmeny', verdict: 'ours', clicksBefore: 24, clicksAfter: 67, restore: false }, { kind: 'eredmeny', verdict: 'worse', clicksBefore: 41, clicksAfter: 22, restore: true },
+      { kind: 'eredmeny', verdict: 'worse', clicksBefore: 1, clicksAfter: 0, shopChanged: true }, { kind: 'kepleiras', pictures: [{}, {}] },
     ].map((f, i) => ({ id: i + 1, foundAt: '', name: 'Példa', ...f }))
     const { out } = await run(['watchers', '--limit', '100'], { [LIST]: { ...list, findings, total: 10 } })
     for (const part of ['GLS 1: 2026-12-20 óta nem mozdul, átvételre vár', 'javasolt rendelés 26 db (Kert Kft.)', 'csak a hirdetési fiókban állítható le', 'árral nem hozható rendbe', '84 → 37, hely 4,2 → nem látszik',
-      '„kerti ásó”: így keresik','2 hozzá illő termék', '24 rendelésből 5', '5 boltból 4 helyen', '32 db, 67 200 Ft', 'uj_fajta', 'haszno watchers act utanrendeles 2=26']) expect(out).toContain(part)
+      '„kerti ásó”: így keresik','2 hozzá illő termék', '24 rendelésből 5', '5 boltból 4 helyen', '32 db, 67 200 Ft', 'uj_fajta', 'haszno watchers act utanrendeles 2=26',
+      'átlagos helye a Google-ben 16,4, 28 nap alatt 380 megjelenés és 3 kattintás (új szöveg hozzá: https://haszno.com/app/figyelok)', '„porszívó”: ezt keresik, de az oldalán nincs rendes bevezető, 14 termék',
+      'nincs a Google rövid leírásában', 'havi kb. 1000–10 000 keresés, a boltodban nincs ilyen; a katalógusban: CleanBot S7, a te árszabályoddal kb. 10 984 Ft haszon', 'több bolt is így hívja',
+      '14 nap alatt 9 keresés találat nélkül (Pékség); talán ezt keresték: Töltőkábel', 'nem látunk hozzá illő terméket', 'valószínűleg a módosítás miatt: 24 → 67 Google-kattintás\n',
+      'a módosítás óta romlott: 41 → 22 Google-kattintás (a régi szöveg itt visszatehető: https://haszno.com/app/figyelok)', 'nem egyértelmű, mert közben az egész boltot módosítottad: 1 → 0 Google-kattintás\n',
+      '2 képéhez nincs leírás']) expect(out).toContain(part)
     expect(out).not.toMatch(/undefined|NaN/)
   })
 
@@ -161,6 +171,13 @@ describe('haszno watchers', () => {
     expect(asked.exit).toBeUndefined()
     expect(asked.out).toMatch(/^Még nem változott semmi[\s\S]*https:\/\/haszno\.com\/app\/jovahagyas\?id=7/)
     expect(JSON.parse((await run(['watchers', 'act', 'hirdetes', '3', '--yes', '--json'], { [ACT]: pending })).out)).toEqual(pending)
+  })
+
+  it('knows the kinds that only tell, and says that nothing can be asked for them here', async () => {
+    for (const kind of ['kozel', 'kategoria', 'hianyzo', 'bolti-kereses', 'eredmeny', 'kepleiras']) {
+      expect((await run(['watchers', '--kind', kind], { [LIST]: list })).calls[0]!.args).toMatchObject({ kind: kind.replace('-', '_') })
+      expect(await run(['watchers', 'act', kind, '1', '--yes'])).toMatchObject({ exit: 2, calls: [], err: expect.stringContaining('csak szól') })
+    }
   })
 
   it.each([

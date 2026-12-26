@@ -154,7 +154,11 @@ haszno watchers act elfekvo 21 22 --percent 20 [--yes]
 ```
 
 Figyelők: `csomag` (elakadt csomag), `utanrendeles`, `hirdetes` (veszteséges hirdetés), `haszon` (minden költséggel együtt veszteséges termék), `dragulas`
-(drágult a beszerzés), `google` (kevesebb Google-kattintás), `kulcsszo` (keresett szó, ami hiányzik a termék oldaláról), `szezon` (közelgő ünnep), `visszakuldes` (gyakran visszajön), `kifogyott_masnal`, `elfekvo`.
+(drágult a beszerzés), `google` (kevesebb Google-kattintás), `kulcsszo` (keresett szó, ami hiányzik a termék oldaláról), `kozel` (termék közvetlenül az
+első Google-oldal mögött), `kategoria` (keresett kategória rendes szöveg nélkül), `hianyzo` (keresett termék, ami a boltodban nincs, a Haszno katalógusában van),
+`bolti_kereses` (keresés a hasznós webshopodban, amire nem volt találat), `eredmeny` (mit hozott négy hét alatt egy új termékszöveg), `kepleiras` (termékkép leírás
+nélkül), `szezon` (közelgő ünnep), `visszakuldes` (gyakran visszajön), `kifogyott_masnal`, `elfekvo`.
+A legtöbb csak szól; amit ezeknél tenni lehet, azt bejelentkezve egy gomb intézi itt: https://haszno.com/app/figyelok
 
 A lista és a `run` kivételével minden csak előnézet, amíg nincs ott a `--yes`. Az `act` magától nem hajt végre semmit: `--yes` kapcsolóval a kérés a tulajdonos
 Jóváhagyás oldalán vár, a linkjét a kimenet kiírja (`--json`: `"pending": true`). Használható: `utanrendeles` (`<id>` vagy `<id>=<darab>`), `haszon` és
@@ -180,6 +184,17 @@ haszno mail-templates guide                     # blokkok, műveletek, tanácsok
 A `create`, az `edit`, a `variants` és az `undo` kérdés nélkül írja a vázlatot; a kimenő levelek továbbra is a közzétett verziót használják. Ha ugyanazt a mezőt
 közben más átírta, az `edit` nem ment (`template_changed`): olvasd be újra a sablont. Közzétenni csak a tulajdonos tud. Az `--ops`, a `--variants` és a `--vars`
 értéke JSON, `@fájl` vagy `-` lehet.
+
+## Feltöltés: kép erről a gépről
+
+```bash
+haszno upload termek.jpg                        # kiírja a kép nyilvános címét (--json: {"id", "url", "path"})
+haszno upload fejlec.png --purpose mail_image   # levélhez: soha nem WebP lesz belőle, mert azt az Outlook nem mutatja
+```
+
+JPEG, PNG, WebP, GIF, AVIF vagy TIFF, legfeljebb 4 MiB; a típust a tartalom dönti el, nem a fájl neve. Írási jogú kulcs kell hozzá. A fájl csak arra a
+Haszno-szerverre megy, amelyik a CLI-ben be van állítva, egy egyszer használható címen, amelyet a parancs nem ír ki. Ettől semmi nem lesz közzétéve.
+HTML-dizájn: `haszno webshop own-designs upload`.
 
 ## Mailer: levélküldés a saját domainedről
 
@@ -575,6 +590,11 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno mail-templates create\|edit\|variants\|undo` | bolt-token (write) | Egy sablon vázlatának módosítása |
 | `haszno mail-templates publish <id>` | bolt-token (write) | Közzétételt kér a tulajdonostól; `--yes` nélkül csak előnézet |
 | `haszno szamlazzhu ...` | bolt-token (kiállításhoz write) | Saját Számlázz.hu-fiók: számla, nyugta, sztornó, befizetés; `--yes` nélkül csak előnézet |
+| `haszno upload <fájl>` | bolt-token (write) | Kép a bolt képei közé; a címét írja ki |
+| `haszno webshop templates [list\|get]` | bolt-token | Saját oldalsablonok és a kész sablonok |
+| `haszno webshop templates save\|apply\|delete` | bolt-token (write) | Mentés, betétel a vázlatba, törlés; ami meglévőt változtat, `--yes` nélkül csak előnézet; nem tesz közzé |
+| `haszno webshop own-designs [list\|get]` | bolt-token | Saját HTML-dizájnok, és hogy hol látszanak |
+| `haszno webshop own-designs upload\|delete` | bolt-token (write) | HTML-fájl feltöltése, törlése; `--yes` nélkül csak előnézet |
 | `haszno mailer status\|stats`, `haszno mailer emails\|domains\|webhooks list` | mindkét | Levélküldés: felhasználás, levelek, domainek, webhookok |
 | `haszno mailer send ...` | mindkét (write) | Levél küldése; megkérdez, a `--yes` kérdés nélkül küld |
 | `haszno mailer env [--write <fájl>]` | – | `RESEND_BASE_URL` a `resend` csomagot használó projekthez |
@@ -775,6 +795,29 @@ vagy az előző írásod `version` értéke). A `batch` csak azokat az oldalakat
 írnak, így a saját oldalukon dolgozó ügynökök nem ütköznek; ha elutasít, a saját oldalad változott — olvasd be
 újra, és küldd újra. A `brand` és a többi teljes dokumentumot író parancs bármilyen újabb mentésre elutasít: ezeket
 az oldalankénti munka előtt vagy után futtasd.
+
+### Saját sablonok és saját HTML-dizájnok
+
+```bash
+haszno webshop templates                         # a mentett sablonjaid és a Haszno kész sablonjai (más néven: mintak)
+haszno webshop templates get 5 --json > s.json   # egy sablon az elemeivel: a száma, vagy egy kész sablon, például coffee
+haszno webshop templates save "Nyári főoldal" --from-draft --pages home --look   # a vázlatból; fájlból: --content @s.json
+haszno webshop templates save --id 5 --base-version 2 --content @s.json [--yes]  # meglévő módosítása; --yes nélkül előnézet
+haszno webshop templates apply 5                 # mit változtatna a vázlaton, és a parancs, amely pontosan azt menti:
+haszno webshop templates apply 5 --base-version 7 --plan-hash 3f… --yes          # (--pages home,rolunk  --no-look  --copy)
+haszno webshop templates delete 5 --base-version 2 --yes
+
+haszno webshop own-designs                       # a HTML-dizájnjaid, és hol látszanak (más néven: sajat-dizajnok)
+haszno webshop own-designs upload blokk.html --css blokk.css      # előnézet: mit vesz ki belőle a szerver; mentés: --yes
+haszno webshop own-designs upload blokk.html --id 3 --base-version 1 --yes       # az új verziója
+haszno webshop own-designs get 3 --html blokk.html --css blokk.css
+haszno webshop own-designs delete 3 [--yes]      # amíg egy oldalon látszik, nem törölhető
+```
+
+A `webshop designs` a Haszno kész stílusait és sablonjait sorolja fel; az `own-designs` a te fájljaid. A saját dizájnból kikerül a JavaScript, az űrlap, a külső
+stíluslap és a webes betűtípus, és a kimenet leírja, mi. A mentett dizájn még sehol nem látszik: a kimenet kiírja a `batch` parancsot, amely a vázlatba teszi. Az
+oldal azt a verziót mutatja, amelyet megadtál neki. Az `apply` nem ment (`draft_changed`, `plan_changed`), ha a vázlat vagy a sablon már nem az, amit az előnézet
+mutatott: nézd meg újra. Mindez a vázlatig tart: a vásárlók akkor látják, ha a tulajdonos közzéteszi.
 
 ### Stúdió — generatív terminálfelület
 

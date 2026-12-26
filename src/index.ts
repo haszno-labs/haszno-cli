@@ -57,6 +57,7 @@ import { registerOneletrajzCommands } from './commands/oneletrajz.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
 import { registerMailTemplatesCommands } from './commands/mail-templates.js'
+import { registerUploadCommand } from './commands/upload.js'
 import { registerApiCommands } from './commands/api.js'
 import { registerAdminCommands } from './commands/admin.js'
 import { registerSupplierCommands } from './commands/supplier.js'
@@ -146,6 +147,7 @@ registerOneletrajzCommands(program, sharedOpts)
 registerVaszonCommands(program, sharedOpts, manifest.version)
 registerWebshopCommands(program, sharedOpts)
 registerMailTemplatesCommands(program, sharedOpts)
+registerUploadCommand(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
 registerAdminCommands(program, sharedOpts)
 registerSupplierCommands(program, sharedOpts)

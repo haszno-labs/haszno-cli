@@ -7,7 +7,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-VLSEXQNW.js";
+} from "./chunk-RGD4GO4N.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -63,7 +63,7 @@ var WORDS = {
   "restock orders": "beszerzes beszerzesek beszallitoi piszkozat megrendelve keszlet purchase",
   "restock draft": "beszerzes piszkozat utanrendeles keszlet rendeljek purchase reorder",
   watchers: "figyelo figyelok riasztas eszrevetel talalat monitor watcher alert",
-  "watchers list": "figyelo figyelok dragulas elfekvo szezon riasztas talalat watcher alert findings",
+  "watchers list": "figyelo figyelok dragulas elfekvo szezon kategoria kepleiras hianyzo eredmeny riasztas talalat watcher alert findings",
   "watchers on": "figyelo figyelok bekapcsolas bekapcsol enable",
   "watchers off": "figyelo figyelok kikapcsolas kikapcsol leallit disable",
   "watchers costs": "fizetesi dij szallitasi koltseg bankkartya payment fee shipping cost",
@@ -101,6 +101,14 @@ var WORDS = {
   login: "belepes bejelentkezes jelszo fiok signin",
   doctor: "hiba nem mukodik nem megy ellenorzes problema error broken debug",
   "webshop designs": "dizajn sablon sablonok kinezet kinezetek stilus tema webshop design theme look template",
+  "webshop own-designs list": "sajat dizajn dizajnjaim feltoltott html css own design",
+  "webshop own-designs upload": "sajat dizajn feltoltes feltolt html css weblap claude design upload",
+  "webshop own-designs delete": "sajat dizajn torles html design",
+  "webshop templates list": "sajat sablon sablonjaim sablonok minta mintak mintaim elmentett oldal own templates",
+  "webshop templates save": "sajat sablon minta mentes elmentes oldal vazlat save template",
+  "webshop templates apply": "sajat sablon minta alkalmazas betesz vazlat apply template",
+  "webshop templates delete": "sajat sablon minta torles template",
+  upload: "kep kepet kepek foto fenykep fajl feltoltes feltolt picture image photo",
   "webshop pages": "weboldal oldal szerkesztes honlap site page",
   "ads campaigns list": "hirdetes kampany google reklam campaign",
   "booking appointments": "foglalas idopont naptar appointment calendar",
@@ -422,6 +430,18 @@ var NO_DATA_HINTS = {
   technology_not_found: "Ellen\u0151rizd a technol\xF3gia nev\xE9t, p\xE9ld\xE1ul: WooCommerce.",
   listing_not_found: 'Keresd n\xE9v alapj\xE1n: haszno data places "<n\xE9v>"'
 };
+var NEW_ADDRESS = "Futtasd \xFAjra a parancsot: \xFAj felt\xF6lt\xE9si c\xEDmet k\xE9r.";
+var LOOK_AGAIN = "N\xE9zd meg \xFAjra az el\u0151n\xE9zetet: ugyanez a parancs --yes n\xE9lk\xFCl.";
+var WEBSHOP_HINTS = {
+  upload_ticket_invalid: NEW_ADDRESS,
+  upload_used: NEW_ADDRESS,
+  upload_expired: NEW_ADDRESS,
+  image_limit: "T\xF6r\xF6lj a m\xE1r nem haszn\xE1lt k\xE9pek k\xF6z\xFCl, ut\xE1na pr\xF3b\xE1ld \xFAjra.",
+  draft_changed: LOOK_AGAIN,
+  plan_changed: LOOK_AGAIN,
+  design_conflict: "A leg\xFAjabb verzi\xF3 sz\xE1ma: haszno webshop own-designs list",
+  design_in_use: "Hol l\xE1tszik: haszno webshop own-designs get <azonos\xEDt\xF3>"
+};
 var OWN_HINTS = {
   unauthenticated: "Futtasd: haszno login",
   shop_token_required: "Futtasd: haszno login (bolt-kulcsot ment el), vagy add meg a HASZNO_API_TOKEN v\xE1ltoz\xF3t.",
@@ -433,6 +453,7 @@ var ownCode = (err) => {
 };
 function apiHint(status, code, context, message = "", retryAfterMs) {
   if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code];
+  if (code && Object.hasOwn(WEBSHOP_HINTS, code)) return WEBSHOP_HINTS[code];
   if (status === 402 && code === "credit_limit") return "Az egyenleget itt t\xF6ltheted fel: https://haszno.com/app/api-egyenleg";
   if (code === "sending_paused") return "A lev\xE9lk\xFCld\xE9s \xE1llapota: haszno mailer status";
   if (code === "idempotency_in_progress") return void 0;
@@ -2077,7 +2098,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-WKZZIKQN.js");
+    const { runAdsMcp } = await import("./ads-mcp-LI2ZJIAH.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2151,4 +2172,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-UNGDOCGZ.js.map
+//# sourceMappingURL=chunk-TFUG6X6D.js.map

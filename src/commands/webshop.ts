@@ -9,6 +9,8 @@
  *   haszno webshop widgets [--category <c>]     the widget catalogue
  *   haszno webshop widget <type>                one widget's settings
  *   haszno webshop designs [--kind <k>]         the ready designs: templates, looks, menus, checkouts, extras
+ *   haszno webshop own-designs …                the shop's own HTML and CSS designs (webshop-own-designs.ts)
+ *   haszno webshop templates …                  the shop's own page templates (webshop-templates.ts)
  *   haszno webshop batch --ops <json|@file|->   apply page ops in one save (the main write command)
  *   haszno webshop brand [--primary …]          brand colours, fonts, logo, design
  *   haszno webshop validate                     check the draft
@@ -18,7 +20,7 @@
  *   haszno webshop guide [section]              the site builder guide
  *   haszno webshop tool <name> [--args <json>]  any haszno_webshop_* tool, raw
  *
- * Every command calls the matching tool of the hosted Haszno MCP server, so the CLI and an MCP client share one
+ * Every command but own-designs and templates calls the matching tool of the hosted Haszno MCP server, so the CLI and an MCP client share one
  * behaviour (validation, `baseVersion` conflict rule, version history).
  */
 import { readFileSync } from 'node:fs'
@@ -30,6 +32,8 @@ import { wholeFlag } from '../client/numbers.js'
 import { notOffered } from '../client/text.js'
 import { readSecret } from './account.js'
 import { registerStudioCommand } from './studio.js'
+import { registerWebshopOwnDesignsCommands } from './webshop-own-designs.js'
+import { registerWebshopTemplatesCommands } from './webshop-templates.js'
 
 const DESIGN_KINDS = ['templates', 'looks', 'menus', 'checkouts', 'extras']
 
@@ -134,7 +138,7 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
 
   webshop.command('designs').description('A kész dizájnok: oldalsablonok, stílusok, mobilmenük, pénztárak és extrák, képpel és mintabolttal')
     .addOption(new Option('--kind <kind>', 'csak egy lista').choices(DESIGN_KINDS))
-    .addHelpText('after', '\nEgy stílus (looks) beállítása a vázlatban: haszno webshop brand --design elegans-ios (az id és -ios: a mostani változat; az id magában: a régi).')
+    .addHelpText('after', '\nEgy stílus (looks) beállítása a vázlatban: haszno webshop brand --design elegans-ios (az id és -ios: a mostani változat; az id magában: a régi).\nA saját HTML-dizájnjaid: haszno webshop own-designs. A saját sablonjaid: haszno webshop templates.')
     .action((o: { kind?: string }, cmd: Command) => run(cmd, 'haszno_webshop_designs', () => ({ kind: o.kind })))
 
   webshop.command('batch').description('Oldalműveletek egy mentésben (create_page, add_widget, update_widget, …)')
@@ -229,5 +233,7 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
       })
     })
 
+  registerWebshopTemplatesCommands(webshop, opts, readJsonArg)
+  registerWebshopOwnDesignsCommands(webshop, opts)
   registerStudioCommand(webshop, opts, callTool)
 }

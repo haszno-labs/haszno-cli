@@ -42,6 +42,8 @@ export interface HttpOptions {
   retry?: false
   /** Sent as Idempotency-Key: the server answers a repeated write without carrying it out again. */
   idempotencyKey?: string
+  /** A preview sent as a write: like a read it may be repeated, and a lost answer leaves nothing uncertain. */
+  changesNothing?: true
   /** Leaves out the key and the command name: for public routes that must not know who is asking. */
   anonymous?: boolean
   /** request timeout ms */
@@ -107,7 +109,7 @@ export async function request<T>(
     ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
   }
 
-  const read = isReadMethod(method)
+  const read = isReadMethod(method) || opts.changesNothing === true
   const repeatable = read || opts.idempotencyKey !== undefined
   let lastError: unknown
   let retryAfter: number | undefined

@@ -174,8 +174,11 @@ haszno watchers act elfekvo 21 22 --percent 20 [--yes]
 ```
 
 Kinds: `csomag` (stuck parcels), `utanrendeles` (reorder), `hirdetes` (ads that lose money), `haszon` (products that lose money after every cost),
-`dragulas` (purchase price went up), `google` (lost Google clicks), `kulcsszo` (searched words a product page does not say), `szezon` (coming holidays), `visszakuldes` (often returned), `kifogyott_masnal`
-(sold out at others), `elfekvo` (dead stock).
+`dragulas` (purchase price went up), `google` (lost Google clicks), `kulcsszo` (searched words a product page does not say), `kozel` (products just behind the
+first page of Google), `kategoria` (searched categories without a proper text), `hianyzo` (searched products your shop lacks and the Haszno catalogue has),
+`bolti_kereses` (searches in your Haszno webshop that found nothing), `eredmeny` (what a new product text brought after four weeks), `kepleiras` (product
+pictures without a description), `szezon` (coming holidays), `visszakuldes` (often returned), `kifogyott_masnal` (sold out at others), `elfekvo` (dead stock).
+Most of them only tell; what can be done about those is a button on the page https://haszno.com/app/figyelok, for a signed-in person.
 
 Everything but the list and `run` is a preview until `--yes`. `act` never acts by itself: with `--yes` the request waits on the owner's approval page, and the
 output has its link (`"pending": true` with `--json`). It works for `utanrendeles` (`<id>` or `<id>=<pieces>`), `haszon` and `dragulas` (`<id>=<the new price
@@ -200,6 +203,16 @@ haszno mail-templates guide                     # blocks, ops and advice
 
 `create`, `edit`, `variants` and `undo` write the draft without asking; letters that go out keep using the published version. When somebody else changed the
 same field, `edit` refuses with `template_changed`: read the template again. Only the owner can publish. `--ops`, `--variants` and `--vars` take JSON, `@file` or `-`.
+
+## Upload — a picture from this machine
+
+```bash
+haszno upload product.jpg                       # prints the public address of the picture (--json: {"id", "url", "path"})
+haszno upload header.png --purpose mail_image   # for a letter: never stored as WebP, which Outlook does not show
+```
+
+JPEG, PNG, WebP, GIF, AVIF or TIFF up to 4 MiB; the content decides the type, not the name. Needs a write token. The file goes only to the Haszno server
+the CLI is set up for, through a one-time address that is never shown. Nothing is published by it. An HTML design: `haszno webshop own-designs upload`.
 
 ## Mailer — sending e-mail from your own domain
 
@@ -604,6 +617,11 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno mail-templates [list\|starters\|get\|check\|preview\|guide]` | shop token | E-mail templates of Haszno Mail |
 | `haszno mail-templates create\|edit\|variants\|undo` | shop token (write) | Change the draft of a template |
 | `haszno mail-templates publish <id>` | shop token (write) | Asks the owner to publish; previews without `--yes` |
+| `haszno upload <file>` | shop token (write) | A picture into the shop's pictures; prints its address |
+| `haszno webshop templates [list\|get]` | shop token | Own page templates, and the ready ones |
+| `haszno webshop templates save\|apply\|delete` | shop token (write) | Save, put into the draft, delete; changes preview without `--yes`, never publishes |
+| `haszno webshop own-designs [list\|get]` | shop token | Own HTML designs, and the pages that show them |
+| `haszno webshop own-designs upload\|delete` | shop token (write) | Upload an .html file, delete one; previews without `--yes` |
 | `haszno mailer status\|stats`, `haszno mailer emails\|domains\|webhooks list` | both | E-mail sending: usage, letters, domains, webhooks |
 | `haszno mailer send ...` | both (write) | Send a letter; asks first, `--yes` skips the question |
 | `haszno mailer env [--write <file>]` | – | `RESEND_BASE_URL` for a project that uses the `resend` package |
@@ -753,7 +771,7 @@ haszno szamlazzhu send-receipt 9 --email anna@example.com
 
 ## Webshop editor — pages, widgets, brand
 
-`haszno webshop …` drives the hosted webshop's page editor from a terminal or a script. Every command calls the
+`haszno webshop …` drives the hosted webshop's page editor from a terminal or a script. Nearly every command calls the
 matching tool of the hosted Haszno MCP server, so the CLI and an MCP client behave the same. Needs a shop token
 (`haszno_…`) with write scope for the write commands.
 
@@ -785,6 +803,29 @@ Add `--slug <slug>` when the account has several webshops, and `--json` for one-
 last write returned) on every write. `batch` checks only the pages its ops write, so agents that each build their
 own page do not collide; a refusal means your own page changed — inspect it again and resend. `brand` and other
 whole-document writes are refused on any newer save: run them before the page workers start, or after they finish.
+
+### Own templates and own HTML designs
+
+```bash
+haszno webshop templates                         # your saved templates and the ready ones of Haszno (alias: mintak)
+haszno webshop templates get 5 --json > t.json   # one with its blocks: a number, or a ready one like coffee
+haszno webshop templates save "Summer home" --from-draft --pages home --look    # from the draft; --content @t.json: from a file
+haszno webshop templates save --id 5 --base-version 2 --content @t.json [--yes]  # change one; previews without --yes
+haszno webshop templates apply 5                 # what it would change in the draft, and the command that saves exactly that:
+haszno webshop templates apply 5 --base-version 7 --plan-hash 3f… --yes          # (--pages home,about  --no-look  --copy)
+haszno webshop templates delete 5 --base-version 2 --yes
+
+haszno webshop own-designs                       # your HTML designs and where they show (alias: sajat-dizajnok)
+haszno webshop own-designs upload block.html --css block.css      # preview: what the server takes out; --yes saves
+haszno webshop own-designs upload block.html --id 3 --base-version 1 --yes       # its next version
+haszno webshop own-designs get 3 --html block.html --css block.css
+haszno webshop own-designs delete 3 [--yes]      # refused while a page shows it
+```
+
+`webshop designs` lists the ready looks and templates of Haszno; `own-designs` are your own files. Scripts, forms, outside stylesheets and web fonts are taken
+out of an own design, and the output says what. A saved design shows nowhere yet: the output has the `batch` command that puts it into the draft. A page keeps the
+version it was given. `apply` is refused (`draft_changed`, `plan_changed`) when the draft or the template is no longer what the preview showed: look again.
+All of these stop at the draft: visitors see a change when the owner publishes it.
 
 ### Studio — generative terminal UI
 

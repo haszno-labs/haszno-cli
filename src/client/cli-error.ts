@@ -78,6 +78,20 @@ const NO_DATA_HINTS: Record<string, string> = {
   listing_not_found: 'Keresd név alapján: haszno data places "<név>"',
 }
 
+const NEW_ADDRESS = 'Futtasd újra a parancsot: új feltöltési címet kér.'
+const LOOK_AGAIN = 'Nézd meg újra az előnézetet: ugyanez a parancs --yes nélkül.'
+/** Refusals of an upload and of the webshop's templates and own designs: the hint of their status would mislead. */
+const WEBSHOP_HINTS: Record<string, string> = {
+  upload_ticket_invalid: NEW_ADDRESS,
+  upload_used: NEW_ADDRESS,
+  upload_expired: NEW_ADDRESS,
+  image_limit: 'Törölj a már nem használt képek közül, utána próbáld újra.',
+  draft_changed: LOOK_AGAIN,
+  plan_changed: LOOK_AGAIN,
+  design_conflict: 'A legújabb verzió száma: haszno webshop own-designs list',
+  design_in_use: 'Hol látszik: haszno webshop own-designs get <azonosító>',
+}
+
 /** Hints for our own error codes, when the command gives none. */
 const OWN_HINTS: Record<string, string> = {
   unauthenticated: 'Futtasd: haszno login',
@@ -94,6 +108,7 @@ const ownCode = (err: unknown): string | undefined => {
 
 function apiHint(status: number, code?: string, context?: ErrorOptions['context'], message = '', retryAfterMs?: number): string | undefined {
   if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code]
+  if (code && Object.hasOwn(WEBSHOP_HINTS, code)) return WEBSHOP_HINTS[code]
   // The prepaid balance (Haszno Mailer); the daily allowance of the Data API answers 429.
   if (status === 402 && code === 'credit_limit') return 'Az egyenleget itt töltheted fel: https://haszno.com/app/api-egyenleg'
   if (code === 'sending_paused') return 'A levélküldés állapota: haszno mailer status'
