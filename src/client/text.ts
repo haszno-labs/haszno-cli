@@ -3,7 +3,9 @@ import { stripVTControlCharacters } from 'node:util'
 import type { Command } from 'commander'
 import { failCli } from './cli-error.js'
 import { resolveConnection } from './config.js'
+import { CodedError } from './error.js'
 import type { HttpOptions } from './http.js'
+import { McpToolError } from './mcp.js'
 
 /** Shop, product and supplier names are written by other people: no control characters may reach the terminal. */
 export const clean = (value: unknown): string => typeof value === 'string' || typeof value === 'number'
@@ -32,6 +34,10 @@ export function requireLogin(opts: HttpOptions, json: boolean): void {
   if (!apiKey && !basicAuth) failCli('Ehhez be kell jelentkezni.', 1, { json, code: 'unauthenticated', hint: 'Futtasd: haszno login' })
 }
 
+/** A key limited to some areas is not offered the tools of the others, and an older server does not have the newest ones. */
+const notOffered = (error: unknown) => (error instanceof McpToolError && /^(?:MCP error -32602: )?Tool \w+ (?:not found|disabled)/.test(error.message)
+  ? new CodedError('Ezt a szerver ennek a kulcsnak nem kínálja. Lehet, hogy a kulcs csak más területekhez való: haszno account me', 'not_available') : error)
+
 /** Checks the sign-in, loads the answer and prints it as JSON or text; an error ends the command with exit code 1. */
 export async function answer<T>(cmd: Command, opts: HttpOptions, load: () => Promise<T>, lines: (value: T) => string[], hintFor?: (error: unknown) => string | undefined): Promise<void> {
   const json = wantsJson(cmd)
@@ -40,7 +46,7 @@ export async function answer<T>(cmd: Command, opts: HttpOptions, load: () => Pro
   try {
     value = await load()
   } catch (error) {
-    return failCli(error, 1, { json, hint: hintFor?.(error) })
+    return failCli(notOffered(error), 1, { json, hint: hintFor?.(error) })
   }
   if (json) printJson(value)
   else printLines(lines(value))

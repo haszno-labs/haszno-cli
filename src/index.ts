@@ -25,6 +25,7 @@ import { invocationResult, reportCliInvocation } from './client/invocation-diagn
 import { setCurrentCommandPath } from './client/tool-context.js'
 import { filterStdout, parseFields } from './client/fields.js'
 import { startUpdateNotice } from './client/update-notice.js'
+import { starNotice } from './client/star-notice.js'
 
 import { registerCatalogCommands } from './commands/catalog.js'
 import { registerProductsCommands } from './commands/products.js'
@@ -57,9 +58,12 @@ import { registerApiCommands } from './commands/api.js'
 import { registerAdminCommands } from './commands/admin.js'
 import { registerSupplierCommands } from './commands/supplier.js'
 import { registerUpdateCommands } from './commands/update.js'
+import { registerReturnsCommands } from './commands/returns.js'
+import { registerTodayCommands } from './commands/today.js'
 import { registerPreviewCommands } from './commands/preview.js'
 import { registerAdsCommands } from './commands/ads.js'
 import { registerVideoCommands } from './commands/video.js'
+import { registerFeedbackCommands } from './commands/feedback.js'
 import { registerHelpCommands } from './commands/help.js'
 import { registerDocsCommands } from './commands/docs.js'
 import { registerMailerCommands } from './commands/mailer.js'
@@ -110,8 +114,10 @@ registerProductsCommands(program, client)
 registerProposalsCommands(program, client)
 registerRulesCommands(program, client)
 registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedOpts, retry: false }), httpOpts: sharedOpts })
+registerTodayCommands(program, sharedOpts)
 registerStoresCommands(program, sharedOpts)
 registerRestockCommands(program, sharedOpts)
+registerReturnsCommands(program, sharedOpts)
 registerIdeasCommands(program, client)
 registerFeedsCommands(program, client)
 registerAccountCommands(program, client, { httpOpts: sharedOpts })
@@ -138,6 +144,7 @@ registerApiCommands(program, sharedOpts)
 registerAdminCommands(program, sharedOpts)
 registerSupplierCommands(program, sharedOpts)
 registerUpdateCommands(program)
+registerFeedbackCommands(program, sharedOpts)
 registerPreviewCommands(program)
 registerAdsCommands(program, client, manifest.version)
 registerVideoCommands(program, sharedOpts)
@@ -211,6 +218,7 @@ async function run() {
   const name = target ?? parserTarget
   if (name && name !== 'help') await reportCliInvocation(diagnostics, connection, name, result)
   await updateNotice()
+  if (result.outcome === 'ok') starNotice(target)
   // The original action or parser requested a hard exit. Defer it just long
   // enough to report, rather than letting unrelated handles hold the CLI open.
   if (forcedExit !== undefined) process.exit(forcedExit)

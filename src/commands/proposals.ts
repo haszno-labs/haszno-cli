@@ -17,7 +17,6 @@ import { exitCli, failCli } from '../client/cli-error.js'
 import { randomUUID } from 'node:crypto'
 import { Command } from 'commander'
 import type { HasznoClient, Proposal, ProposalStatus, ApproveResult, RollbackResult, AgentProposalResult } from '../client/index.js'
-import { ShopTokenNotSupportedError } from '../client/index.js'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -111,8 +110,8 @@ function parseIds(raw: string): number[] {
     })
 }
 
-function die(msg: string, code = 1): never {
-  return failCli(msg, code)
+function die(err: unknown, code = 1): never {
+  return failCli(err, code)
 }
 
 // ── register ─────────────────────────────────────────────────────────────────
@@ -144,7 +143,7 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
       try {
         rows = await client.proposals.list({ status: opts.status as ProposalStatus })
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -174,10 +173,10 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
         ])
         row = all.flat().find(r => r.id === id)
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
-      if (!row) die(`Nem található javaslat ID=${id}`, 1)
+      if (!row) failCli(`Nem található javaslat ID=${id}`, 1, { code: 'not_found', hint: 'A javaslataid: haszno proposals list' })
 
       if (isJsonMode(cmd)) {
         printJson(row)
@@ -212,7 +211,7 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
         try {
           ids = parseIds(opts.ids)
         } catch (err) {
-          die(err instanceof Error ? err.message : String(err), 2)
+          die(err, 2)
         }
       }
 
@@ -229,8 +228,7 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
       try {
         result = await client.proposals.approve(ids ? { ids } : {})
       } catch (err) {
-        if (err instanceof ShopTokenNotSupportedError) die(err.message, 1)
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -255,7 +253,7 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
       try {
         ids = parseIds(opts.ids)
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err), 2)
+        die(err, 2)
       }
 
       if (!opts.yes) {
@@ -270,8 +268,7 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
       try {
         result = await client.proposals.reject({ ids })
       } catch (err) {
-        if (err instanceof ShopTokenNotSupportedError) die(err.message, 1)
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -300,8 +297,7 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
       try {
         result = await client.proposals.rollback({ batchId: opts.batch })
       } catch (err) {
-        if (err instanceof ShopTokenNotSupportedError) die(err.message, 1)
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -342,8 +338,7 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
           nonce,
         })
       } catch (err) {
-        if (err instanceof ShopTokenNotSupportedError) die(err.message, 1)
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
