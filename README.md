@@ -174,7 +174,7 @@ haszno watchers act elfekvo 21 22 --percent 20 [--yes]
 ```
 
 Kinds: `csomag` (stuck parcels), `utanrendeles` (reorder), `hirdetes` (ads that lose money), `haszon` (products that lose money after every cost),
-`dragulas` (purchase price went up), `google` (lost Google clicks), `szezon` (coming holidays), `visszakuldes` (often returned), `kifogyott_masnal`
+`dragulas` (purchase price went up), `google` (lost Google clicks), `kulcsszo` (searched words a product page does not say), `szezon` (coming holidays), `visszakuldes` (often returned), `kifogyott_masnal`
 (sold out at others), `elfekvo` (dead stock).
 
 Everything but the list and `run` is a preview until `--yes`. `act` never acts by itself: with `--yes` the request waits on the owner's approval page, and the
@@ -201,12 +201,42 @@ haszno mail-templates guide                     # blocks, ops and advice
 `create`, `edit`, `variants` and `undo` write the draft without asking; letters that go out keep using the published version. When somebody else changed the
 same field, `edit` refuses with `template_changed`: read the template again. Only the owner can publish. `--ops`, `--variants` and `--vars` take JSON, `@file` or `-`.
 
+## Mailer — sending e-mail from your own domain
+
+An alternative to Resend, with the same request format. In a project that uses the `resend` package only two variables change:
+
+```bash
+haszno mailer env --write .env                  # sets RESEND_BASE_URL and leaves the other lines alone
+# RESEND_API_KEY: your Haszno API key (Haszno Mail area), from https://haszno.com/app/api-kulcsok; the CLI never prints it
+```
+
+From the terminal:
+
+```bash
+haszno mailer status                            # domains, usage this month, prepaid balance
+haszno mailer domains add bolt.hu               # prints the DNS records to set
+haszno mailer domains verify <id>               # starts the check, done in about a minute; also: list, get <id>, delete <id>
+haszno mailer send --from "Bolt <info@bolt.hu>" --to anna@pelda.hu --subject "Hi" --text @letter.txt   # shows the letter and asks
+haszno mailer send … --html @letter.html --attach invoice.pdf --at 2027-01-15T09:00 --yes              # scheduled, without asking
+haszno mailer emails list [--page 2]            # also: get <id>, cancel <id>, reschedule <id> --at <time>
+haszno mailer webhooks add https://bolt.hu/hook --events email.delivered,email.bounced   # also: list, test <id>, calls <id>, delete <id>
+haszno mailer stats --days 30
+```
+
+`--to`, `--cc`, `--bcc`, `--reply-to` and `--attach` can be repeated; addresses can also be separated by commas. `--html` and
+`--text` take text, `@file` or `-` (stdin). `--at` is local time unless it ends in `Z` or an offset. A letter with its attachments
+can be about 3 MB. `--dry-run` only shows the letter. Without a terminal `send` and `delete` need `--yes` (otherwise exit code 1).
+
+Every `send` carries an `Idempotency-Key`, so the CLI repeats it safely after a lost answer. If that fails too, the error names
+the key: run the same command again with `--idempotency-key <key>` and the letter goes out once. Without credit the answer is
+`credit_limit` (HTTP 402); top up at https://haszno.com/app/api-egyenleg.
+
 ## Errors and retries
 
 `GET` requests are repeated after network errors, timeouts, `5xx` and `429`; reads through the hosted MCP server too, except after a timeout. A write is repeated only after `429`
 (the server refused it; `Retry-After` is honoured up to 10 s). After a network error, timeout or `5xx` on a write
-the outcome is uncertain: read the current state before sending it again. `data check` sends an `Idempotency-Key`, so it
-is repeated safely. A `429` for a spent daily allowance (`credit_limit`, `daily_spend_cap`) is not repeated: the message
+the outcome is uncertain: read the current state before sending it again. `data check` and `mailer send` send an
+`Idempotency-Key`, so they are repeated safely. A `429` for a spent daily allowance (`credit_limit`, `daily_spend_cap`) is not repeated: the message
 says when it renews (UTC midnight, shown in local time).
 
 ## Authentication — two modes
@@ -574,6 +604,9 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno mail-templates [list\|starters\|get\|check\|preview\|guide]` | shop token | E-mail templates of Haszno Mail |
 | `haszno mail-templates create\|edit\|variants\|undo` | shop token (write) | Change the draft of a template |
 | `haszno mail-templates publish <id>` | shop token (write) | Asks the owner to publish; previews without `--yes` |
+| `haszno mailer status\|stats`, `haszno mailer emails\|domains\|webhooks list` | both | E-mail sending: usage, letters, domains, webhooks |
+| `haszno mailer send ...` | both (write) | Send a letter; asks first, `--yes` skips the question |
+| `haszno mailer env [--write <file>]` | – | `RESEND_BASE_URL` for a project that uses the `resend` package |
 | `haszno shop partner profile show` | both | Partner profile (refCode, feed URL) |
 | `haszno shop partner profile update` | both (write) | Update partner profile |
 | `haszno shop partner syndications list` | both | List syndicated partner ads |

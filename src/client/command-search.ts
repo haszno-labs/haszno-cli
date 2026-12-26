@@ -46,6 +46,10 @@ export const WORDS: Record<string, string> = {
   'rules list': 'szabaly automatizalas automatikus automation',
   'connections list': 'bekotes bekotott kapcsolat csatlakoztatott connected integration',
   'shop my': 'hirdetes hirdeteseim aprohirdetes elado classified ads',
+  'mailer send': 'level levelet email emailt kuldes kuldj hirlevel resend smtp mail letter',
+  'mailer status': 'level levelkuldes email resend kvota egyenleg quota',
+  'mailer domains add': 'email kuldo domain dns dkim spf hitelesites resend',
+  'mailer env': 'resend sdk atallas env migrate',
   'google check': 'google helyezes kereso talalat seo ranking page',
   'google topic': 'honlap weboldal temaja temakor vezetok verseny lathatosag helyezes topic visibility leaders',
   'google guide': 'google helyezes kereso seo ranking',
@@ -84,10 +88,17 @@ function alike(a: string, b: string): boolean {
 export interface FoundCommand { path: string; description: string }
 
 /** The best commands below `under` for the typed words, best first; empty when nothing clearly fits. */
+/** Letters the two words begin with alike: „levélsablonjaim” is nearer to „levelsablon” than to „level”. */
+function sharedStart(a: string, b: string): number {
+  let n = 0
+  while (n < a.length && a[n] === b[n]) n++
+  return n
+}
+
 export function searchCommands(under: Command, query: string, { limit = 3, accept = () => true }: { limit?: number; accept?: (command: Command) => boolean } = {}): FoundCommand[] {
   const typed = [...new Set(wordsOf(query))].filter((word) => word.length > 1 && !FILLER.has(word))
   if (!typed.length) return []
-  const found: (FoundCommand & { score: number })[] = []
+  const found: (FoundCommand & { score: number; near: number })[] = []
   const visit = (command: Command, path: string[]) => {
     for (const child of command.createHelp().visibleCommands(command)) {
       if (!command.commands.includes(child) || (!command.parent && LEFT_OUT.has(child.name()))) continue
@@ -98,7 +109,7 @@ export function searchCommands(under: Command, query: string, { limit = 3, accep
         const described = wordsOf(child.description())
         const score = typed.reduce((sum, word) => sum + (said.some((w) => alike(word, w)) ? 3 : described.some((w) => alike(word, w)) ? 1 : 0), 0)
         // One word of a description alone says too little.
-        if (score >= 3) found.push({ path: at.join(' '), description: child.description(), score })
+        if (score >= 3) found.push({ path: at.join(' '), description: child.description(), score, near: typed.reduce((sum, word) => sum + Math.max(0, ...said.map((w) => sharedStart(word, w))), 0) })
       }
       visit(child, at)
     }
@@ -106,5 +117,5 @@ export function searchCommands(under: Command, query: string, { limit = 3, accep
   const parents: string[] = []
   for (let command: Command | null = under; command?.parent; command = command.parent) parents.unshift(command.name())
   visit(under, parents)
-  return found.sort((a, b) => b.score - a.score).slice(0, limit).map(({ path, description }) => ({ path, description }))
+  return found.sort((a, b) => b.score - a.score || b.near - a.near).slice(0, limit).map(({ path, description }) => ({ path, description }))
 }

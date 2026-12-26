@@ -70,6 +70,8 @@ const KINDS: Record<string, { act?: { value?: 'price' | 'quantity'; percent?: tr
     tells: (f) => `beszerzés ${num(f.oldCostNet)} → ${ft(f.newCostNet)}; mostani ár ${ft(f.priceGross)}, új ár: ${ft(f.neededGross)}`,
   },
   google: { tells: (f) => `Google-kattintás ${num(f.clicksBefore)} → ${num(f.clicksNow)}, hely ${place(f.placeBefore)} → ${place(f.placeNow)}` },
+  kulcsszo: { tells: (f) => (Array.isArray(f.keywords) && f.keywords.length
+    ? `${f.keywords.slice(0, 3).map((k: { keyword?: unknown }) => `„${clean(k?.keyword)}”`).join(', ')}: így keresik, de az oldala nem mondja (szöveg hozzá: ${PAGE})` : `egy keresett szó hiányzik az oldaláról (${PAGE})`) },
   szezon: { tells: (f) => `${day(f.day)}, ${Array.isArray(f.products) ? f.products.length : 0} hozzá illő termék` },
   visszakuldes: { tells: (f) => `${num(f.orders)} rendelésből ${num(f.returns)} jött vissza` },
   kifogyott_masnal: { tells: (f) => `${num(f.shops)} boltból ${num(f.soldOut)} helyen elfogyott, nálad ${num(f.stock)} db van` },

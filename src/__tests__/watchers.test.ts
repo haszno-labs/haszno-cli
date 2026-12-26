@@ -61,11 +61,12 @@ describe('haszno watchers', () => {
       { kind: 'csomag', carrier: 'GLS', tracking: '1', since: '2026-12-20T00:00:00Z', hold: 'pickup' }, { kind: 'utanrendeles', stock: 4, quantity: 26, supplierName: 'Kert Kft.' },
       { kind: 'hirdetes', reason: 'product_loss', spendHuf: 8400, lossHuf: 5200 }, { kind: 'haszon', priceGross: 5990, lossNet: 248 },
       { kind: 'google', clicksBefore: 84, clicksNow: 37, placeBefore: 4.2 }, { kind: 'szezon', day: '2026-12-24', products: [{}, {}] },
+      { kind: 'kulcsszo', keywords: [{ keyword: 'kerti ásó', low: 100, high: 1000, missing: 'title' }] },
       { kind: 'visszakuldes', orders: 24, returns: 5 }, { kind: 'kifogyott_masnal', soldOut: 4, shops: 5, stock: 40 }, { kind: 'elfekvo', stock: 32, tiedNet: 67200 }, { kind: 'uj_fajta' },
     ].map((f, i) => ({ id: i + 1, foundAt: '', name: 'Példa', ...f }))
     const { out } = await run(['watchers', '--limit', '100'], { [LIST]: { ...list, findings, total: 10 } })
     for (const part of ['GLS 1: 2026-12-20 óta nem mozdul, átvételre vár', 'javasolt rendelés 26 db (Kert Kft.)', 'csak a hirdetési fiókban állítható le', 'árral nem hozható rendbe', '84 → 37, hely 4,2 → nem látszik',
-      '2 hozzá illő termék', '24 rendelésből 5', '5 boltból 4 helyen', '32 db, 67 200 Ft', 'uj_fajta', 'haszno watchers act utanrendeles 2=26']) expect(out).toContain(part)
+      '„kerti ásó”: így keresik','2 hozzá illő termék', '24 rendelésből 5', '5 boltból 4 helyen', '32 db, 67 200 Ft', 'uj_fajta', 'haszno watchers act utanrendeles 2=26']) expect(out).toContain(part)
     expect(out).not.toMatch(/undefined|NaN/)
   })
 
