@@ -71,6 +71,20 @@ describe('haszno webshop commands → MCP tools', () => {
     ])
   })
 
+  it('lists the ready designs, all or one kind, and sets one', async () => {
+    expect(await runCli(['webshop', 'designs'])).toEqual([{ name: 'haszno_webshop_designs', args: {} }])
+    expect(await runCli(['webshop', 'designs', '--kind', 'looks'])).toEqual([{ name: 'haszno_webshop_designs', args: { kind: 'looks' } }])
+    expect(await runCli(['webshop', 'brand', '--design', 'elegans-ios'])).toEqual([{ name: 'haszno_webshop_set_brand', args: { design: 'elegans-ios' } }])
+  })
+
+  it('explains a server that does not know a tool yet', async () => {
+    const program = new Command().option('--json').exitOverride()
+    registerWebshopCommands(program, {}, async (name) => { throw new McpToolError(`MCP error -32602: Tool ${name} not found`) })
+    await program.parseAsync(['node', 'haszno', '--json', 'webshop', 'designs'])
+    expect(process.exitCode).toBe(1)
+    expect(JSON.parse(err.join(''))).toMatchObject({ code: 'not_available' })
+  })
+
   describe('publish', () => {
     const code = 'v2:private-code'
     const approved = ['webshop', 'publish', '--webshop-id', '4', '--expected-version', '42']

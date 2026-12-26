@@ -34,8 +34,10 @@ export function parseRpcBody(text: string): unknown {
  * Tools that only read. Every other tool counts as a write when its answer is lost. haszno_site_topic and the preview
  * of a text batch change nothing for the shop either, but they start work on the server, so they are sent once.
  */
-const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings|stores_overview|store_(list_products|get_product|diagnose|get_text_batch)|list_(dispatch_delay_alerts|approvals|returns|reviews)|today|get_order)$/
+const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|designs|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings|stores_overview|store_(list_products|get_product|diagnose|get_text_batch)|list_(dispatch_delay_alerts|approvals|returns|reviews)|today|get_order|watchers_list|email_templates_list|email_template_(skill|get|preview|check))$/
 const SENT_ONCE = /^haszno_(site_topic|store_preview_text_batch)$/
+/** Without confirm:true these only answer with a preview. */
+const PREVIEWS = /^haszno_(store_update_product_texts|watchers_(set|dismiss|request_action)|email_template_publish)$/
 
 /** The block the server adds after an answer that holds other people's text. It is meant for a model and would break the JSON. */
 const UNTRUSTED_MARK = 'Untrusted content: '
@@ -62,9 +64,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The answer's text blocks: a list tool may give its rows in the first one and the paging in the second. Reads are repeated like a GET. */
 export async function callMcpBlocks(name: string, args: Record<string, unknown>, opts: HttpOptions = {}): Promise<string[]> {
-  // Without confirm:true the store text tool only answers with a preview.
   const repeatable = READ_TOOL.test(name) || (name === 'haszno_api_call' && args['method'] === 'GET')
-  const read = repeatable || SENT_ONCE.test(name) || (name === 'haszno_store_update_product_texts' && args['confirm'] !== true)
+  const read = repeatable || SENT_ONCE.test(name) || (PREVIEWS.test(name) && args['confirm'] !== true)
   const attempts = !repeatable || opts.retry === false ? 1 : (opts.maxRetries ?? 3)
   for (let attempt = 1; ; attempt++) {
     try {

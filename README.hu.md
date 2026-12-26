@@ -140,6 +140,47 @@ termék a beolvasás óta megváltozott a boltban. A `restock` tokennel nem tart
 A hosszú listát lapokban olvassa be. Ami így sem fér bele (nagyon hosszú lista vagy beszerzés), azt a kimenet kiírja, a `--json`
 pedig `"incomplete": true` mezőt ad; a `draft --yes --json` mindig `"created": true` választ ad, ha a piszkozatok létrejöttek.
 
+## Figyelők — mit találtak a napi átnézések
+
+```bash
+haszno watchers [--kind dragulas] [--limit 20]  # melyik figyelő van bekapcsolva, milyen költségekkel számolnak, és a nyitott találatok (más néven: figyelok)
+haszno watchers on google szezon [--yes]        # bekapcsolás; kikapcsolás: `off`
+haszno watchers costs [--payment-fee 1,5] [--shipping 490] [--yes]   # mennyibe kerül egy fizetés (%) és egy csomag (nettó Ft); amit nem adsz meg, marad
+haszno watchers run                             # átnézés most (10 percenként egyszer)
+haszno watchers dismiss 12 15 [--yes]           # „most nem”: ezek 30 napig nem jönnek vissza
+haszno watchers act dragulas 12                 # a javaslat előnézete, és a parancs, amely a tulajdonost kéri:
+haszno watchers act dragulas 12=5690 --yes      # a kérés a tulajdonos jóváhagyására vár
+haszno watchers act elfekvo 21 22 --percent 20 [--yes]
+```
+
+Figyelők: `csomag` (elakadt csomag), `utanrendeles`, `hirdetes` (veszteséges hirdetés), `haszon` (minden költséggel együtt veszteséges termék), `dragulas`
+(drágult a beszerzés), `google` (kevesebb Google-kattintás), `szezon` (közelgő ünnep), `visszakuldes` (gyakran visszajön), `kifogyott_masnal`, `elfekvo`.
+
+A lista és a `run` kivételével minden csak előnézet, amíg nincs ott a `--yes`. Az `act` magától nem hajt végre semmit: `--yes` kapcsolóval a kérés a tulajdonos
+Jóváhagyás oldalán vár, a linkjét a kimenet kiírja (`--json`: `"pending": true`). Használható: `utanrendeles` (`<id>` vagy `<id>=<darab>`), `haszon` és
+`dragulas` (`<id>=<a találatban mutatott új ár>`, a `--yes` mellé kötelező), `hirdetes` (`<id>`, a Haszno-feedből hirdetett termék) és `elfekvo`
+(`--percent 10|15|20|30`). A listán kívül mindhez írási jogú kulcs kell, az előnézetekhez is.
+
+## Levélsablonok
+
+```bash
+haszno mail-templates                           # a sablonjaid a Haszno Mailben (más néven: levelsablonok)
+haszno mail-templates starters                  # kész levelek kiindulásnak
+haszno mail-templates get 5                     # tagolás a blokkok azonosítóival, verzió, utolsó módosítások (--json: a teljes dokumentum)
+haszno mail-templates create "Üdvözlő levél" --starter welcome     # vagy --copy-of 5; egyik nélkül üres
+haszno mail-templates edit 5 --base-version 7 --ops @muveletek.json      # azonnal módosítja a vázlatot (--group, --client)
+haszno mail-templates check 5 [--links]         # mit kell javítani, mielőtt kimegy
+haszno mail-templates preview 5 [--vars '{"first_name":"Anna"}'] [--html level.html]
+haszno mail-templates variants 5 --base-version 7 --title "Két tárgy" --variants @valtozatok.json   # a tulajdonos választ
+haszno mail-templates undo 5 --change 8         # vagy --group <azonosító>: egy kérés minden módosítása
+haszno mail-templates publish 5                 # előnézet; utána --expected-version 7 --yes kéri a tulajdonostól a közzétételt
+haszno mail-templates guide                     # blokkok, műveletek, tanácsok (angolul)
+```
+
+A `create`, az `edit`, a `variants` és az `undo` kérdés nélkül írja a vázlatot; a kimenő levelek továbbra is a közzétett verziót használják. Ha ugyanazt a mezőt
+közben más átírta, az `edit` nem ment (`template_changed`): olvasd be újra a sablont. Közzétenni csak a tulajdonos tud. Az `--ops`, a `--variants` és a `--vars`
+értéke JSON, `@fájl` vagy `-` lehet.
+
 ## Modulok be- és kikapcsolása agenttel
 
 A Haszno app menüje a bekapcsolt modulokat követi. Egy üres munkaterületen („Agenttel indulok”) az agent rakja össze:
@@ -495,6 +536,13 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno stores texts bulk preview\|save\|status\|undo` | bolt-token (write, a status: read) | Akár 50 termék szövegei; csak `--yes` kapcsolóval ment |
 | `haszno restock`, `haszno restock orders` | bolt-token | Mit rendelj utána; beszerzések |
 | `haszno restock draft <id[=db]...>` | bolt-token (write) | Beszerzési piszkozat; `--yes` nélkül csak előnézet |
+| `haszno watchers` | bolt-token | Mit találtak a figyelők, melyik van bekapcsolva, és a költségek |
+| `haszno watchers on\|off\|costs\|dismiss` | bolt-token (write) | Beállítások és „most nem”; `--yes` nélkül csak előnézet |
+| `haszno watchers run` | bolt-token (write) | Átnézés most |
+| `haszno watchers act <figyelő> <id[=érték]...>` | bolt-token (write) | Jóváhagyást kér a tulajdonostól; `--yes` nélkül csak előnézet |
+| `haszno mail-templates [list\|starters\|get\|check\|preview\|guide]` | bolt-token | A Haszno Mail levélsablonjai |
+| `haszno mail-templates create\|edit\|variants\|undo` | bolt-token (write) | Egy sablon vázlatának módosítása |
+| `haszno mail-templates publish <id>` | bolt-token (write) | Közzétételt kér a tulajdonostól; `--yes` nélkül csak előnézet |
 | `haszno booking status` | bolt-token | Foglalási ellenőrzőlista + következő lépés |
 | `haszno booking export` | bolt-token | Teljes foglalási konfiguráció JSON-ban |
 | `haszno booking apply <fájl\|->` | bolt-token | Konfig alkalmazása (alapért. dry-run; `--yes` a mentéshez) |
@@ -622,8 +670,10 @@ haszno webshop list                              # a fiók webshopjai
 haszno webshop pages                             # a vázlat oldalai + draftVersion
 haszno webshop inspect rolunk                    # egy oldal a widgetjeivel (argumentum nélkül a teljes vázlat)
 haszno webshop widgets                           # widgetkatalógus; egy widget: `haszno webshop widget hero`
+haszno webshop designs --kind looks               # kész dizájnok: templates, looks, menus, checkouts, extras (--kind nélkül mind)
 haszno webshop batch --ops @ops.json --base-version 7      # oldalműveletek egy mentésben
 haszno webshop brand --primary '#0f766e' --font Inter --base-version 8
+haszno webshop brand --design elegans-ios --base-version 9   # egy stílus: az id és -ios a mostani változat, az id magában a régi
 haszno webshop validate
 haszno webshop preview --page rolunk             # a közzétett oldal címe (a vázlat a webes szerkesztőben látszik)
 haszno webshop undo

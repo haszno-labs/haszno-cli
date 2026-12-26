@@ -34,6 +34,7 @@ import { registerRulesCommands } from './commands/rules.js'
 import { registerOrdersCommands } from './commands/orders.js'
 import { registerStoresCommands } from './commands/stores.js'
 import { registerRestockCommands } from './commands/restock.js'
+import { registerWatchersCommands } from './commands/watchers.js'
 import { registerIdeasCommands } from './commands/ideas.js'
 import { registerGoogleCommands } from './commands/google.js'
 import { registerFeedsCommands } from './commands/feeds.js'
@@ -54,6 +55,7 @@ import { registerRestaurantCommands } from './commands/restaurant.js'
 import { registerOneletrajzCommands } from './commands/oneletrajz.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
+import { registerMailTemplatesCommands } from './commands/mail-templates.js'
 import { registerApiCommands } from './commands/api.js'
 import { registerAdminCommands } from './commands/admin.js'
 import { registerSupplierCommands } from './commands/supplier.js'
@@ -116,6 +118,7 @@ registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedO
 registerTodayCommands(program, sharedOpts)
 registerStoresCommands(program, sharedOpts)
 registerRestockCommands(program, sharedOpts)
+registerWatchersCommands(program, sharedOpts)
 registerReturnsCommands(program, sharedOpts)
 registerIdeasCommands(program, client)
 registerFeedsCommands(program, client)
@@ -138,6 +141,7 @@ registerRestaurantCommands(program, sharedOpts)
 registerOneletrajzCommands(program, sharedOpts)
 registerVaszonCommands(program, sharedOpts, manifest.version)
 registerWebshopCommands(program, sharedOpts)
+registerMailTemplatesCommands(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
 registerAdminCommands(program, sharedOpts)
 registerSupplierCommands(program, sharedOpts)

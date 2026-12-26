@@ -7,7 +7,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-IIIHTNMI.js";
+} from "./chunk-HZ55EMGF.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -62,9 +62,22 @@ var WORDS = {
   restock: "keszlet keszleten raktar raktaron utanrendeles kifogy elfogy elfogyott fogy hiany potlas beszerzes rendeljek stock inventory reorder",
   "restock orders": "beszerzes beszerzesek beszallitoi piszkozat megrendelve keszlet purchase",
   "restock draft": "beszerzes piszkozat utanrendeles keszlet rendeljek purchase reorder",
+  watchers: "figyelo figyelok riasztas eszrevetel talalat monitor watcher alert",
+  "watchers list": "figyelo figyelok dragulas elfekvo szezon riasztas talalat watcher alert findings",
+  "watchers on": "figyelo figyelok bekapcsolas bekapcsol enable",
+  "watchers off": "figyelo figyelok kikapcsolas kikapcsol leallit disable",
+  "watchers costs": "fizetesi dij szallitasi koltseg bankkartya payment fee shipping cost",
+  "watchers run": "figyelo figyelok atnezes ellenorzes most",
+  "watchers dismiss": "figyelo talalat elrejtes most nem",
+  "watchers act": "figyelo talalat javaslat elfogadas keres",
+  "mail-templates list": "levelsablon levelsablonok email e-mail sablon sablonok level template",
+  "mail-templates create": "levelsablon uj email sablon level udvozlo template new",
+  "mail-templates edit": "levelsablon email sablon level szerkesztes atiras modosit template",
+  "mail-templates check": "levelsablon email level ellenorzes hibas link",
+  "mail-templates publish": "levelsablon email sablon elesites kozzetetel",
   "orders late": "kesik keses keso kesnek kesedelem csuszik lekeste elakadt feladas szallitas beszallito late delayed dispatch overdue",
   "orders list": "rendeles megrendeles vasarlas vevo vevok orders sales",
-  "orders watch": "rendeles figyel ertesit erkezik monitor",
+  "orders watch": "rendeles figyeles ertesit erkezik monitor",
   "orders ship": "szallitas feladva postaz kiszallitas csomag shipped",
   "products list": "termek termekeim arres haszon veszteseg veszteseges arak margin loss",
   "products price-plan": "arazas ar arak emeles csokkentes atarazas reprice price",
@@ -83,6 +96,7 @@ var WORDS = {
   star: "csillag github tetszik koszonet like",
   login: "belepes bejelentkezes jelszo fiok signin",
   doctor: "hiba nem mukodik nem megy ellenorzes problema error broken debug",
+  "webshop designs": "dizajn sablon sablonok kinezet kinezetek stilus tema webshop design theme look template",
   "webshop pages": "weboldal oldal szerkesztes honlap site page",
   "ads campaigns list": "hirdetes kampany google reklam campaign",
   "booking appointments": "foglalas idopont naptar appointment calendar",
@@ -308,6 +322,10 @@ function localDateTime(date) {
   const two = (n) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
 }
+function localTimeOf(iso) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "\u2013" : localDateTime(date);
+}
 
 // src/client/cli-error.ts
 var jsonMode = () => false;
@@ -391,6 +409,7 @@ function apiHint(status, code, context, message = "", retryAfterMs) {
       return /ár-?minimum|minimális ár|árpadló|price floor/i.test(message) ? "Ellen\u0151rizd az \xE1rszintet: a javasolt \xE1r nem lehet az \xE1r-minimum alatt." : "A k\xE9r\xE9s tartalma szab\xE1lyba \xFCtk\xF6zik: olvasd el a hiba\xFCzenetet, \xE9s m\xF3dos\xEDtsd az \xE9rintett \xE9rt\xE9ket.";
     }
   }
+  if (code === "watch_too_soon" || status === 429 && /\b10 perc múlva/.test(message)) return "A legut\xF3bbi \xE1tn\xE9z\xE9s tal\xE1latai: haszno watchers";
   if (status === 429 && /\bholnap\b|\btomorrow\b/i.test(message)) return "A mai keret elfogyott: ma m\xE1r nem seg\xEDt az ism\xE9tl\xE9s, pr\xF3b\xE1ld \xFAjra holnap.";
   if (status === 429 && /\begy óra múlva|\ban hour\b/i.test(message)) return "Az \xF3r\xE1nk\xE9nti keret elfogyott: pr\xF3b\xE1ld \xFAjra egy \xF3ra m\xFAlva.";
   if (status === 429 || code === "rate_limited") return "T\xFAl sok k\xE9r\xE9s \u2014 v\xE1rj egy percet \xE9s pr\xF3b\xE1ld \xFAjra.";
@@ -2007,7 +2026,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-BCFQCUHW.js");
+    const { runAdsMcp } = await import("./ads-mcp-PBU4LD3I.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2020,6 +2039,7 @@ export {
   invocationResult,
   reportCliInvocation,
   localDateTime,
+  localTimeOf,
   configureCliErrors,
   configureCommandErrors,
   redactGitHubTokens,
@@ -2078,4 +2098,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-UOUEVITH.js.map
+//# sourceMappingURL=chunk-ZMFYEVJG.js.map

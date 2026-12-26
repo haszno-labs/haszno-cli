@@ -15,15 +15,18 @@ interface Failure { status?: number; error?: string; code?: string; data?: { err
 const WRITE_SCOPE = /(?:requires|need) a write-scope token|write-scope token is required/i
 export const NEEDS_WRITE_KEY = 'Ehhez írási (write) jogú kulcs kell. Ez a kulcs csak olvashat.'
 
+const PREFIXED = /^(?:Hiba|Error) \((\d{3})\): ([\s\S]*)$/
+
 /** A tool's own error keeps its HTTP status and code, so the usual hints and the `status` field work. */
 function apiError(error: unknown): unknown {
   if (!(error instanceof McpToolError)) return error
   if (WRITE_SCOPE.test(error.first)) return new HasznoApiError(403, NEEDS_WRITE_KEY, 'forbidden')
-  const [, status, message] = /^(?:Hiba|Error) \((\d{3})\): ([\s\S]*)$/.exec(error.first) ?? []
+  const [, status, message] = PREFIXED.exec(error.first) ?? []
   if (status) return new HasznoApiError(Number(status), message!)
   try {
     const body = JSON.parse(error.first) as Failure
-    const text = body.data?.error ?? body.error
+    // Some tools put the sentence with its status in the JSON as well.
+    const text = (body.data?.error ?? body.error)?.replace(PREFIXED, '$2')
     const code = body.data?.code ?? body.code
     // Only haszno_api_call's own failures come without a status.
     return text || body.status ? new HasznoApiError(body.status ?? 500, text ?? `HTTP ${body.status}`, code) : error
