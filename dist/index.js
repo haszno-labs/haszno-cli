@@ -19,7 +19,7 @@ import {
   searchCommands,
   shellQuote,
   writeCliError
-} from "./chunk-XRH26CO2.js";
+} from "./chunk-ISKV4EED.js";
 import {
   CLI_VERSION,
   CodedError,
@@ -2430,6 +2430,7 @@ var CALL_MS = 13e4;
 var MAX_LOST = 3;
 var MAX_WAITS = 30;
 var MAX_CALLS = 100;
+var READS_AT_ONCE = 4;
 var WHY = {
   changed: "megv\xE1ltozott a boltban, mi\xF3ta beolvastad: olvasd be \xFAjra (haszno stores texts show)",
   unchanged: "a boltban m\xE1r ez a sz\xF6veg van",
@@ -2506,16 +2507,19 @@ function parseItems(source, json) {
   return items;
 }
 var shown = (text, max) => cut((text ?? "").split(/\r?\n/).map(clean).join(" ").trim() || "(\xFCres)", max);
+var approvable = (batch) => ["preview", "partial", "running"].includes(batch.status);
 function previewLines(batch, store) {
   const { operationId, items, problems = [], savesLeftThisHour: room } = batch;
   const pending = batch.status === "preview";
+  const cutOnes = new Set(batch.cutTexts);
   const lines = [
     pending || !operationId ? "EL\u0150N\xC9ZET, nem mentett\xFCnk semmit." : `\xC1llapot: ${BATCH[batch.status] ?? clean(batch.status)}`,
     "",
     ...items.flatMap((item) => [
       `#${item.productId}  ${clean(item.title)}${item.status === "waiting" ? "" : `  [${STATUS[item.status] ?? clean(item.status)}]`}`,
       ...Object.entries(item.changes ?? {}).flatMap(([field, { before, after }]) => [
-        `  ${FIELD[field] ?? clean(field)} (${after?.length ?? 0} karakter)`,
+        // The length of a shortened text would pass for the real one.
+        `  ${FIELD[field] ?? clean(field)} (${field === "description" && cutOnes.has(item.productId) ? "CSAK AZ ELEJE, a teljes sz\xF6veget nem siker\xFClt beolvasni" : `${after?.length ?? 0} karakter`})`,
         `    Most: ${shown(before, 200)}`,
         `    \xDAj:   ${shown(after, 400)}`
       ]),
@@ -2525,6 +2529,13 @@ function previewLines(batch, store) {
     ...problems.length ? [`Kimaradt ${problems.length} term\xE9k:`, ...problems.map((p) => `  #${p.productId}  ${clean(p.title)}${p.title ? ": " : ""}${reason(p)}`), ""] : []
   ];
   if (!operationId) return [...lines, "Nincs mit menteni."];
+  if (cutOnes.size) {
+    return [
+      ...lines,
+      `Nem l\xE1tszik a teljes le\xEDr\xE1s enn\xE9l: ${ids([...cutOnes])}.`,
+      ...approvable(batch) ? [`\xCDgy ne hagyd j\xF3v\xE1: a ment\xE9s a teljes sz\xF6veget \xEDrn\xE1 a boltba. N\xE9zd meg \xFAjra: haszno stores texts bulk save ${store} ${clean(operationId)}`] : []
+    ];
+  }
   return [
     ...lines,
     "A teljes sz\xF6vegek: --json",
@@ -2556,6 +2567,47 @@ function registerBulkTexts(texts, opts, { tool: tool2, idOf: idOf2 }) {
     return id;
   };
   const read2 = (connectionId, operationId) => tool2("haszno_store_get_text_batch", { connectionId, operationId }, opts);
+  async function whole2(connectionId, batch) {
+    const { cutTexts = [], ...rest } = batch;
+    const { operationId } = batch;
+    if (!cutTexts.length || !operationId) return batch;
+    const missing = new Set(cutTexts);
+    const found = /* @__PURE__ */ new Map();
+    const queue = [...missing].slice(0, MAX_ITEMS).values();
+    let failed = false;
+    await Promise.all(Array.from({ length: READS_AT_ONCE }, async () => {
+      for (const id of queue) {
+        if (failed) return;
+        try {
+          const one = await tool2("haszno_store_get_text_batch", { connectionId, operationId, productIds: [id] }, opts);
+          const item = one.items.find((i) => i.productId === id);
+          if (!item?.changes?.["description"] || one.cutTexts?.includes(id)) throw new Error("not whole");
+          found.set(id, item.changes);
+          missing.delete(id);
+        } catch {
+          failed = true;
+        }
+      }
+    }));
+    return {
+      ...rest,
+      items: batch.items.map((item) => found.has(item.productId) ? { ...item, changes: found.get(item.productId) } : item),
+      ...missing.size && { cutTexts: [...missing], incomplete: true }
+    };
+  }
+  async function toApprove(connectionId, batch, json) {
+    const shownBatch = await whole2(connectionId, batch);
+    if (shownBatch.incomplete && approvable(shownBatch)) {
+      process.exitCode = 1;
+      if (json) {
+        writeCliError(
+          new CodedError(`Nem siker\xFClt beolvasni a teljes le\xEDr\xE1st enn\xE9l: ${ids(shownBatch.cutTexts)}. \xCDgy ne hagyd j\xF3v\xE1: a ment\xE9s a teljes sz\xF6veget \xEDrn\xE1 a boltba.`, "texts_incomplete"),
+          { json, hint: `N\xE9zd meg \xFAjra: haszno stores texts bulk save ${connectionId} ${clean(batch.operationId)} --json` }
+        );
+      }
+    }
+    return shownBatch;
+  }
   async function save(connectionId, operationId) {
     let losses = 0;
     let waits = 0;
@@ -2595,7 +2647,7 @@ function registerBulkTexts(texts, opts, { tool: tool2, idOf: idOf2 }) {
   const preview = (cmd, connectionId, args) => run2(cmd, async () => {
     const batch = await tool2("haszno_store_preview_text_batch", { connectionId, ...args }, slow);
     if (!batch.operationId) process.exitCode = 1;
-    return batch;
+    return toApprove(connectionId, batch, wantsJson(cmd));
   }, (batch) => previewLines(batch, connectionId));
   bulk.command("preview <storeId> <file>").description("El\u0151n\xE9zet egy JSON-f\xE1jlb\xF3l (- = szabv\xE1nyos bemenet); a bolt nem v\xE1ltozik. Mez\u0151k term\xE9kenk\xE9nt: productId, textsVersion, \xE9s description, seoTitle vagy seoDescription. \xCDr\xE1si (write) jog\xFA kulcs kell").action(async (store, file, _o, cmd) => {
     const json = wantsJson(cmd);
@@ -2606,7 +2658,7 @@ function registerBulkTexts(texts, opts, { tool: tool2, idOf: idOf2 }) {
     const json = wantsJson(cmd);
     const connectionId = idOf2(store, "boltazonos\xEDt\xF3", json);
     const operationId = operation(value, json);
-    if (!o.yes) return run2(cmd, () => read2(connectionId, operationId), (batch) => previewLines(batch, connectionId));
+    if (!o.yes) return run2(cmd, async () => toApprove(connectionId, await read2(connectionId, operationId), json), (batch) => previewLines(batch, connectionId));
     await run2(
       cmd,
       async () => {
@@ -2622,7 +2674,10 @@ function registerBulkTexts(texts, opts, { tool: tool2, idOf: idOf2 }) {
     const json = wantsJson(cmd);
     const connectionId = idOf2(store, "boltazonos\xEDt\xF3", json);
     const operationId = operation(value, json);
-    await run2(cmd, () => read2(connectionId, operationId), (batch) => resultLines(batch, connectionId));
+    await run2(cmd, async () => {
+      const batch = await read2(connectionId, operationId);
+      return json ? whole2(connectionId, batch) : batch;
+    }, (batch) => resultLines(batch, connectionId));
   });
   bulk.command("undo <storeId> <operationId>").description("El\u0151n\xE9zet egy mentett csomag vissza\xE1ll\xEDt\xE1s\xE1hoz; menteni a kapott \xFAj azonos\xEDt\xF3val lehet").action(async (store, value, _o, cmd) => {
     const json = wantsJson(cmd);
@@ -3320,6 +3375,7 @@ function registerIdeasCommands(program2, client2) {
 // src/commands/google.ts
 import { Option } from "commander";
 var TOPIC_MS = 15e4;
+var MAY_HAVE_COUNTED = "Ez a pr\xF3ba m\xE1r sz\xE1m\xEDthatott a napi keretbe. V\xE1rj p\xE1r percet, miel\u0151tt megism\xE9tled: a k\xE9sz m\xE9r\xE9st a szerver meg\u0151rzi, \xE9s az nem sz\xE1m\xEDt bele \xFAjra.";
 async function siteTopic(domain, part, opts) {
   try {
     return await mcpJson("haszno_site_topic", { domain, part }, { timeoutMs: TOPIC_MS, ...opts });
@@ -3327,9 +3383,16 @@ async function siteTopic(domain, part, opts) {
     if (error instanceof McpToolError && /Tool haszno_site_topic (?:not found|disabled)/.test(error.message)) {
       throw new HasznoApiError(403, "Ehhez a m\xE9r\xE9shez \xEDr\xE1si (write) jog\xFA kulcs kell. Ez a kulcs csak olvashat.", "forbidden");
     }
+    if (error instanceof HasznoApiError && error.status === 429 && /tomorrow|holnap/i.test(error.message)) {
+      throw new HasznoApiError(429, "A t\xE9mam\xE9r\xE9sek mai kerete elfogyott (a ti\xE9d vagy a mindenki\xE9 k\xF6z\xF6s). Pr\xF3b\xE1ld \xFAjra holnap.", "daily_limit");
+    }
+    if (error instanceof HasznoApiError && error.status >= 500) {
+      throw new HasznoApiError(error.status, `${error.message} ${MAY_HAVE_COUNTED}`, error.code, error.requestId, error.docs);
+    }
     throw error;
   }
 }
+var topicHint = (error) => error instanceof NetworkError || error instanceof CodedError && error.code === "invalid_response" ? `${MAY_HAVE_COUNTED} Ha a szerver egy\xE1ltal\xE1n nem \xE9rhet\u0151 el: haszno account doctor` : void 0;
 function topicLines(t) {
   const report = `Teljes jelent\xE9s: ${clean(t.report)}`;
   if (!t.measured) return [`${clean(t.domain)}: most nem siker\xFClt megm\xE9rni. Ez nem jelenti azt, hogy nincs a tal\xE1latok k\xF6z\xF6tt.`, report];
@@ -3400,10 +3463,10 @@ function registerGoogleCommands(program2, httpOpts) {
       failCli(error, 1, { json });
     }
   });
-  google.command("topic <domain>").description("Hol \xE1ll egy honlap a saj\xE1t t\xE9m\xE1j\xE1ban, \xE9s kik vezetik? B\xE1rmilyen c\xE9g oldal\xE1ra, nem csak webshopra. Ak\xE1r k\xE9t perc; \xEDr\xE1si (write) jog\xFA kulcs kell hozz\xE1").addOption(new Option("--part <r\xE9sz>", "google = helyez\xE9sek \xE9s vezet\u0151k, ai = kit aj\xE1nlanak az AI-asszisztensek").choices(["google", "ai"]).default("google")).action(async (value, o, cmd) => {
+  google.command("topic <domain>").description("Hol \xE1ll egy honlap a saj\xE1t t\xE9m\xE1j\xE1ban, \xE9s kik vezetik? B\xE1rmilyen c\xE9g oldal\xE1ra, nem csak webshopra. Ak\xE1r k\xE9t perc, napi keret van r\xE1; \xEDr\xE1si (write) jog\xFA kulcs kell hozz\xE1").addOption(new Option("--part <r\xE9sz>", "google = helyez\xE9sek \xE9s vezet\u0151k, ai = kit aj\xE1nlanak az AI-asszisztensek").choices(["google", "ai"]).default("google")).action(async (value, o, cmd) => {
     const domain = value.trim().replace(/^https?:\/\//i, "").replace(/[/?#].*$/, "").toLowerCase();
     if (!/^[^\s.]+(?:\.[^\s.]+)+$/.test(domain)) failCli(`\xC9rv\xE9nytelen domain: "${value}". P\xE9ld\xE1ul: haszno google topic pelda.hu`, 2);
-    await answer(cmd, httpOpts, () => siteTopic(domain, o.part, httpOpts), topicLines);
+    await answer(cmd, httpOpts, () => siteTopic(domain, o.part, httpOpts), topicLines, topicHint);
   });
 }
 

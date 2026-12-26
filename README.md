@@ -122,7 +122,7 @@ haszno restock draft p12=40 p15 [--yes]         # purchase-order draft per suppl
 haszno orders late [--all]                      # forwarded orders the supplier did not dispatch in time
 haszno returns [--status pending]               # return and withdrawal requests; deciding stays on the web page
 haszno reviews [--status pending] [--max-rating 2]         # what buyers wrote about your products
-haszno google topic example.hu [--part google|ai]          # any company's site: its places in its own topic, and who leads (up to 2 minutes)
+haszno google topic example.hu [--part google|ai]          # any company's site: its places in its own topic, and who leads (up to 2 minutes, daily allowance)
 ```
 
 Product texts work for connected Medusa, WooCommerce and Shopify shops. The file of `bulk preview` is a list (or `{"items": [...]}`):
@@ -133,9 +133,12 @@ Product texts work for connected Medusa, WooCommerce and Shopify shops. The file
 
 `null` removes an SEO text. A preview is valid for 24 hours. `bulk save --yes` is safe to repeat: after a lost answer it asks again with the
 same operationId, and no product is saved twice. It ends with exit code 1 while something is left or was refused (the JSON answer is still on
-stdout). `bulk undo` makes a preview that puts the replaced texts back; save it with the new operationId.
+stdout). Long descriptions are read whole before you see a preview; if that fails, the output names the products (`cutTexts`,
+`"incomplete": true`), and the preview ends with exit code 1 (`texts_incomplete`): do not approve it, look at it again. `bulk undo` makes a preview that puts the replaced texts back; save it with the new operationId.
 `today` and `stores diagnose` name what they could not read: that is unknown, not fine. `google topic` tells its source; places in the
-Haszno index are not Google rankings.
+Haszno index are not Google rankings. New topic measurements have a daily allowance, yours and one shared by everyone (`daily_limit`:
+try again tomorrow); a measurement of the last days is reused and does not count. The command is sent once: after a lost answer that try
+may already have used the allowance, so wait a few minutes before you repeat it.
 
 All of these take `--json` and need a shop token (`haszno_…`), with write scope for `texts save` and `texts bulk` (their previews
 included), `google topic` and `draft --yes`.

@@ -115,7 +115,7 @@ haszno restock draft p12=40 p15 [--yes]         # beszerzési piszkozat beszáll
 haszno orders late [--all]                      # továbbított rendelések, amelyeket a beszállító nem adott fel időben
 haszno returns [--status pending]               # visszaküldési és elállási kérések; dönteni a weboldalon lehet
 haszno reviews [--status pending] [--max-rating 2]         # mit írtak a vevők a termékeidről
-haszno google topic pelda.hu [--part google|ai]            # bármilyen cég oldala: hol áll a saját témájában, és kik vezetik (akár 2 perc)
+haszno google topic pelda.hu [--part google|ai]            # bármilyen cég oldala: hol áll a saját témájában, és kik vezetik (akár 2 perc, napi keret)
 ```
 
 A termékszövegek bekötött Medusa-, WooCommerce- és Shopify-boltnál működnek. A `bulk preview` fájlja egy lista (vagy `{"items": [...]}`):
@@ -126,9 +126,12 @@ A termékszövegek bekötött Medusa-, WooCommerce- és Shopify-boltnál működ
 
 A `null` törli a SEO-szöveget. Az előnézet 24 óráig érvényes. A `bulk save --yes` biztonságosan ismételhető: elveszett válasz után ugyanazzal
 az operationId-vel kérdez újra, és egy terméket sem ment kétszer. 1-es kilépési kóddal végződik, amíg valami hátravan vagy elutasították (a
-JSON-válasz ekkor is a kimeneten van). A `bulk undo` előnézetet készít a lecserélt szövegek visszaállításához; az új operationId-vel mentheted.
+JSON-válasz ekkor is a kimeneten van). A hosszú leírásokat az előnézet előtt egészben beolvassa; ha ez nem sikerül, a kimenet megnevezi a termékeket (`cutTexts`,
+`"incomplete": true`), és az előnézet 1-es kilépési kóddal végződik (`texts_incomplete`): ne hagyd jóvá, nézd meg újra. A `bulk undo` előnézetet készít a lecserélt szövegek visszaállításához; az új operationId-vel mentheted.
 A `today` és a `stores diagnose` kiírja, mit nem sikerült beolvasni: az ismeretlen, nem pedig rendben lévő. A `google topic` kiírja a forrását:
-a Haszno-index helyei nem Google-helyezések.
+a Haszno-index helyei nem Google-helyezések. Az új témamérésnek napi kerete van, a tiéd és egy mindenkié közös (`daily_limit`: próbáld
+holnap); az utóbbi napok mérését újra felhasználja, az nem számít bele. A parancsot egyszer küldi el: elveszett válasz után az a próba már
+számíthatott a keretbe, ezért várj pár percet az ismétlés előtt.
 
 Mindegyik tud `--json` kimenetet, és bolt-tokent (`haszno_…`) kér; a `texts save`, a `texts bulk` (az előnézetük is), a `google topic` és a `draft --yes` írási jogút.
 A hiányzó bevétel és a soha nem mért helyezés nem 0-ként jelenik meg; a 0. helyezés azt jelenti: mértük, de nincs a találatok

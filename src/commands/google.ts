@@ -7,7 +7,7 @@
  */
 import { Option, type Command } from 'commander'
 import { failCli } from '../client/cli-error.js'
-import { HasznoApiError } from '../client/error.js'
+import { CodedError, HasznoApiError, NetworkError } from '../client/error.js'
 import { get, type HttpOptions } from '../client/http.js'
 import { McpToolError } from '../client/mcp.js'
 import { mcpJson } from '../client/mcp-json.js'
@@ -35,6 +35,8 @@ interface Topic {
 /** The server reads the site and measures its searches. */
 const TOPIC_MS = 150_000
 
+const MAY_HAVE_COUNTED = 'Ez a próba már számíthatott a napi keretbe. Várj pár percet, mielőtt megismétled: a kész mérést a szerver megőrzi, és az nem számít bele újra.'
+
 async function siteTopic(domain: string, part: string, opts: HttpOptions): Promise<Topic> {
   try {
     return await mcpJson<Topic>('haszno_site_topic', { domain, part }, { timeoutMs: TOPIC_MS, ...opts })
@@ -43,9 +45,19 @@ async function siteTopic(domain: string, part: string, opts: HttpOptions): Promi
     if (error instanceof McpToolError && /Tool haszno_site_topic (?:not found|disabled)/.test(error.message)) {
       throw new HasznoApiError(403, 'Ehhez a méréshez írási (write) jogú kulcs kell. Ez a kulcs csak olvashat.', 'forbidden')
     }
+    if (error instanceof HasznoApiError && error.status === 429 && /tomorrow|holnap/i.test(error.message)) {
+      throw new HasznoApiError(429, 'A témamérések mai kerete elfogyott (a tiéd vagy a mindenkié közös). Próbáld újra holnap.', 'daily_limit')
+    }
+    if (error instanceof HasznoApiError && error.status >= 500) {
+      throw new HasznoApiError(error.status, `${error.message} ${MAY_HAVE_COUNTED}`, error.code, error.requestId, error.docs)
+    }
     throw error
   }
 }
+
+/** The answer was lost on the way; the measurement may have run. */
+const topicHint = (error: unknown) => (error instanceof NetworkError || (error instanceof CodedError && error.code === 'invalid_response')
+  ? `${MAY_HAVE_COUNTED} Ha a szerver egyáltalán nem érhető el: haszno account doctor` : undefined)
 
 function topicLines(t: Topic): string[] {
   const report = `Teljes jelentés: ${clean(t.report)}`
@@ -122,11 +134,11 @@ export function registerGoogleCommands(program: Command, httpOpts: HttpOptions):
     })
 
   google.command('topic <domain>')
-    .description('Hol áll egy honlap a saját témájában, és kik vezetik? Bármilyen cég oldalára, nem csak webshopra. Akár két perc; írási (write) jogú kulcs kell hozzá')
+    .description('Hol áll egy honlap a saját témájában, és kik vezetik? Bármilyen cég oldalára, nem csak webshopra. Akár két perc, napi keret van rá; írási (write) jogú kulcs kell hozzá')
     .addOption(new Option('--part <rész>', 'google = helyezések és vezetők, ai = kit ajánlanak az AI-asszisztensek').choices(['google', 'ai']).default('google'))
     .action(async (value: string, o: { part: string }, cmd: Command) => {
       const domain = value.trim().replace(/^https?:\/\//i, '').replace(/[/?#].*$/, '').toLowerCase()
       if (!/^[^\s.]+(?:\.[^\s.]+)+$/.test(domain)) failCli(`Érvénytelen domain: "${value}". Például: haszno google topic pelda.hu`, 2)
-      await answer(cmd, httpOpts, () => siteTopic(domain, o.part, httpOpts), topicLines)
+      await answer(cmd, httpOpts, () => siteTopic(domain, o.part, httpOpts), topicLines, topicHint)
     })
 }

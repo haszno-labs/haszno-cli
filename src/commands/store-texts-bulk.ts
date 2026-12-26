@@ -8,12 +8,14 @@
  *
  * The operationId stands for exactly the previewed texts. The server saves each product once however often the save is
  * asked for, so a lost answer is simply asked again.
+ * A long answer comes with shortened descriptions (`cutTexts`). They are read one by one, because nobody can approve a
+ * text that they did not see; what could not be read is marked `incomplete` and ends a preview with exit code 1.
  *
  * Exit codes: 0 everything saved, or a preview with something to save; 1 something was left out or an error; 2 bad input.
  */
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
-import { failCli } from '../client/cli-error.js'
+import { failCli, writeCliError } from '../client/cli-error.js'
 import { CodedError, HasznoApiError, NetworkError } from '../client/error.js'
 import type { HttpOptions } from '../client/http.js'
 import { answer, clean, cut, wantsJson } from '../client/text.js'
@@ -31,6 +33,7 @@ const MAX_LOST = 3
 /** Another run's lock ends after about two minutes. */
 const MAX_WAITS = 30
 const MAX_CALLS = 100
+const READS_AT_ONCE = 4
 
 type Item = { productId: number; textsVersion: string } & Partial<Record<Field, string | null>>
 interface Problem { productId: number; title?: string; code: string; error?: string }
@@ -39,7 +42,10 @@ interface Batch {
   total: number; saved?: number; refused?: number; left?: number; savesLeftThisHour?: number
   items: { productId: number; title: string; status: string; code?: string; error?: string; undoable?: boolean; changes?: Record<string, { before: string | null; after: string | null }> }[]
   problems?: Problem[]
+  /** Products whose description is shortened here. */
   cutTexts?: number[]
+  /** Set by the CLI: the texts of `cutTexts` could not be read whole. */
+  incomplete?: true
   stopped?: { code: string; message: string }
 }
 
@@ -108,21 +114,32 @@ export function parseItems(source: string, json: boolean): Item[] {
 
 const shown = (text: string | null, max: number) => cut((text ?? '').split(/\r?\n/).map(clean).join(' ').trim() || '(üres)', max)
 
+/** Something of it can still be saved, so the owner may be about to say yes. */
+const approvable = (batch: Batch) => ['preview', 'partial', 'running'].includes(batch.status)
+
 function previewLines(batch: Batch, store: number): string[] {
   const { operationId, items, problems = [], savesLeftThisHour: room } = batch
   const pending = batch.status === 'preview'
+  const cutOnes = new Set(batch.cutTexts)
   const lines = [
     pending || !operationId ? 'ELŐNÉZET, nem mentettünk semmit.' : `Állapot: ${BATCH[batch.status] ?? clean(batch.status)}`, '',
     ...items.flatMap((item) => [
       `#${item.productId}  ${clean(item.title)}${item.status === 'waiting' ? '' : `  [${STATUS[item.status] ?? clean(item.status)}]`}`,
       ...Object.entries(item.changes ?? {}).flatMap(([field, { before, after }]) => [
-        `  ${FIELD[field] ?? clean(field)} (${after?.length ?? 0} karakter)`, `    Most: ${shown(before, 200)}`, `    Új:   ${shown(after, 400)}`,
+        // The length of a shortened text would pass for the real one.
+        `  ${FIELD[field] ?? clean(field)} (${field === 'description' && cutOnes.has(item.productId) ? 'CSAK AZ ELEJE, a teljes szöveget nem sikerült beolvasni' : `${after?.length ?? 0} karakter`})`, `    Most: ${shown(before, 200)}`, `    Új:   ${shown(after, 400)}`,
       ]),
       ...(item.undoable === false ? ['  Figyelem: a mostani leírás később nem állítható vissza a Hasznóból. Mentsd el előtte.'] : []), '',
     ]),
     ...(problems.length ? [`Kimaradt ${problems.length} termék:`, ...problems.map((p) => `  #${p.productId}  ${clean(p.title)}${p.title ? ': ' : ''}${reason(p)}`), ''] : []),
   ]
   if (!operationId) return [...lines, 'Nincs mit menteni.']
+  if (cutOnes.size) {
+    return [
+      ...lines, `Nem látszik a teljes leírás ennél: ${ids([...cutOnes])}.`,
+      ...(approvable(batch) ? [`Így ne hagyd jóvá: a mentés a teljes szöveget írná a boltba. Nézd meg újra: haszno stores texts bulk save ${store} ${clean(operationId)}`] : []),
+    ]
+  }
   return [
     ...lines, 'A teljes szövegek: --json',
     ...(pending && room !== undefined && room < batch.total ? [`Ebben az órában még ${room} termék menthető, az előnézetben ${batch.total} van. A többi később menthető ugyanezzel a paranccsal.`] : []),
@@ -164,6 +181,49 @@ export function registerBulkTexts(texts: Command, opts: HttpOptions, { tool, idO
     return id
   }
   const read = (connectionId: number, operationId: string) => tool<Batch>('haszno_store_get_text_batch', { connectionId, operationId }, opts)
+
+  /** Reads the shortened descriptions whole: one read per product, at most a batch of them, none after the first that failed. */
+  async function whole(connectionId: number, batch: Batch): Promise<Batch> {
+    const { cutTexts = [], ...rest } = batch
+    const { operationId } = batch
+    if (!cutTexts.length || !operationId) return batch
+    const missing = new Set(cutTexts)
+    const found = new Map<number, Batch['items'][number]['changes']>()
+    const queue = [...missing].slice(0, MAX_ITEMS).values()
+    let failed = false
+    await Promise.all(Array.from({ length: READS_AT_ONCE }, async () => {
+      for (const id of queue) {
+        if (failed) return
+        try {
+          const one = await tool<Batch>('haszno_store_get_text_batch', { connectionId, operationId, productIds: [id] }, opts)
+          const item = one.items.find((i) => i.productId === id)
+          if (!item?.changes?.['description'] || one.cutTexts?.includes(id)) throw new Error('not whole')
+          found.set(id, item.changes)
+          missing.delete(id)
+        } catch {
+          failed = true
+        }
+      }
+    }))
+    return {
+      ...rest, items: batch.items.map((item) => (found.has(item.productId) ? { ...item, changes: found.get(item.productId)! } : item)),
+      ...(missing.size && { cutTexts: [...missing], incomplete: true as const }),
+    }
+  }
+
+  /** What the owner decides on: whole, or exit code 1. */
+  async function toApprove(connectionId: number, batch: Batch, json: boolean): Promise<Batch> {
+    const shownBatch = await whole(connectionId, batch)
+    if (shownBatch.incomplete && approvable(shownBatch)) {
+      process.exitCode = 1
+      // The text output says it itself.
+      if (json) {
+        writeCliError(new CodedError(`Nem sikerült beolvasni a teljes leírást ennél: ${ids(shownBatch.cutTexts!)}. Így ne hagyd jóvá: a mentés a teljes szöveget írná a boltba.`, 'texts_incomplete'),
+          { json, hint: `Nézd meg újra: haszno stores texts bulk save ${connectionId} ${clean(batch.operationId)} --json` })
+      }
+    }
+    return shownBatch
+  }
 
   async function save(connectionId: number, operationId: string): Promise<Batch> {
     let losses = 0
@@ -209,7 +269,7 @@ export function registerBulkTexts(texts: Command, opts: HttpOptions, { tool, idO
     const batch = await tool<Batch>('haszno_store_preview_text_batch', { connectionId, ...args }, slow)
     // Nothing of what was asked for can be saved: the reasons are in the answer.
     if (!batch.operationId) process.exitCode = 1
-    return batch
+    return toApprove(connectionId, batch, wantsJson(cmd))
   }, (batch) => previewLines(batch, connectionId))
 
   bulk.command('preview <storeId> <file>')
@@ -227,7 +287,7 @@ export function registerBulkTexts(texts: Command, opts: HttpOptions, { tool, idO
       const json = wantsJson(cmd)
       const connectionId = idOf(store, 'boltazonosító', json)
       const operationId = operation(value, json)
-      if (!o.yes) return run(cmd, () => read(connectionId, operationId), (batch) => previewLines(batch, connectionId))
+      if (!o.yes) return run(cmd, async () => toApprove(connectionId, await read(connectionId, operationId), json), (batch) => previewLines(batch, connectionId))
       await run(cmd, async () => {
         const batch = await save(connectionId, operationId)
         if ((batch.saved ?? 0) < batch.total) process.exitCode = 1
@@ -242,7 +302,11 @@ export function registerBulkTexts(texts: Command, opts: HttpOptions, { tool, idO
       const json = wantsJson(cmd)
       const connectionId = idOf(store, 'boltazonosító', json)
       const operationId = operation(value, json)
-      await run(cmd, () => read(connectionId, operationId), (batch) => resultLines(batch, connectionId))
+      // Only the JSON answer has the texts.
+      await run(cmd, async () => {
+        const batch = await read(connectionId, operationId)
+        return json ? whole(connectionId, batch) : batch
+      }, (batch) => resultLines(batch, connectionId))
     })
 
   bulk.command('undo <storeId> <operationId>')

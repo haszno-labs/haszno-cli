@@ -17,7 +17,8 @@ async function run(args: string[], answers: Record<string, unknown[]> = {}) {
     const { params } = JSON.parse(String(init!.body)) as { params: { name: string; arguments: Record<string, unknown> } }
     calls.push({ tool: params.name, args: params.arguments })
     const left = answers[params.name] ?? [new Error(`MCP error -32602: Tool ${params.name} not found`)]
-    const value = left.length > 1 ? left.shift() : left[0]
+    const next = left.length > 1 ? left.shift() : left[0]
+    const value: unknown = typeof next === 'function' ? next(params.arguments) : next
     if (value instanceof TypeError) throw value
     if (value instanceof Response) return value.clone()
     return Response.json({ result: value instanceof Error ? { isError: true, content: [{ type: 'text', text: value.message }] }
@@ -166,6 +167,23 @@ describe('haszno google topic', () => {
     expect(out).toContain('nincs az első 100 között')
   })
 
+  it('says that the day’s allowance is used up, not to wait a minute', async () => {
+    const { err, exit, calls } = await run(['google', 'topic', 'pelda.hu'], { haszno_site_topic: [new Error("Hiba (429): You have used up today's visibility scans. Try again tomorrow.")] })
+    expect([exit, calls.length]).toEqual([1, 1])
+    expect(err).toContain('mai kerete elfogyott')
+    expect(err).toContain('próbáld újra holnap')
+    expect(err).not.toContain('egy percet')
+  })
+
+  it.each([
+    ['a lost connection', new TypeError('fetch failed')], ['a gateway timeout', new Response('', { status: 504 })],
+    ['a page instead of the answer', new Response('<html>')], ['a server fault', new Error('Hiba (500): Internal error')],
+  ])('says after %s that the try may have counted, and sends it once', async (_name, first) => {
+    const { err, exit, calls } = await run(['google', 'topic', 'pelda.hu'], { haszno_site_topic: [first] })
+    expect([exit, calls.length]).toEqual([1, 1])
+    expect(err).toContain('már számíthatott a napi keretbe')
+  })
+
   it('says that a read-only key cannot start it', async () => {
     const { err, exit } = await run(['google', 'topic', 'pelda.hu'])
     expect([exit, err]).toEqual([1, expect.stringContaining('írási (write) jogú kulcs')])
@@ -254,6 +272,70 @@ describe('haszno stores texts bulk', () => {
     expect((await run(['stores', 'texts', 'bulk', 'save', '3', 'abc', '--yes'])).exit).toBe(2)
   })
 
+  describe('with descriptions the server shortened', () => {
+    const GET = 'haszno_store_get_text_batch'
+    const PREVIEW = 'haszno_store_preview_text_batch'
+    const long = (n: number) => `${n}: ${'szöveg '.repeat(300)}VÉGE${n}`
+    const item = (n: number, text: string) => ({ productId: n, title: `T${n}`, status: 'waiting', undoable: true, changes: { description: { before: `régi ${n}`, after: text } } })
+    const numbers = Array.from({ length: 50 }, (_, i) => i + 1)
+    const big = (status = 'preview') => ({
+      operationId: id, status, total: 50, saved: 0, refused: 0, left: 50, savesLeftThisHour: 60, problems: [],
+      items: numbers.map((n) => item(n, n === 50 ? 'rövid' : `${long(n).slice(0, 400)}…`)), cutTexts: numbers.slice(0, 49),
+    })
+    /** A read of one product is whole, a read of the batch is not. */
+    const reads = (status?: string) => [(args: Record<string, unknown>) => {
+      const only = args['productIds'] as number[] | undefined
+      return only ? { ...big(status), cutTexts: undefined, items: only.map((n) => item(n, long(n))) } : big(status)
+    }]
+    const singles = (calls: { tool: string; args: Record<string, unknown> }[]) => calls.filter((c) => c.args['productIds'])
+
+    it.each([
+      ['preview', () => ['preview', '3', file(items)]], ['save without --yes', () => ['save', '3', id]], ['status', () => ['status', '3', id]], ['undo', () => ['undo', '3', id]],
+    ])('%s --json has every text whole, with one read per shortened product', async (_name, args) => {
+      const { out, err, exit, calls } = await run(['stores', 'texts', 'bulk', ...args(), '--json'], { [PREVIEW]: [big()], [GET]: reads() })
+      const answer = JSON.parse(out)
+      expect([exit, err]).toEqual([undefined, ''])
+      expect(answer.items.map((i: ReturnType<typeof item>) => i.changes.description.after)).toEqual(numbers.map((n) => (n === 50 ? 'rövid' : long(n))))
+      expect(answer).not.toHaveProperty('cutTexts')
+      expect(answer).not.toHaveProperty('incomplete')
+      expect(singles(calls).map((c) => c.args['productIds'])).toEqual(numbers.slice(0, 49).map((n) => [n]))
+    })
+
+    it.each([['preview', () => ['preview', '3', file(items)]], ['save without --yes', () => ['save', '3', id]], ['undo', () => ['undo', '3', id]]])('%s tells the real length', async (_name, args) => {
+      const { out, exit } = await run(['stores', 'texts', 'bulk', ...args()], { [PREVIEW]: [big()], [GET]: reads() })
+      expect(exit).toBeUndefined()
+      expect(out).toContain(`Leírás (${long(1).length} karakter)`)
+      expect(out).not.toContain('(401 karakter)')
+      expect(out).toContain('--yes')
+    })
+
+    it('repeats a read that failed once', async () => {
+      const one = { ...big(), items: [big().items[0]], cutTexts: [1] }
+      const { out, exit, calls } = await run(['stores', 'texts', 'bulk', 'preview', '3', file(items), '--json'], { [PREVIEW]: [one], [GET]: [new Response('', { status: 503 }), ...reads()] })
+      expect([exit, calls.length]).toEqual([undefined, 3])
+      expect(JSON.parse(out).items[0].changes.description.after).toBe(long(1))
+    })
+
+    it('asks for no approval of a text it could not show, and stops reading', async () => {
+      const failing = { [PREVIEW]: [big()], [GET]: [new Error('Error (404): This store has no such text batch.')] }
+      const text = await run(['stores', 'texts', 'bulk', 'preview', '3', file(items)], failing)
+      expect(text.exit).toBe(1)
+      expect(singles(text.calls).length).toBeLessThanOrEqual(4)
+      expect(text.out).toContain('CSAK AZ ELEJE')
+      expect(text.out).toContain('Így ne hagyd jóvá')
+      expect(text.out).not.toContain('(401 karakter)')
+      expect(text.out).not.toContain('--yes')
+      const json = await run(['stores', 'texts', 'bulk', 'preview', '3', file(items), '--json'], failing)
+      expect([json.exit, JSON.parse(json.err).code]).toEqual([1, 'texts_incomplete'])
+      expect(JSON.parse(json.out)).toMatchObject({ incomplete: true, cutTexts: numbers.slice(0, 49) })
+    })
+
+    it('does not take an answer that is still shortened for the whole text', async () => {
+      const { exit, out } = await run(['stores', 'texts', 'bulk', 'save', '3', id, '--json'], { [GET]: [big()] })
+      expect([exit, JSON.parse(out).incomplete]).toEqual([1, true])
+    })
+  })
+
   it('needs a key that may write', async () => {
     const { err, exit } = await run(['stores', 'texts', 'bulk', 'preview', '3', file(items)], { haszno_store_preview_text_batch: [new Error('This operation requires a write-scope token.')] })
     expect([exit, err]).toEqual([1, expect.stringContaining('írási (write) jogú kulcs')])
@@ -270,4 +352,9 @@ it('tells a missing sign-in from a key of the wrong kind', async () => {
   }
   expect(fetch).not.toHaveBeenCalled()
   vi.unstubAllEnvs()
+})
+
+it.each([['Try again in an hour.', 'egy óra múlva'], ['Próbáld újra holnap.', 'holnap'], ['Túl sok lekérdezés.', 'egy percet']])('a 429 that says „%s” gets a hint that fits', async (message, hint) => {
+  const { err } = await run(['reviews'], { haszno_list_reviews: [new Error(`Error (429): ${message}`)] })
+  expect(err.split('→')[1]).toContain(hint)
 })
