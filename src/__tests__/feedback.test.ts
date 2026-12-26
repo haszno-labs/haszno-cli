@@ -16,7 +16,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.restoreAllMocks() })
 
-function setup({ starred = [] as string[], signedIn = true, refuse = '', unknown = '', status = 201, answer = true, lost = false } = {}) {
+function setup({ starred = [] as string[], signedIn = true, refuse = '', unknown = '', status = 201, answer = true, lost = '' } = {}) {
   const calls: string[][] = []
   const sent: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = []
   const confirm = vi.fn(async () => answer)
@@ -30,7 +30,7 @@ function setup({ starred = [] as string[], signedIn = true, refuse = '', unknown
     },
     fetch: (async (url: string, init: RequestInit) => {
       sent.push({ url, headers: new Headers(init.headers), body: JSON.parse(String(init.body)) })
-      if (lost) throw new TypeError('fetch failed')
+      if (lost) throw Object.assign(new TypeError('fetch failed'), { cause: { code: lost } })
       return new Response(JSON.stringify(status < 300 ? { id: 'x', token: 'conversation-secret' } : { error: 'nem' }), { status })
     }) as typeof fetch,
   }
@@ -80,7 +80,7 @@ describe('haszno star', () => {
     expect(JSON.parse(out)).toEqual({ starred: [REPOS[1], REPOS[2]], already: [], failed: [REPOS[0]], feedback: { sent: true } })
     expect(s.sent[0]!.body['body']).not.toContain('haszno-cli,')
   })
-  it.each([{ status: 500 }, { lost: true }])('a lost report hides neither the star nor the doubt: %j', async (over) => {
+  it.each([{ status: 500 }, { lost: 'ECONNRESET' }])('a lost report hides neither the star nor the doubt: %j', async (over) => {
     const s = setup(over)
     await s.run('--json', 'star', '--yes')
     expect(JSON.parse(out)).toMatchObject({ starred: [...REPOS], feedback: { sent: null } })
@@ -89,6 +89,7 @@ describe('haszno star', () => {
   it('a refused report is not sent, with the reason', async () => {
     await setup({ status: 400 }).run('--json', 'star', '--yes')
     expect(JSON.parse(out)).toMatchObject({ starred: [...REPOS], feedback: { sent: false, error: 'nem' } })
+    expect(err).not.toContain('Ne küldd')
   })
   it('an unreadable state is a failure, not a new star', async () => {
     const s = setup({ unknown: REPOS[1] })
@@ -134,9 +135,18 @@ describe('haszno feedback', () => {
     expect(err).not.toMatch(/[\r\x1b\u202e]/)
   })
   it('after a lost answer it advises against sending again', async () => {
-    const s = setup({ lost: true })
+    const s = setup({ lost: 'ECONNRESET' })
     await expect(s.run('feedback', '--yes', 'jó')).rejects.toThrow('exit 1')
     expect(err).toContain('Ne küldd el újra')
+  })
+  it.each(['ECONNREFUSED', 'ENOTFOUND'])('%s: nothing was sent, so trying again is fine', async (lost) => {
+    await expect(setup({ lost }).run('feedback', '--yes', 'jó')).rejects.toThrow('exit 1')
+    expect(err).toContain('Később próbáld újra')
+    expect(err).not.toContain('Ne küldd')
+  })
+  it('keeps a joined emoji whole', () => {
+    const s = setup()
+    return s.run('feedback', '--yes', 'Jó 👨\u200d👩\u200d👧').then(() => expect(s.sent[0]!.body['body']).toContain('👨\u200d👩\u200d👧'))
   })
   it.each(['', 'rossz'])('refuses the address "%s" before it asks', async (email) => {
     const s = setup()

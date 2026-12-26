@@ -2575,12 +2575,12 @@ function previewLines(batch, store) {
   ];
 }
 function resultLines(batch, store) {
-  const { total, saved = 0, refused: refused2 = 0, left = 0 } = batch;
+  const { total, saved = 0, refused = 0, left = 0 } = batch;
   const id = clean(batch.operationId);
   const open = batch.items.filter((item) => item.status !== "saved");
   const waiting = open.filter((item) => item.status === "waiting").map((item) => item.productId);
   return [
-    `\xC1llapot: ${BATCH[batch.status] ?? clean(batch.status)}. Mentve: ${saved}/${total}${refused2 ? `, elutas\xEDtva: ${refused2}` : ""}${left ? `, h\xE1travan: ${left}` : ""}`,
+    `\xC1llapot: ${BATCH[batch.status] ?? clean(batch.status)}. Mentve: ${saved}/${total}${refused ? `, elutas\xEDtva: ${refused}` : ""}${left ? `, h\xE1travan: ${left}` : ""}`,
     ...open.filter((item) => item.status !== "waiting").map((item) => `  #${item.productId}  ${clean(item.title)}: ${STATUS[item.status] ?? clean(item.status)}, ${reason(item)}`),
     ...waiting.length ? [`  M\xE9g v\xE1r: ${ids(waiting)}`] : [],
     ...batch.stopped ? [STOPPED[batch.stopped.code] ?? clean(batch.stopped.message)] : [],
@@ -12441,13 +12441,28 @@ function feedbackBody({ message, kind, starred = [] }) {
   ].join("\n");
 }
 function readMessage(words2) {
-  const plain = stripVTControlCharacters4(words2.join(" ")).replace(/\r\n?/g, "\n").replace(/[^\P{C}\n]/gu, " ");
+  const plain = stripVTControlCharacters4(words2.join(" ")).replace(/\r\n?/g, "\n").replace(/(?!\u200d)[^\P{C}\n]/gu, " ");
   const message = redactSecrets(plain).trim();
   if (message.length > MAX_MESSAGE) failCli(`Az \xFCzenet legfeljebb ${MAX_MESSAGE} karakter lehet (most ${message.length}).`, 2);
   return message;
 }
-var send = (body, email, opts) => post("/api/support/conversations", { body, topic: "egyeb", locale: "hu", ...email ? { email } : {} }, { ...opts, anonymous: true });
-var refused = (err) => err instanceof HasznoApiError && err.status < 500;
+var NOT_REACHED = ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH"];
+async function send(body, email, opts) {
+  try {
+    assertSecureUrl(resolveConnection(opts, process.env, opts.readConfig).baseUrl);
+  } catch (err) {
+    return { sent: false, error: redactSecrets(err.message), code: "insecure_url" };
+  }
+  try {
+    await post("/api/support/conversations", { body, topic: "egyeb", locale: "hu", ...email ? { email } : {} }, { ...opts, anonymous: true });
+    return { sent: true };
+  } catch (err) {
+    if (err instanceof HasznoApiError && err.status < 500) return { sent: false, error: redactSecrets(err.message), code: err.code ?? "refused" };
+    const code = err.cause?.cause?.code;
+    if (code && NOT_REACHED.includes(code)) return { sent: false, error: `A Haszno szervere nem \xE9rhet\u0151 el (${code}). K\xE9s\u0151bb pr\xF3b\xE1ld \xFAjra.`, code: "network_error" };
+    return { sent: null, error: UNCERTAIN, code: "uncertain" };
+  }
+}
 var UNCERTAIN = "Nem tudjuk biztosan, hogy a visszajelz\xE9s meg\xE9rkezett-e. Ne k\xFCldd el \xFAjra, mert lehet, hogy megvan.";
 async function agreed(yes, json, question, deps) {
   if (yes) return true;
@@ -12472,12 +12487,8 @@ function registerFeedbackCommands(program2, deps = {}) {
 ${indented(body)}${opts.email ? `
   V\xE1laszc\xEDm: ${opts.email}` : ""}`);
     if (!await agreed(opts.yes, json, "Mehet?", deps)) return;
-    try {
-      await send(body, opts.email, http);
-    } catch (err) {
-      if (refused(err)) failCli(err.message, 1, { json, code: err.code });
-      failCli(UNCERTAIN, 1, { json, code: "uncertain" });
-    }
+    const result = await send(body, opts.email, http);
+    if (!result.sent) failCli(result.error, 1, { json, code: result.code });
     console.log(json ? JSON.stringify({ sent: true }) : "K\xF6sz\xF6nj\xFCk, megkaptuk.");
   });
   program2.command("star [message...]").description("Csillag a Haszno GitHub-k\xF3dt\xE1raira a saj\xE1t fi\xF3kodb\xF3l, \xE9s egy r\xF6vid visszajelz\xE9s a csapatnak. El\u0151bb megk\xE9rdez").option("--yes", "csillag \xE9s k\xFCld\xE9s k\xE9rd\xE9s n\xE9lk\xFCl").action(async (words2, opts, cmd) => {
@@ -12505,6 +12516,7 @@ ${indented(links.join("\n"))}`);
     }
     if (missing.length) say(`Csillagot adunk a GitHub-fi\xF3kodb\xF3l (${account.out.trim()}):
 ${indented(missing.join("\n"))}`);
+    if (unknown.length) say(`Ezt most nem tudjuk megn\xE9zni, ez\xE9rt kimarad: ${unknown.join(", ")}`);
     if (missing.length || message) {
       say(`Ezt k\xFCldj\xFCk a Haszno csapat\xE1nak (a GitHub-neved n\xE9lk\xFCl):
 ${indented(feedbackBody({ message, starred: missing }))}`);
@@ -12515,12 +12527,7 @@ ${indented(feedbackBody({ message, starred: missing }))}`);
     const failed = [...unknown, ...results.filter((r) => !r.ok).map((r) => r.repo)];
     let feedback = { sent: false };
     if (starred.length || message) {
-      try {
-        await send(feedbackBody({ message, starred }), void 0, http);
-        feedback = { sent: true };
-      } catch (err) {
-        feedback = refused(err) ? { sent: false, error: redactSecrets(err.message) } : { sent: null, error: UNCERTAIN };
-      }
+      feedback = await send(feedbackBody({ message, starred }), void 0, http);
     }
     if (json) console.log(JSON.stringify({ starred, already, failed, feedback }));
     else {

@@ -14,6 +14,8 @@ import { Option, type Command } from 'commander'
 import { declined, exitCli, failCli, redactSecrets } from '../client/cli-error.js'
 import { shellQuote } from '../client/did-you-mean.js'
 import { HasznoApiError } from '../client/error.js'
+import { resolveConnection } from '../client/config.js'
+import { assertSecureUrl } from '../client/secure-url.js'
 import { post, type HttpOptions } from '../client/http.js'
 import { CLI_VERSION } from '../client/version.js'
 import { askConfirm, isTTY } from './api.js'
@@ -52,18 +54,38 @@ export function feedbackBody({ message, kind, starred = [] }: { message?: string
 
 function readMessage(words: string[]): string {
   // What the terminal would swallow must not be sent either: the preview has to show everything.
-  const plain = stripVTControlCharacters(words.join(' ')).replace(/\r\n?/g, '\n').replace(/[^\P{C}\n]/gu, ' ')
+  const plain = stripVTControlCharacters(words.join(' ')).replace(/\r\n?/g, '\n').replace(/(?!\u200d)[^\P{C}\n]/gu, ' ')
   const message = redactSecrets(plain).trim()
   if (message.length > MAX_MESSAGE) failCli(`Az üzenet legfeljebb ${MAX_MESSAGE} karakter lehet (most ${message.length}).`, 2)
   return message
 }
 
-/** Without the key: the preview does not name the account, and a limited or demo key would be refused here. */
-const send = (body: string, email: string | undefined, opts: HttpOptions) =>
-  post<{ id: string }>('/api/support/conversations', { body, topic: 'egyeb', locale: 'hu', ...(email ? { email } : {}) }, { ...opts, anonymous: true })
+/** Failures from before there was a connection: the server cannot have seen anything. */
+const NOT_REACHED = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH']
 
-/** A 4xx is a clear no. After anything else the message may have arrived, and nobody can look that up. */
-const refused = (err: unknown): err is HasznoApiError => err instanceof HasznoApiError && err.status < 500
+type Sent = { sent: true } | { sent: false | null; error: string; code: string }
+
+/**
+ * Sends without the key: the preview does not name the account, and a limited or demo key would be refused here.
+ * `sent: null` when the message may have arrived; nobody can look that up afterwards.
+ */
+async function send(body: string, email: string | undefined, opts: HttpOptions): Promise<Sent> {
+  try {
+    assertSecureUrl(resolveConnection(opts, process.env, opts.readConfig).baseUrl)
+  } catch (err) {
+    return { sent: false, error: redactSecrets((err as Error).message), code: 'insecure_url' }
+  }
+  try {
+    await post('/api/support/conversations', { body, topic: 'egyeb', locale: 'hu', ...(email ? { email } : {}) }, { ...opts, anonymous: true })
+    return { sent: true }
+  } catch (err) {
+    if (err instanceof HasznoApiError && err.status < 500) return { sent: false, error: redactSecrets(err.message), code: err.code ?? 'refused' }
+    // lostWriteError → fetch's "fetch failed" → the system error.
+    const code = ((err as Error).cause as { cause?: { code?: string } } | undefined)?.cause?.code
+    if (code && NOT_REACHED.includes(code)) return { sent: false, error: `A Haszno szervere nem érhető el (${code}). Később próbáld újra.`, code: 'network_error' }
+    return { sent: null, error: UNCERTAIN, code: 'uncertain' }
+  }
+}
 const UNCERTAIN = 'Nem tudjuk biztosan, hogy a visszajelzés megérkezett-e. Ne küldd el újra, mert lehet, hogy megvan.'
 
 async function agreed(yes: boolean | undefined, json: boolean, question: string, deps: FeedbackDeps): Promise<boolean> {
@@ -92,13 +114,8 @@ export function registerFeedbackCommands(program: Command, deps: FeedbackDeps = 
       const body = feedbackBody({ message, kind: opts.kind })
       say(`Ezt küldjük a Haszno csapatának:\n${indented(body)}${opts.email ? `\n  Válaszcím: ${opts.email}` : ''}`)
       if (!await agreed(opts.yes, json, 'Mehet?', deps)) return
-      try {
-        await send(body, opts.email, http)
-      } catch (err) {
-        // The server's own words: the usual hints are about keys, and none was sent.
-        if (refused(err)) failCli(err.message, 1, { json, code: err.code })
-        failCli(UNCERTAIN, 1, { json, code: 'uncertain' })
-      }
+      const result = await send(body, opts.email, http)
+      if (!result.sent) failCli(result.error, 1, { json, code: result.code })
       console.log(json ? JSON.stringify({ sent: true }) : 'Köszönjük, megkaptuk.')
     })
 
@@ -132,6 +149,7 @@ export function registerFeedbackCommands(program: Command, deps: FeedbackDeps = 
       }
 
       if (missing.length) say(`Csillagot adunk a GitHub-fiókodból (${account.out.trim()}):\n${indented(missing.join('\n'))}`)
+      if (unknown.length) say(`Ezt most nem tudjuk megnézni, ezért kimarad: ${unknown.join(', ')}`)
       if (missing.length || message) {
         say(`Ezt küldjük a Haszno csapatának (a GitHub-neved nélkül):\n${indented(feedbackBody({ message, starred: missing }))}`)
         if (!await agreed(opts.yes, json, 'Mehet?', deps)) return
@@ -142,14 +160,9 @@ export function registerFeedbackCommands(program: Command, deps: FeedbackDeps = 
       const failed = [...unknown, ...results.filter((r) => !r.ok).map((r) => r.repo)]
 
       // Report only what really happened. A lost report must not look like a lost star.
-      let feedback: { sent: boolean | null; error?: string } = { sent: false }
+      let feedback: Sent | { sent: false; error?: undefined } = { sent: false }
       if (starred.length || message) {
-        try {
-          await send(feedbackBody({ message, starred }), undefined, http)
-          feedback = { sent: true }
-        } catch (err) {
-          feedback = refused(err) ? { sent: false, error: redactSecrets(err.message) } : { sent: null, error: UNCERTAIN }
-        }
+        feedback = await send(feedbackBody({ message, starred }), undefined, http)
       }
 
       if (json) console.log(JSON.stringify({ starred, already, failed, feedback }))
