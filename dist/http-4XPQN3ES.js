@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {
+  MAX_RETRY_AFTER_MS,
   SHOP_TOKEN_PREFIX,
   buildAuthHeader,
   del,
@@ -9,10 +10,12 @@ import {
   patch,
   post,
   put,
-  request
-} from "./chunk-MWPOMEQV.js";
+  request,
+  retryAfterMs
+} from "./chunk-RA4D7Z3J.js";
 import "./chunk-PEKQVHPX.js";
 export {
+  MAX_RETRY_AFTER_MS,
   SHOP_TOKEN_PREFIX,
   buildAuthHeader,
   del,
@@ -22,6 +25,7 @@ export {
   patch,
   post,
   put,
-  request
+  request,
+  retryAfterMs
 };
-//# sourceMappingURL=http-YCRCPGG7.js.map
+//# sourceMappingURL=http-4XPQN3ES.js.map

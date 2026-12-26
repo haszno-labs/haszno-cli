@@ -1,7 +1,8 @@
 /**
  * CLI commands — the shop's own Számlázz.hu account (/api/shop/szamlazzhu): documents, receipts, incoming invoices.
  *
- *   haszno szamlazzhu status | list | show <id> | lookup | import | refresh <id> | pdf <id> | taxpayer <n> | feed [id]
+ *   haszno szamlazzhu status | list | show <id> | lookup | import | refresh <id> | pdf <id> | taxpayer <n>
+ *   haszno szamlazzhu feed | feed show <id> | feed pay <id>
  *   haszno szamlazzhu amounts | issue | receipt      a document from --file <json> and/or flags
  *   haszno szamlazzhu storno <id> | pay <id> | delete-proforma <id> | send-receipt <id>
  *
@@ -19,28 +20,31 @@ import { failCli } from '../client/cli-error.js'
 import { HasznoApiError } from '../client/error.js'
 import { get, getFile, type HttpOptions, request } from '../client/http.js'
 import { parseWhole } from '../client/numbers.js'
-import { amountOf, documentOf, receiptGross, SZAMLAZZHU_API as API, SZAMLAZZHU_PAGE, type DocumentFlags, type SzAmounts, type SzDocument, type SzFeedItem, type SzOverview, type SzRemote } from '../client/szamlazzhu.js'
-import { amountLines, documentLines, FEED, feedLines, isUnclear, KIND, kindName, listLines, money, overviewLines, remoteLines } from '../client/szamlazzhu-text.js'
+import { amountOf, documentOf, receiptGross, SZAMLAZZHU_API as API, SZAMLAZZHU_PAGE, type DocumentFlags, type SzAmounts, type SzDocument, type SzFeedItem, type SzOverview, type SzPaid, type SzRemote } from '../client/szamlazzhu.js'
+import { SZAMLAZZHU_HINTS } from '../client/szamlazzhu-hints.js'
+import { amountLines, documentLines, FEED, feedLines, isUnclear, KIND, kindName, listLines, money, othersLine, overviewLines, remoteLines } from '../client/szamlazzhu-text.js'
 import { answer, clean, printJson, printLines, requireLogin, wantsJson } from '../client/text.js'
 
 const TYPES = ['invoice', 'proforma', 'delivery_note', 'prepayment', 'final', 'corrective']
 const PAYABLE = ['invoice', 'proforma', 'prepayment', 'final', 'corrective']
+/** Of receipts: A4, 80 mm, ticket, ticket with logo. */
+const RECEIPT_TEMPLATES = ['A', 'N', 'J', 'L']
 const REVERSIBLE = ['invoice', 'prepayment', 'final', 'corrective', 'receipt']
 /** Számlázz.hu may answer slowly; giving up early only makes the outcome unclear. */
 const TIMEOUT_MS = 90_000
 
-const HINTS: Record<string, string> = {
-  szamlazzhu_no_key: `A tulajdonos itt kötheti be, a böngészőben: ${SZAMLAZZHU_PAGE}`,
-  szamlazzhu_key_refused: `A tulajdonos itt ellenőrizheti az Agent kulcsot: ${SZAMLAZZHU_PAGE}`,
-  szamlazzhu_not_found: 'Az azonosítók: haszno szamlazzhu list (nem a bizonylat száma)',
-  szamlazzhu_not_found_there: 'Ellenőrizd a számot. Nyugtához tedd hozzá: --receipt',
-  szamlazzhu_order_invoiced: 'Keresd meg: haszno szamlazzhu list --q <rendelésszám>',
-  szamlazzhu_not_issued: 'Előbb: haszno szamlazzhu refresh <id>',
-  szamlazzhu_key_conflict: 'Ha ez egy másik bizonylat, futtasd --yes nélkül, és használd az új kulcsot.',
-}
-const hintOf = (error: unknown) => (error instanceof HasznoApiError && error.code ? HINTS[error.code] : undefined)
 
 interface LookupFlags { number?: string; order?: string; ownId?: string; receipt?: boolean }
+
+interface PaymentFlags { amount: string; method: string; date: string; note?: string; replace?: boolean; yes?: boolean }
+const paymentFlags = (command: Command) => command
+  .requiredOption('--amount <összeg>', 'a bizonylat pénznemében').requiredOption('--method <mód>', 'átutalás, készpénz, bankkártya …').requiredOption('--date <nap>', 'ÉÉÉÉ-HH-NN')
+  .option('--note <szöveg>', 'megjegyzés').option('--replace', 'az eddig rögzített befizetések helyére kerül, nem melléjük').option('--yes', 'tényleg rögzíti')
+const paymentOf = (o: PaymentFlags) => ({ additive: !o.replace, payments: [{ date: o.date, method: o.method, amount: amountOf(o.amount, 'összeg'), note: o.note }] })
+const REPLACES = 'Az eddig rögzített befizetések törlődnek, csak ez marad.'
+
+/** Nobody knows whether the write was done. */
+const isLost = (error: unknown) => (error instanceof HasznoApiError ? error.status >= 500 : error instanceof Error && error.cause !== undefined)
 
 const collect = (value: string, all: string[] = []) => [...all, value]
 
@@ -48,11 +52,11 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
   const slow: HttpOptions = { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS }
   const once: HttpOptions = { ...slow, retry: false }
   const send = <T>(method: 'POST' | 'DELETE', path: string, body?: unknown) => request<T>(method, `${API}${path}`, body, once)
-  const read = <T>(cmd: Command, load: () => Promise<T>, lines: (value: T) => string[]) => answer(cmd, opts, load, lines, hintOf)
+  const read = <T>(cmd: Command, load: () => Promise<T>, lines: (value: T) => string[]) => answer(cmd, opts, load, lines)
 
-  function idOf(value: string, cmd: Command): number {
+  function idOf(value: string, cmd: Command, where = 'haszno szamlazzhu list (nem a bizonylat száma)'): number {
     const id = parseWhole(value)
-    if (!(id > 0 && id <= 2_147_483_647)) failCli(`Érvénytelen azonosító: "${value}". Az azonosítók: haszno szamlazzhu list (nem a bizonylat száma)`, 2, { json: wantsJson(cmd) })
+    if (!(id > 0 && id <= 2_147_483_647)) failCli(`Érvénytelen azonosító: "${value}". Az azonosítók: ${where}`, 2, { json: wantsJson(cmd) })
     return id
   }
   function choice(value: string | undefined, flag: string, allowed: string[], cmd: Command): void {
@@ -68,8 +72,7 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
     const json = wantsJson(cmd)
     requireLogin(opts, json)
     const made = await load().catch((error: unknown) => {
-      const lost = error instanceof HasznoApiError ? error.status >= 500 : error instanceof Error && error.cause !== undefined
-      return failCli(error, 1, { json, hint: hintOf(error) ?? (lost ? lostHint : undefined) })
+      return failCli(error, 1, { json, hint: isLost(error) ? lostHint : undefined })
     })
     if (json) printJson(isUnclear(made) ? { ...made, certain: false, next: `haszno szamlazzhu refresh ${made.id}` } : made)
     else printLines([...(said && !isUnclear(made) && made.status !== 'refused' ? [said(made)] : []), ...documentLines(made)])
@@ -92,7 +95,7 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
     const json = wantsJson(cmd)
     const id = idOf(value, cmd)
     requireLogin(opts, json)
-    const found = await get<SzDocument>(`${API}/documents/${id}`, opts).catch((error: unknown) => failCli(error, 1, { json, hint: hintOf(error) }))
+    const found = await get<SzDocument>(`${API}/documents/${id}`, opts).catch((error: unknown) => failCli(error, 1, { json }))
     if (!kinds.includes(found.kind)) failCli(`#${id} ${kindName(found.kind)}. ${notThese}`, 2, { json })
     if (found.status !== 'issued') failCli(`Ez csak elkészült, érvényes bizonylattal megy; #${id} állapota: ${clean(found.status)}. Friss állapot: haszno szamlazzhu refresh ${id}`, 1, { json, code: 'szamlazzhu_not_issued' })
     return found
@@ -175,15 +178,40 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
         : ['A NAV nem talál érvényes adóalanyt ezzel az adószámmal.']))
     })
 
-  root.command('feed [id]').description('Amit a Számlázz.hu a pénzügyi adatkapcsolaton küldött: bejövő és kimenő számlák, banki tételek, nyugták')
+  const feed = root.command('feed').allowExcessArguments(false).description('Amit a Számlázz.hu a pénzügyi adatkapcsolaton küldött: bejövő és kimenő számlák, banki tételek, nyugták')
     .option('--kind <fajta>', Object.keys(FEED).join(', ')).option('--cursor <n>', 'a következő oldal')
-    .action(async (value: string | undefined, o: { kind?: string; cursor?: string }, cmd: Command) => {
-      if (value !== undefined) {
-        const id = idOf(value, cmd)
-        return read(cmd, () => get<SzFeedItem & { data: unknown }>(`${API}/feed/${id}`, opts), (item) => [...feedLines({ items: [item], nextCursor: null }, ''), '', 'Minden adata: --json'])
-      }
+    .action(async (o: { kind?: string; cursor?: string }, cmd: Command) => {
       choice(o.kind, '--kind', Object.keys(FEED), cmd)
-      return read(cmd, () => get<{ items: SzFeedItem[]; nextCursor: number | null }>(`${API}/feed${query({ kind: o.kind, cursor: o.cursor })}`, opts), (list) => feedLines(list, 'ugyanez a parancs'))
+      await read(cmd, () => get<{ items: SzFeedItem[]; nextCursor: number | null }>(`${API}/feed${query({ kind: o.kind, cursor: o.cursor })}`, opts), (list) => feedLines(list, 'ugyanez a parancs'))
+    })
+  type FeedDetail = SzFeedItem & { data: Partial<SzRemote> & { seller?: { taxNumber?: string | null } | null } }
+  const feedIds = 'haszno szamlazzhu feed --kind incoming'
+
+  feed.command('show <id>').description('Egy érkezett tétel; minden adata: --json')
+    .action(async (value: string, _o: object, cmd: Command) => {
+      const id = idOf(value, cmd, feedIds)
+      await read(cmd, () => get<FeedDetail>(`${API}/feed/${id}`, opts), (item) => [...feedLines({ items: [item], nextCursor: null }, ''), '', 'Minden adata: --json'])
+    })
+
+  paymentFlags(feed.command('pay <id>').description('Kifizettél egy bejövő számlát: a befizetés rögzítése a Számlázz.hu-ban (pénzt nem mozgat). Alapból csak előnézet; rögzítés: --yes'))
+    .action(async (value: string, o: PaymentFlags, cmd: Command) => {
+      const json = wantsJson(cmd)
+      const id = idOf(value, cmd, feedIds)
+      const body = paymentOf(o)
+      requireLogin(opts, json)
+      if (o.yes) {
+        // Haszno cannot look here: refresh works on the shop's own documents only.
+        const unclear = 'Ne rögzítsd újra vakon, mert kétszer számítana. Előbb nézd meg ezt a számlát a Számlázz.hu-ban.'
+        const done = await send<SzPaid>('POST', `/feed/${id}/payments`, body).catch((error: unknown) => failCli(error, 1, { json, hint: isLost(error) ? unclear : undefined }))
+        return json ? printJson(done) : printLines(['Rögzítve.', `Végösszeg: ${done.gross ?? 'nincs adat'}, még fizetendő: ${done.receivable ?? 'nincs adat'}`])
+      }
+      const item = await get<FeedDetail>(`${API}/feed/${id}`, opts).catch((error: unknown) => failCli(error, 1, { json }))
+      if (item.feed !== 'incoming' || !item.number || !item.data?.seller?.taxNumber) failCli('Befizetést csak olyan bejövő számlához lehet rögzíteni, amelyen ott van a kibocsátó adószáma.', 2, { json, code: 'szamlazzhu_feed_cannot_pay' })
+      const { number, partner, date, gross, currency } = item
+      preview(cmd, { action: 'feed-payments', invoice: { id, number, partner, date, gross, currency }, ...body }, [
+        `Befizetés: ${money(body.payments[0]!.amount, currency)}, ${clean(o.method)}, ${clean(o.date)}`, `Bejövő számla: ${clean(number)}, ${clean(partner) || 'ismeretlen kibocsátó'}, ${money(gross, currency)}`,
+        ...(o.replace ? [REPLACES] : []),
+      ], withYes)
     })
 
   const lineFlags = (command: Command) => command
@@ -191,22 +219,23 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
     .option('--line <tétel>', '"Megnevezés;mennyiség;egységár;áfa[;egység]", többször is megadható', collect)
     .option('--net', 'az egységárak nettók').option('--gross', 'az egységárak bruttók')
     .option('--payment <mód>', 'fizetési mód: átutalás, készpénz, bankkártya, utánvét …')
-    .option('--currency <kód>', 'alapért.: HUF').option('--order-number <szám>', 'a bizonylatra kerülő rendelésszám').option('--order-id <id>', 'a Haszno-rendelés azonosítója')
+    .option('--currency <kód>', 'alapért.: HUF').option('--bank <bank>', 'devizánál: melyik bank árfolyama, például MNB').option('--rate <árfolyam>', 'devizánál: az árfolyam; számlán MNB mellett elhagyható').option('--order-number <szám>', 'a bizonylatra kerülő rendelésszám').option('--order-id <id>', 'a Haszno-rendelés azonosítója')
     .option('--prefix <előtag>', 'alapért.: a beállított').option('--note <szöveg>', 'megjegyzés a bizonylaton')
   const documentFlags = (command: Command) => lineFlags(command)
     .option('--type <fajta>', `${TYPES.map((type) => `${type} (${KIND[type]})`).join(', ')}; alapért.: invoice`)
     .option('--name <név>', 'a vevő neve').option('--zip <irsz>', 'irányítószám').option('--city <település>', 'település').option('--street <cím>', 'utca, házszám')
-    .option('--country <ország>', 'ország').option('--tax-number <adószám>', 'a vevő adószáma').option('--email <cím>', 'a vevő e-mail-címe')
+    .option('--country <ország>', 'ország').option('--tax-number <adószám>', 'a vevő adószáma').option('--eu-tax-number <szám>', 'a vevő közösségi adószáma').option('--email <cím>', 'a vevő e-mail-címe')
     .option('--send-email', 'a Számlázz.hu e-mailben elküldi a vevőnek (e nélkül nem)').option('--paid', 'már kifizették')
     .option('--issue-date <nap>', 'kelt, ÉÉÉÉ-HH-NN; alapért.: ma').option('--delivery-date <nap>', 'teljesítés').option('--due <nap>', 'fizetési határidő; alapért.: a beállított')
     .option('--proforma <szám>', 'ebből a díjbekérőből készül').option('--prepayment <szám>', 'végszámlához: az előlegszámla').option('--corrected <szám>', 'helyesbítőhöz: az eredeti számla')
+    .option('--show-sku', 'a tételek cikkszáma is rákerül (a --file JSON sku mezője)')
   const keyed = (command: Command) => command
     .option('--key <kulcs>', 'a bizonylat egyedi kulcsa az előnézetből; ugyanazzal a kulccsal nem készül második')
 
   async function connected(json: boolean): Promise<SzOverview> {
     requireLogin(opts, json)
-    const overview = await get<SzOverview>(API, opts).catch((error: unknown) => failCli(error, 1, { json, hint: hintOf(error) }))
-    if (!overview.connected) failCli('A Számlázz.hu nincs bekötve.', 1, { json, code: 'szamlazzhu_no_key', hint: HINTS.szamlazzhu_no_key })
+    const overview = await get<SzOverview>(API, opts).catch((error: unknown) => failCli(error, 1, { json }))
+    if (!overview.connected) failCli('A Számlázz.hu nincs bekötve.', 1, { json, code: 'szamlazzhu_no_key', hint: SZAMLAZZHU_HINTS.szamlazzhu_no_key })
     return overview
   }
   const amountsOf = (document: Record<string, unknown>) => request<SzAmounts>('POST', `${API}/documents/amounts`, document, once)
@@ -231,7 +260,7 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
         return write(cmd, () => send('POST', '/documents', { ...document, idempotencyKey }), sameKey)
       }
       await connected(json)
-      const amounts = await amountsOf(document).catch((error: unknown) => failCli(error, 1, { json, hint: hintOf(error) }))
+      const amounts = await amountsOf(document).catch((error: unknown) => failCli(error, 1, { json }))
       const buyer = document.buyer as { name: string; zip: string; city: string; street: string; taxNumber?: string; email?: string; sendEmail?: boolean }
       const kind = String(document.type ?? 'invoice')
       const mail = buyer.sendEmail === true && Boolean(buyer.email)
@@ -242,12 +271,15 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
         `E-mail a vevőnek: ${mail ? `IGEN, ${clean(buyer.email)}` : buyer.sendEmail ? 'nem, mert nincs megadva cím (--email)' : 'nem'}`,
         `Fizetés: ${clean(document.paymentMethod)}${document.paid ? ', kifizetve' : ''}`, '',
         ...amountLines(amounts, currencyOf(document)),
+        ...othersLine({ ...document, ...Object.fromEntries(Object.entries(buyer).map(([key, value]) => [`buyer.${key}`, value])) },
+          ['type', 'buyer', 'lines', 'currency', 'paymentMethod', 'paid', ...['name', 'zip', 'city', 'street', 'taxNumber', 'email', 'sendEmail'].map((key) => `buyer.${key}`)]),
       ], withKey(useKey))
     })
 
   keyed(lineFlags(root.command('receipt').description('Nyugta, vevőadatok nélkül. Az árak alapból bruttók. Alapból csak előnézet; kiállítás: --yes')))
-    .option('--yes', 'tényleg kiállítja (csak sztornózható)')
+    .option('--template <kép>', 'A (A4, alapért.), N (80 mm), J (jegy), L (jegy logóval)').option('--yes', 'tényleg kiállítja (csak sztornózható)')
     .action(async (flags: DocumentFlags & { yes?: boolean }, cmd: Command) => {
+      choice(flags.template, '--template', RECEIPT_TEMPLATES, cmd)
       const { document, key } = documentOf(flags, { receipt: true })
       if (flags.yes) {
         const idempotencyKey = needsKey(key, cmd)
@@ -262,39 +294,39 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
       preview(cmd, { kind: 'receipt', document, gross, buyerGetsEmail: false, key: useKey }, [
         ...lines.map((l) => `${clean(l.qty)} × ${clean(l.name)}, ${money(Number(l.unitPrice), currencyOf(document))} (${document.pricesAre === 'net' ? 'nettó' : 'bruttó'}), áfa: ${clean(l.vat)}`),
         '', `Összesen: ${money(gross, currencyOf(document))}, fizetés: ${clean(document.paymentMethod)}`,
+        ...othersLine(document, ['lines', 'pricesAre', 'currency', 'paymentMethod']),
       ], withKey(useKey))
     })
 
   keyed(root.command('storno <id>').description('Számla vagy nyugta sztornózása. Nem vonható vissza. Alapból csak előnézet; végrehajtás: --yes'))
     .option('--note <szöveg>', 'megjegyzés a sztornón').option('--email <cím>', 'erre a címre elküldi a vevőnek (e nélkül nem megy levél)')
-    .option('--delivery-date <nap>', 'teljesítés, ÉÉÉÉ-HH-NN; nyugtánál nem kell').option('--yes', 'tényleg sztornózza')
-    .action(async (value: string, o: { note?: string; email?: string; deliveryDate?: string; key?: string; yes?: boolean }, cmd: Command) => {
+    .option('--delivery-date <nap>', 'teljesítés, ÉÉÉÉ-HH-NN; nyugtánál nem kell')
+    .option('--tax-number <adószám>', 'a vevő adószáma; nyugtánál nem kell').option('--eu-tax-number <szám>', 'a vevő közösségi adószáma; nyugtánál nem kell').option('--yes', 'tényleg sztornózza')
+    .action(async (value: string, o: { note?: string; email?: string; deliveryDate?: string; taxNumber?: string; euTaxNumber?: string; key?: string; yes?: boolean }, cmd: Command) => {
       if (o.yes) {
-        const body = { idempotencyKey: needsKey(o.key, cmd), note: o.note, email: o.email, deliveryDate: o.deliveryDate }
+        const body = { idempotencyKey: needsKey(o.key, cmd), note: o.note, email: o.email, deliveryDate: o.deliveryDate, taxNumber: o.taxNumber, euTaxNumber: o.euTaxNumber }
         const id = idOf(value, cmd)
         return write(cmd, () => send('POST', `/documents/${id}/storno`, body), sameKey)
       }
       const found = await target(value, cmd, REVERSIBLE, 'Csak számla és nyugta sztornózható. Díjbekérő törlése: haszno szamlazzhu delete-proforma <id>')
       const key = o.key ?? randomUUID()
       preview(cmd, { action: 'storno', document: brief(found), buyerGetsEmail: Boolean(o.email), key },
-        [`Sztornózás: ${briefLine(found)}`, `E-mail a vevőnek: ${o.email ? `IGEN, ${clean(o.email)}` : 'nem'}`, 'Ezt nem lehet visszavonni.'], withKey(key))
+        [`Sztornózás: ${briefLine(found)}`, `E-mail a vevőnek: ${o.email ? `IGEN, ${clean(o.email)}` : 'nem'}`, 'Ezt nem lehet visszavonni.',
+          ...othersLine({ note: o.note, deliveryDate: o.deliveryDate, taxNumber: o.taxNumber, euTaxNumber: o.euTaxNumber }, [])], withKey(key))
     })
 
-  root.command('pay <id>').description('Befizetés rögzítése számlán vagy díjbekérőn (pénzt nem mozgat). Alapból csak előnézet; rögzítés: --yes')
-    .requiredOption('--amount <összeg>', 'a bizonylat pénznemében').requiredOption('--method <mód>', 'átutalás, készpénz, bankkártya …').requiredOption('--date <nap>', 'ÉÉÉÉ-HH-NN')
-    .option('--note <szöveg>', 'megjegyzés').option('--replace', 'az eddig rögzített befizetések helyére kerül, nem melléjük').option('--yes', 'tényleg rögzíti')
-    .action(async (value: string, o: { amount: string; method: string; date: string; note?: string; replace?: boolean; yes?: boolean }, cmd: Command) => {
-      const amount = amountOf(o.amount, 'összeg')
-      const body = { additive: !o.replace, payments: [{ date: o.date, method: o.method, amount, note: o.note }] }
+  paymentFlags(root.command('pay <id>').description('Befizetés rögzítése számlán vagy díjbekérőn (pénzt nem mozgat). Alapból csak előnézet; rögzítés: --yes'))
+    .action(async (value: string, o: PaymentFlags, cmd: Command) => {
+      const body = paymentOf(o)
       if (o.yes) {
         const id = idOf(value, cmd)
         return write(cmd, () => send('POST', `/documents/${id}/payments`, body), `Ne rögzítsd újra vakon, mert kétszer számítana. Előbb: haszno szamlazzhu refresh ${id}`, () => 'Rögzítve.')
       }
       const found = await target(value, cmd, PAYABLE, 'Befizetést számlán és díjbekérőn lehet rögzíteni.')
       preview(cmd, { action: 'payments', document: brief(found), ...body }, [
-        `Befizetés: ${money(amount, found.currency)}, ${clean(o.method)}, ${clean(o.date)}`, `Bizonylat: ${briefLine(found)}`,
+        `Befizetés: ${money(body.payments[0]!.amount, found.currency)}, ${clean(o.method)}, ${clean(o.date)}`, `Bizonylat: ${briefLine(found)}`,
         `Eddig rögzítve: ${found.paidAmount == null ? 'nincs adat' : money(found.paidAmount, found.currency)}`,
-        ...(o.replace ? ['Az eddig rögzített befizetések törlődnek, csak ez marad.'] : []),
+        ...(o.replace ? [REPLACES] : []),
       ], withYes)
     })
 

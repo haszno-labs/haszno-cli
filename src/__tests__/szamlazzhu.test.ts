@@ -148,6 +148,23 @@ describe('issuing', () => {
     expect(await run(args)).toMatchObject({ exit: 2, calls: [] })
   })
 
+  it('takes the exchange rate, the sku switch and the receipt form, and shows them before the yes', async () => {
+    const seen = await run([...ISSUE, '--currency', 'EUR', '--bank', 'MNB', '--rate', '392.150', '--show-sku', '--eu-tax-number', 'DE1'])
+    expect(seen.calls.at(-1)!.body).toMatchObject({ currency: 'EUR', exchange: { bank: 'MNB', rate: 392.15 }, showSku: true, buyer: { euTaxNumber: 'DE1' } })
+    expect(seen.out).toMatch(/Még megadva:[^]*showSku: true[^]*exchange: \{"bank":"MNB","rate":392\.15\}[^]*buyer\.euTaxNumber: DE1/)
+    const receipt = ['receipt', '--payment', 'készpénz', '--line', 'Kávé;3;1.25;27', '--net', '--currency', 'EUR', '--bank', 'MNB', '--rate', '392', '--template', 'J']
+    expect((await run(receipt)).out).toMatch(/4,76 EUR[^]*template: J/)
+    expect(await run([...receipt, '--template', 'X'])).toMatchObject({ exit: 2, calls: [] })
+    expect(await run([...ISSUE, '--rate', '0'])).toMatchObject({ exit: 2, calls: [] })
+  })
+
+  it('names the owner where only a person can settle it', async () => {
+    const { err } = await run([...ISSUE, '--order-id', '5', '--key', KEY, '--yes'], { 'POST /documents': Response.json({ error: 'x', code: 'szamlazzhu_proforma_unclear' }, { status: 409 }) })
+    expect(err).toMatch(/Ne hagyd el a rendelést[^]*app\/fejlesztoknek\/szamlazzhu/)
+    expect((await run(['show', '7'], { 'GET /documents/7': { ...doc, status: 'uncertain' } })).out).toMatch(/a tulajdonos[^]*app\/fejlesztoknek\/szamlazzhu/)
+    expect((await run(['show', '7'], { 'GET /documents/7': { ...doc, idempotencyKey: KEY } })).out).toContain(KEY)
+  })
+
   it('previews a receipt with whole forints per line', async () => {
     const args = ['receipt', '--payment', 'készpénz', '--line', 'Kávé;1;1000.4;27', '--line', 'Süti;0.125;800;5', '--json']
     const { out, writes } = await run(args)
@@ -157,9 +174,36 @@ describe('issuing', () => {
   })
 })
 
+describe('incoming invoices', () => {
+  const item = { id: 3, feed: 'incoming', number: 'BE-9', partner: 'Nagyker Kft.', date: '2026-12-01', currency: 'HUF', gross: 25400, data: { seller: { taxNumber: '12345678-2-42' } } }
+  const pay = ['feed', 'pay', '3', '--amount', '25400', '--method', 'átutalás', '--date', '2026-12-26']
+
+  it('lists them and shows one', async () => {
+    expect((await run(['feed', '--kind', 'incoming'], { 'GET /feed?kind=incoming': { items: [item], nextCursor: null } })).out).toContain('BE-9')
+    expect((await run(['feed', 'show', '3'], { 'GET /feed/3': item })).out).toContain('Nagyker Kft.')
+  })
+
+  it('previews a payment, then records it with --yes', async () => {
+    const seen = await run(pay, { 'GET /feed/3': item })
+    expect(seen.writes).toEqual([])
+    expect(seen.out).toMatch(/ELŐNÉZET[^]*BE-9, Nagyker Kft\./)
+    const done = await run([...pay, '--yes'], { 'POST /feed/3/payments': { gross: 25400, receivable: 0 } })
+    expect(done.writes).toEqual([{ route: 'POST /feed/3/payments', body: { additive: true, payments: [{ date: '2026-12-26', method: 'átutalás', amount: 25400 }] } }])
+    expect(done.out).toContain('még fizetendő: 0')
+  })
+
+  it('refuses what cannot be paid, and sends an unclear one only once', async () => {
+    expect(await run(pay, { 'GET /feed/3': { ...item, feed: 'outgoing' } })).toMatchObject({ exit: 2, writes: [] })
+    const { writes, err, exit } = await run([...pay, '--yes'], { 'POST /feed/3/payments': Response.json({ error: 'x', code: 'szamlazzhu_payment_unclear' }, { status: 503 }) })
+    expect(writes).toHaveLength(1)
+    expect(exit).toBe(1)
+    expect(err).toContain('nézd meg ezt a számlát a Számlázz.hu-ban')
+  })
+})
+
 describe('steps on a document', () => {
   it.each([
-    [['storno', '7'], ['--key', KEY], 'POST /documents/7/storno', { idempotencyKey: KEY }, doc],
+    [['storno', '7', '--tax-number', '12345678-1-42'], ['--key', KEY], 'POST /documents/7/storno', { idempotencyKey: KEY, taxNumber: '12345678-1-42' }, doc],
     [['pay', '7', '--amount', '9980', '--method', 'átutalás', '--date', '2026-12-26'], [], 'POST /documents/7/payments', { additive: true, payments: [{ date: '2026-12-26', method: 'átutalás', amount: 9980 }] }, doc],
     [['delete-proforma', '7'], [], 'DELETE /documents/7', undefined, { ...doc, kind: 'proforma' }],
     [['send-receipt', '7', '--email', 'a@example.com'], [], 'POST /documents/7/send', { email: 'a@example.com' }, { ...doc, kind: 'receipt' }],

@@ -138,8 +138,8 @@ function printActionDetail(action: AgentAction): void {
   }
 }
 
-function die(msg: string, code = 1): never {
-  return failCli(msg, code)
+function die(err: unknown, code = 1): never {
+  return failCli(err, code)
 }
 
 const ALLOWED_STATUSES: ActionStatus[] = ['javasolt', 'vegrehajtva', 'elutasitva', 'hiba', 'visszavonva']
@@ -177,7 +177,7 @@ export function registerActionsCommands(program: Command, client: HasznoClient):
           limit,
         })
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -264,7 +264,7 @@ export function registerActionsCommands(program: Command, client: HasznoClient):
           ...(reportItemId !== undefined ? { reportItemId } : {}),
         })
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {

@@ -132,8 +132,8 @@ function printReport(report: DailyReport): void {
   process.stdout.write(`\nÖsszesen: ${report.items.length} elem\n`)
 }
 
-function die(msg: string, code = 1): never {
-  return failCli(msg, code)
+function die(err: unknown, code = 1): never {
+  return failCli(err, code)
 }
 
 // ── Registration ──────────────────────────────────────────────────────────────
@@ -156,7 +156,7 @@ export function registerReportCommands(program: Command, client: HasznoClient): 
           report = await client.manager.getLatestReport()
         }
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (!report) {

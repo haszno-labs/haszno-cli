@@ -53,6 +53,13 @@ export const amountLines = (a: SzAmounts, currency: string): string[] => [
   '', `Nettó: ${money(a.net, currency)}, áfa: ${money(a.vat, currency)}, bruttó: ${money(a.gross, currency)}`,
 ]
 
+/** Given fields a preview does not show otherwise: what is not seen is not agreed to. */
+export function othersLine(fields: Record<string, unknown>, shown: string[]): string[] {
+  const rest = Object.entries(fields).filter(([key, value]) => !shown.includes(key) && value != null && value !== false)
+    .map(([key, value]) => `${key}: ${clean(cut(key === 'attachments' && Array.isArray(value) ? value.map((a) => (a as { name?: string } | null)?.name).join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value), 300))}`)
+  return rest.length ? ['', 'Még megadva:', ...rest.map((line) => `  ${line}`)] : []
+}
+
 export function remoteLines(r: SzRemote): string[] {
   return [
     `${kindName(r.kind)} ${clean(r.number)}${r.isTest ? ' (TESZT)' : ''}${r.stornoed ? ', sztornózva' : ''}`,
@@ -68,10 +75,12 @@ export function remoteLines(r: SzRemote): string[] {
 export function documentLines(d: SzDocument): string[] {
   const lines = [`#${d.id}  ${kindName(d.kind)}  ${clean(d.number) || '(nincs száma)'}  ${STATUS[d.status] ?? clean(d.status)}${d.isTest ? '  TESZT' : ''}`]
   if (d.error) lines.push(`Hiba: ${clean(d.error.message)}${d.error.code ? ` (${clean(d.error.code)})` : ''}`)
-  if (isUnclear(d)) return [...lines, 'NEM BIZTOS, hogy elkészült: a Számlázz.hu nem adott egyértelmű választ. Ne állítsd ki újra és ne kérj új kulcsot, ezt futtasd:', `  haszno szamlazzhu refresh ${d.id}`]
+  if (isUnclear(d)) return [...lines, 'NEM BIZTOS, hogy elkészült: a Számlázz.hu nem adott egyértelmű választ. Ne állítsd ki újra és ne kérj új kulcsot, ezt futtasd:', `  haszno szamlazzhu refresh ${d.id}`,
+    `Ha így is bizonytalan marad, a tulajdonos nézi meg a Számlázz.hu-ban, és itt jelöli, ha nem készült el: ${SZAMLAZZHU_PAGE}`]
   if (d.status === 'refused') return [...lines, 'Biztosan nem készült el. Javítsd, amit a hiba mond, és a javítotthoz kérj új kulcsot az előnézettel.']
   if (d.remote) lines.push('', ...remoteLines(d.remote))
   else lines.push(`Vevő: ${clean(d.buyerName) || '–'}, bruttó: ${money(d.gross, d.currency)}, befizetve: ${paid(d)}, kelt: ${clean(d.issueDate) || '–'}`)
+  if (d.idempotencyKey) lines.push(`Kulcs (--key): ${clean(d.idempotencyKey)}`)
   return [...lines, ...(d.number && d.status !== 'deleted' ? ['', `PDF: haszno szamlazzhu pdf ${d.id}`] : [])]
 }
 

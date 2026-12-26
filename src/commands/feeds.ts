@@ -16,7 +16,7 @@ import { createInterface } from 'node:readline'
 import { InvalidArgumentError, type Command } from 'commander'
 import type { HasznoClient, FeedImportResult, MarketImportResult } from '../client/index.js'
 import { resolveConnection } from '../client/config.js'
-import { HasznoApiError } from '../client/error.js'
+import { CodedError, HasznoApiError } from '../client/error.js'
 import { get, type HttpOptions } from '../client/http.js'
 import { assertSecureUrl } from '../client/secure-url.js'
 
@@ -141,7 +141,7 @@ const FEED_NAMES: Record<string, string> = {
 async function shopFeedUrls(opts: HttpOptions): Promise<FeedUrl[]> {
   // Without credentials the server could answer with example data.
   const { apiKey, basicAuth } = resolveConnection(opts, process.env, opts.readConfig)
-  if (!apiKey && !basicAuth) throw new Error('A saját feed-linkekhez be kell jelentkezni: haszno login')
+  if (!apiKey && !basicAuth) throw new CodedError('A saját feed-linkekhez be kell jelentkezni.', 'unauthenticated')
 
   let answer: { urls?: Record<string, unknown> }
   try {

@@ -60,8 +60,8 @@ function printPostResult(report: DailyReport): void {
   )
 }
 
-function die(msg: string, code = 1): never {
-  return failCli(msg, code)
+function die(err: unknown, code = 1): never {
+  return failCli(err, code)
 }
 
 async function readStdin(): Promise<string> {
@@ -89,7 +89,7 @@ export function registerResearchCommands(program: Command, client: HasznoClient)
       try {
         brief = await client.manager.getResearchBrief()
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -148,7 +148,7 @@ export function registerResearchCommands(program: Command, client: HasznoClient)
       try {
         report = await client.manager.postFindings(day, body)
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {

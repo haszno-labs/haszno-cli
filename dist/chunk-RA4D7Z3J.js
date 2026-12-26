@@ -42,6 +42,7 @@ var CodedError = class extends Error {
   }
   code;
 };
+var invalidResponse = (cause) => Object.assign(new CodedError("A szerver nem \xE9rtelmezhet\u0151 v\xE1laszt adott (nem JSON).", "invalid_response"), { cause });
 var NetworkError = class extends Error {
   code = "network_error";
   /** For the person at the terminal; fetch hides the reason ("fetch failed") one level down. */
@@ -86,7 +87,7 @@ function assertSecureUrl(url) {
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.26.0",
+  version: "0.27.0",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -243,14 +244,13 @@ async function request(method, path, body, opts) {
       if (!text) return void 0;
       return JSON.parse(text);
     } catch (err) {
-      if (read) throw err;
-      if (!repeatable || attempt >= maxRetries - 1) throw lostWriteError(err);
+      if (read && err instanceof SyntaxError) throw invalidResponse(err);
+      if (!repeatable || !read && attempt >= maxRetries - 1) throw lostWriteError(err);
       lastError = err;
     }
   }
   if (lastError instanceof HasznoApiError) throw lastError;
   if (!read) throw lostWriteError(lastError);
-  if (lastError instanceof SyntaxError) throw lastError;
   throw new NetworkError(lastError, maxRetries);
 }
 function get(path, opts) {
@@ -281,6 +281,7 @@ export {
   uncertainWrite,
   lostWriteError,
   CodedError,
+  invalidResponse,
   NetworkError,
   setCurrentCommandPath,
   isSecureUrl,
@@ -289,6 +290,8 @@ export {
   SHOP_TOKEN_PREFIX,
   isShopToken,
   buildAuthHeader,
+  MAX_RETRY_AFTER_MS,
+  retryAfterMs,
   request,
   get,
   getFile,
@@ -297,4 +300,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-MWPOMEQV.js.map
+//# sourceMappingURL=chunk-RA4D7Z3J.js.map

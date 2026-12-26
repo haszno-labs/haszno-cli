@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import {
-  CodedError,
   DAILY_LIMIT_CODES,
   HasznoApiError,
   NetworkError,
@@ -8,7 +7,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-MWPOMEQV.js";
+} from "./chunk-RA4D7Z3J.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -47,8 +46,16 @@ async function reportCliInvocation(enabled, { baseUrl, apiKey }, target, result)
 
 // src/client/command-search.ts
 var WORDS = {
+  today: "teendo teendok teendom tennivalo csinaljak dolgom napi surgos fontos todo tasks urgent",
+  approvals: "jovahagyas jovahagyasra jovahagyni jovahagyasom engedely engedelyezes ugynok varakozo dontes approval approve agent waiting",
+  returns: "visszakuldes visszaru elallas csere visszaterites reklamacio refund withdrawal",
+  reviews: "ertekeles ertekelesek velemeny velemenyek csillag panasz rating feedback",
   stores: "bolt boltok boltjaim webshopjaim weboldalaim mennek osszes attekintes forgalom bevetel eladas visszaesett visszaeses csokkent kevesebb romlik leallt overview sales revenue drop performance",
   "stores show": "bolt forgalom bevetel eladas napi statisztika legkelendobb legjobban fogyo stats bestseller",
+  "stores diagnose": "miert visszaesett visszaeses visszaesik csokkent kevesebb leallt oka okok vizsgalat diagnosztika forgalom rendeles drop reason why diagnosis",
+  "stores texts bulk preview": "tomeges tomegesen sok tobb termekszoveg termekleiras leiras atiras seo meta batch many",
+  "stores texts bulk save": "tomeges tomegesen termekszoveg termekleiras leiras mentes batch",
+  "stores texts bulk undo": "tomeges visszaallitas visszavon termekszoveg leiras restore",
   "stores texts list": "termekszoveg termekleiras szoveg leiras seo pontszam gyenge hianyzo meta description score",
   "stores texts show": "termekszoveg termekleiras szoveg leiras seo meta kulcsszo description",
   "stores texts save": "termekszoveg termekleiras szoveg leiras seo meta atiras atir javit modosit rewrite description title",
@@ -66,6 +73,7 @@ var WORDS = {
   "connections list": "bekotes bekotott kapcsolat csatlakoztatott connected integration",
   "shop my": "hirdetes hirdeteseim aprohirdetes elado classified ads",
   "google check": "google helyezes kereso talalat seo ranking page",
+  "google topic": "honlap weboldal temaja temakor vezetok verseny lathatosag helyezes topic visibility leaders",
   "google guide": "google helyezes kereso seo ranking",
   "data competitors": "versenytars versenytarsak konkurencia konkurens rival competitor",
   "data offers": "versenytars konkurencia piaci ar arak osszehasonlitas market price",
@@ -85,6 +93,7 @@ var WORDS = {
   "szamlazzhu pdf": "szamla letoltes letolt nyomtat download",
   "szamlazzhu taxpayer": "adoszam ceg cegnev vevo tax company",
   "szamlazzhu feed": "bejovo szamla szamlak bank tranzakcio incoming",
+  "szamlazzhu feed pay": "bejovo szamla beszallito kifizettem kifizetes befizetes incoming paid payment",
   "docs search": "dokumentacio leiras fejlesztoi api webhook documentation"
 };
 var LEFT_OUT = /* @__PURE__ */ new Set(["admin", "completion", "help"]);
@@ -302,6 +311,22 @@ function explainParseError(command, message, argv, redact2) {
   return answer();
 }
 
+// src/client/szamlazzhu-hints.ts
+var SZAMLAZZHU_PAGE = "https://haszno.com/app/fejlesztoknek/szamlazzhu";
+var SZAMLAZZHU_HINTS = {
+  szamlazzhu_no_key: `A tulajdonos itt k\xF6theti be, a b\xF6ng\xE9sz\u0151ben: ${SZAMLAZZHU_PAGE}`,
+  szamlazzhu_key_refused: `A tulajdonos itt ellen\u0151rizheti az Agent kulcsot: ${SZAMLAZZHU_PAGE}`,
+  szamlazzhu_not_found: "Az azonos\xEDt\xF3k: haszno szamlazzhu list (nem a bizonylat sz\xE1ma)",
+  szamlazzhu_not_found_there: "Ellen\u0151rizd a sz\xE1mot. Nyugt\xE1hoz tedd hozz\xE1: --receipt",
+  szamlazzhu_order_invoiced: "Keresd meg: haszno szamlazzhu list --q <rendel\xE9ssz\xE1m>",
+  szamlazzhu_not_issued: "El\u0151bb: haszno szamlazzhu refresh <id>",
+  szamlazzhu_proforma_unclear: `A kifizetett d\xEDjbek\xE9r\u0151b\u0151l a Sz\xE1ml\xE1zz.hu mag\xE1t\xF3l is k\xE9sz\xEDthet sz\xE1ml\xE1t. Ne hagyd el a rendel\xE9st, hogy \xE1tmenjen: a tulajdonos n\xE9zi meg a Sz\xE1ml\xE1zz.hu-ban, \xE9s a d\xEDjbek\xE9r\u0151n\xE9l jel\xF6li itt: ${SZAMLAZZHU_PAGE}`,
+  szamlazzhu_other_account: `Ne \xE1ll\xEDtsd ki \xFAjra a mostani kulccsal. A kor\xE1bbi Agent kulcsot a tulajdonos mentheti el \xFAjra itt: ${SZAMLAZZHU_PAGE}`,
+  szamlazzhu_exchange_missing: "Add meg: --bank MNB (az aktu\xE1lis \xE1rfolyam), vagy --bank <bank> --rate <\xE1rfolyam>",
+  szamlazzhu_receipt_rate: "Nyugt\xE1n\xE1l mindkett\u0151 kell: --bank <bank> --rate <\xE1rfolyam>",
+  szamlazzhu_key_conflict: "Ha ez egy m\xE1sik bizonylat, futtasd --yes n\xE9lk\xFCl, \xE9s haszn\xE1ld az \xFAj kulcsot."
+};
+
 // src/client/time.ts
 function localDateTime(date) {
   const two = (n) => String(n).padStart(2, "0");
@@ -358,8 +383,18 @@ var NO_DATA_HINTS = {
   technology_not_found: "Ellen\u0151rizd a technol\xF3gia nev\xE9t, p\xE9ld\xE1ul: WooCommerce.",
   listing_not_found: 'Keresd n\xE9v alapj\xE1n: haszno data places "<n\xE9v>"'
 };
+var OWN_HINTS = {
+  unauthenticated: "Futtasd: haszno login",
+  shop_token_required: "Futtasd: haszno login (bolt-kulcsot ment el), vagy add meg a HASZNO_API_TOKEN v\xE1ltoz\xF3t.",
+  invalid_response: "Ellen\u0151rizd a szerver c\xEDm\xE9t (--api-url, HASZNO_API_URL): haszno account doctor"
+};
+var ownCode = (err) => {
+  const code = err instanceof Error && !(err instanceof HasznoApiError) ? err.code : void 0;
+  return typeof code === "string" && /^[a-z]+(?:_[a-z]+)*$/.test(code) ? code : void 0;
+};
 function apiHint(status, code, context, message = "", retryAfterMs) {
   if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code];
+  if (code && Object.hasOwn(SZAMLAZZHU_HINTS, code)) return SZAMLAZZHU_HINTS[code];
   if (code && DAILY_LIMIT_CODES.includes(code)) {
     const when = retryAfterMs === void 0 ? "UTC \xE9jf\xE9lkor" : `ekkor (helyi id\u0151): ${localDateTime(new Date(Date.now() + retryAfterMs))}`;
     return `A keret ${when} \xFAjul meg, addig az ism\xE9tl\xE9s nem seg\xEDt.`;
@@ -381,7 +416,10 @@ function apiHint(status, code, context, message = "", retryAfterMs) {
       return /ár-?minimum|minimális ár|árpadló|price floor/i.test(message) ? "Ellen\u0151rizd az \xE1rszintet: a javasolt \xE1r nem lehet az \xE1r-minimum alatt." : "A k\xE9r\xE9s tartalma szab\xE1lyba \xFCtk\xF6zik: olvasd el a hiba\xFCzenetet, \xE9s m\xF3dos\xEDtsd az \xE9rintett \xE9rt\xE9ket.";
     }
   }
+  if (status === 429 && /\bholnap\b|\btomorrow\b/i.test(message)) return "A mai keret elfogyott: ma m\xE1r nem seg\xEDt az ism\xE9tl\xE9s, pr\xF3b\xE1ld \xFAjra holnap.";
+  if (status === 429 && /\begy óra múlva|\ban hour\b/i.test(message)) return "Az \xF3r\xE1nk\xE9nti keret elfogyott: pr\xF3b\xE1ld \xFAjra egy \xF3ra m\xFAlva.";
   if (status === 429 || code === "rate_limited") return "T\xFAl sok k\xE9r\xE9s \u2014 v\xE1rj egy percet \xE9s pr\xF3b\xE1ld \xFAjra.";
+  if (status >= 500 && !/bizonytalan/.test(message)) return "A hiba a szerveren van, nem n\xE1lad. Pr\xF3b\xE1ld \xFAjra n\xE9h\xE1ny perc m\xFAlva.";
 }
 var CliCapturedError = class extends Error {
   constructor(message, code, hint, docs) {
@@ -408,20 +446,20 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
   if (captureDepth > 0) {
     const apiErr = err instanceof HasznoApiError ? err : void 0;
     const msg = redact(err instanceof Error ? err.message : String(err)).trim().replace(/^Hiba:\s*/, "");
-    throw new CliCapturedError(msg, typeof apiErr?.code === "string" && apiErr.code || code || "command_failed", fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs));
+    throw new CliCapturedError(msg, typeof apiErr?.code === "string" && apiErr.code || code || ownCode(err) || "command_failed", fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs));
   }
   if (deferExit) observedFailure = invocationResult(1, err, code);
   const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err)).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ").trim();
   const api = err instanceof HasznoApiError ? err : void 0;
   const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
   const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
-  const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint)) ?? (err instanceof NetworkError ? "Ellen\u0151rizd az internetkapcsolatot \xE9s a c\xEDmet (--api-url, HASZNO_API_URL): haszno account doctor" : void 0);
+  const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint)) ?? OWN_HINTS[ownCode(err) ?? code ?? ""] ?? (err instanceof NetworkError ? "Ellen\u0151rizd az internetkapcsolatot \xE9s a c\xEDmet (--api-url, HASZNO_API_URL): haszno account doctor" : void 0);
   const link = docsUrl(api?.docs ?? docs);
   const docsLink = link && redact(link);
   if (json) {
     process.stderr.write(JSON.stringify({
       error: message,
-      code: apiCode || code || (err instanceof NetworkError || err instanceof CodedError ? err.code : "command_failed"),
+      code: apiCode || code || (ownCode(err) ?? "command_failed"),
       status: api?.status,
       requestId,
       hint,
@@ -1994,7 +2032,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-BSPBWXWR.js");
+    const { runAdsMcp } = await import("./ads-mcp-ZOBT6JIF.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2006,6 +2044,8 @@ export {
   shellQuote,
   invocationResult,
   reportCliInvocation,
+  SZAMLAZZHU_PAGE,
+  SZAMLAZZHU_HINTS,
   localDateTime,
   configureCliErrors,
   configureCommandErrors,
@@ -2065,4 +2105,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-OMSVFR4F.js.map
+//# sourceMappingURL=chunk-INAAU33U.js.map

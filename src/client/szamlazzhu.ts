@@ -4,12 +4,14 @@ import { failCli } from './cli-error.js'
 import { wholeFlag } from './numbers.js'
 
 export const SZAMLAZZHU_API = '/api/shop/szamlazzhu'
-export const SZAMLAZZHU_PAGE = 'https://haszno.com/app/fejlesztoknek/szamlazzhu'
+export { SZAMLAZZHU_PAGE } from './szamlazzhu-hints.js'
 
 export interface SzDocument {
   id: number; kind: string; status: string; number: string | null; currency: string; net: number | null; gross: number | null; paidAmount: number | null
   buyerName: string | null; issueDate: string | null; dueDate: string | null; orderNumber: string | null; isTest: boolean | null
   error: { code: string | null; message: string } | null; refreshedAt: string | null
+  /** The --key it was made with; null when it was made elsewhere. */
+  idempotencyKey?: string | null
   remote?: SzRemote | null
 }
 export interface SzLine { name: string; qty: number; unit: string; unitNet: number; vat: string; net: number; vatAmount: number; gross: number }
@@ -27,12 +29,15 @@ export interface SzOverview {
   counts: { documents: number; uncertain: number }
 }
 export interface SzFeedItem { id: number; feed: string; number: string | null; partner: string | null; date: string | null; currency: string | null; gross: number | null }
+/** What an incoming invoice still costs after a payment; null: they did not say. */
+export interface SzPaid { gross: number | null; receivable: number | null }
 
 /** What issue, receipt and amounts take. The server checks the values; here only what a flag means is decided. */
 export interface DocumentFlags {
   file?: string; type?: string; name?: string; zip?: string; city?: string; street?: string; country?: string; taxNumber?: string; email?: string; sendEmail?: boolean
   line?: string[]; net?: boolean; gross?: boolean; payment?: string; paid?: boolean; issueDate?: string; deliveryDate?: string; due?: string; currency?: string
   orderNumber?: string; orderId?: string; prefix?: string; note?: string; proforma?: string; prepayment?: string; corrected?: string; key?: string
+  euTaxNumber?: string; showSku?: boolean; template?: string; bank?: string; rate?: string
 }
 type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -59,6 +64,12 @@ export function amountOf(text: string | undefined, what: string): number {
   return Number(text)
 }
 
+/** 392.150 is an ordinary rate, so three decimals are no thousands here. */
+function rateOf(text: string): number {
+  const rate = /^\d+(?:\.\d+)?$/.test(text.trim()) ? Number(text) : 0
+  return rate > 0 ? rate : failCli(`Érvénytelen --rate: "${text}". Számot adj meg tizedesponttal, például 392.15.`, 2)
+}
+
 /** "Megnevezés;mennyiség;egységár;áfa[;egység]". The name may hold a semicolon only in a JSON file. */
 export function lineOf(text: string): Json {
   const [name, qty, price, vat, unit, ...rest] = text.split(';').map((part) => part.trim())
@@ -73,17 +84,19 @@ export function documentOf(flags: DocumentFlags, { receipt = false } = {}): { do
   const { idempotencyKey, ...file } = flags.file ? readJsonFile(flags.file) : {}
   if (flags.net && flags.gross) failCli('A --net és a --gross közül csak az egyiket add meg.', 2)
   const buyer = given({
-    name: flags.name, country: flags.country, zip: flags.zip, city: flags.city, street: flags.street, taxNumber: flags.taxNumber,
+    name: flags.name, country: flags.country, zip: flags.zip, city: flags.city, street: flags.street, taxNumber: flags.taxNumber, euTaxNumber: flags.euTaxNumber,
     email: flags.email, sendEmail: flags.sendEmail,
   })
+  const exchange = given({ bank: flags.bank, rate: flags.rate === undefined ? undefined : rateOf(flags.rate) })
   const document: Json = {
     ...file,
     ...given({
       type: flags.type, lines: flags.line?.length ? flags.line.map(lineOf) : undefined, pricesAre: flags.net ? 'net' : flags.gross ? 'gross' : undefined,
       paymentMethod: flags.payment, paid: flags.paid, issueDate: flags.issueDate, deliveryDate: flags.deliveryDate, dueDate: flags.due, currency: flags.currency,
       orderNumber: flags.orderNumber, orderId: flags.orderId === undefined ? undefined : wholeFlag(flags.orderId, '--order-id'), prefix: flags.prefix, note: flags.note,
-      proformaNumber: flags.proforma, prepaymentNumber: flags.prepayment, correctedNumber: flags.corrected,
+      proformaNumber: flags.proforma, prepaymentNumber: flags.prepayment, correctedNumber: flags.corrected, showSku: flags.showSku, template: flags.template,
     }),
+    ...(Object.keys(exchange).length ? { exchange: { ...(isObject(file.exchange) ? file.exchange : {}), ...exchange } } : {}),
     ...(Object.keys(buyer).length && !receipt ? { buyer: { ...(isObject(file.buyer) ? file.buyer : {}), ...buyer } } : {}),
   }
   const own = isObject(document.buyer) ? document.buyer : {}
@@ -100,11 +113,17 @@ export function documentOf(flags: DocumentFlags, { receipt = false } = {}): { do
   return { document, ...(key && { key }) }
 }
 
-/** A HUF receipt is paid in whole forints, so each line's gross is whole. The API has no preview of a receipt. */
+/** Half away from zero; 1.005 must give 1.01 although it is stored as 1.00499… */
+const roundTo = (value: number, digits: number) => (Math.sign(value) * Math.round(Number((Math.abs(value) * 10 ** digits).toPrecision(15)))) / 10 ** digits
+
+/** The total by the server's rules, which has no preview of a receipt: in forints each line's gross is whole. */
 export function receiptGross(document: Json): number {
-  const unit = (document.currency ?? 'HUF') === 'HUF' ? 1 : 100
-  return (document.lines as Json[]).reduce((sum, { qty, unitPrice, vat }) => {
+  const forint = (document.currency ?? 'HUF') === 'HUF'
+  return roundTo((document.lines as Json[]).reduce((sum, { qty, unitPrice, vat }) => {
+    const price = Number(qty) * Number(unitPrice)
     const rate = document.pricesAre === 'net' ? Number(vat) || 0 : 0
-    return sum + Math.round(Number((Number(qty) * Number(unitPrice) * (1 + rate / 100) * unit).toFixed(6)))
-  }, 0) / unit
+    if (forint) return sum + roundTo(price * (1 + rate / 100), 0)
+    const net = roundTo(price, 2)
+    return sum + net + roundTo((net * rate) / 100, 2)
+  }, 0), 2)
 }

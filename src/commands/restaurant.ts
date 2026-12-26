@@ -1,7 +1,7 @@
 import type { Command } from 'commander'
 import { writeCliError } from '../client/cli-error.js'
 import type { HttpOptions } from '../client/http.js'
-import { callMcpTool } from '../client/mcp.js'
+import { mcpJson } from '../client/mcp-json.js'
 
 export function registerRestaurantCommands(program: Command, options: HttpOptions): void {
   program.command('restaurant').description('Saját étterem a Haszno rendszerében')
@@ -9,10 +9,10 @@ export function registerRestaurantCommands(program: Command, options: HttpOption
     .action(async (_options, cmd: Command) => {
       const json = cmd.optsWithGlobals<{ json?: boolean }>().json === true
       try {
-        const answer: unknown = JSON.parse(await callMcpTool('haszno_restaurant_get_site', {}, options))
+        const answer: unknown = await mcpJson('haszno_restaurant_get_site', {}, options)
         process.stdout.write(JSON.stringify(answer, null, json ? 0 : 2) + '\n')
       } catch (error) {
-        writeCliError(error instanceof SyntaxError ? new Error('A Haszno MCP nem érvényes JSON-adatot adott vissza.') : error, { json })
+        writeCliError(error, { json })
         process.exitCode = 1
       }
     })
