@@ -628,7 +628,7 @@ Models: `seedance` (`seedance_2_5`), `kling` (`kling3_0_turbo`), `veo` (`veo3_1`
 `haszno szamlazzhu …` (or `haszno szamlazz …`) works with the shop's own [Számlázz.hu](https://www.szamlazz.hu) account through
 Haszno. The owner connects the account once in the browser: <https://haszno.com/app/fejlesztoknek/szamlazzhu>. The Agent key
 is typed there and never passed to the CLI. Needs a shop token; everything that changes something needs write scope, and so
-do the previews of `issue` and `amounts`.
+do `refresh`, `amounts` and the preview of `issue`.
 
 ```bash
 haszno szamlazzhu status                                  # connected? defaults, number of uncertain documents
@@ -659,11 +659,12 @@ haszno szamlazzhu send-receipt 9 --email anna@example.com
 - `--type`: `invoice` (default), `proforma`, `delivery_note`, `prepayment`, `final`, `corrective`. `--line` is `name;quantity;unit price;VAT[;unit]`
   with a rate (`27`) or a code (`AAM`). Fields of the JSON file: `POST /api/shop/szamlazzhu/documents` (`haszno api describe`).
 - Not HUF: `--bank MNB` (its current rate) or `--bank <bank> --rate <rate>`; a receipt needs both. `receipt --template`: `A` (A4), `N` (80 mm), `J` (ticket), `L` (ticket with logo).
-- Exit code 1 also when the document was refused or its state is uncertain; it is still printed. Uncertain is not a success (`--json`: `"certain": false` and `next`):
+- Exit code 1 also when the document was refused or its state is uncertain; it is still printed. `refresh` ends with 0 once it is known what became of it, also when it was refused. Uncertain is not a success (`--json`: `"certain": false` and `next`):
   run `refresh <id>`, do not issue again. After an unclear `pay` also `refresh` first: a payment sent twice counts twice. After an unclear
   `feed pay` look at the invoice at Számlázz.hu, the CLI cannot. More than what is left of an incoming invoice is refused; `--allow-overpay` only
-  when it is really a further payment. When a refusal names another document (`documentId` in `--json`), refresh that one. A document that stays uncertain, and a pro forma that may have become an
+  when it is really a further payment. With `szamlazzhu_busy` refresh the document that the refusal names (`documentId` in `--json`), not the original. A document that stays uncertain, and a pro forma that may have become an
   invoice (`szamlazzhu_proforma_unclear`), are settled by the owner on the page above, not by leaving out `--order-id`.
+- **A paid pro forma:** Számlázz.hu can make its invoice by itself (a setting there, on by default). Look there before `issue --proforma`. Give a pro forma `--order-id` or `--order-number`, so that its invoice can be found.
 
 ## Restaurant site
 

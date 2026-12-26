@@ -13,8 +13,10 @@ const overview = {
 }
 const doc = {
   id: 7, kind: 'invoice', status: 'issued', number: 'E-2026-7', currency: 'HUF', net: 7858, gross: 9980, paidAmount: null, buyerName: 'Kiss\u001b[31m Anna',
-  issueDate: '2026-12-26', dueDate: null, orderNumber: null, isTest: true, error: null, refreshedAt: null,
+  issueDate: '2026-12-26', dueDate: null, orderNumber: null, orderId: null, buyerUrl: null, isTest: true, error: null, related: [], notMadeFrom: null, released: false, createdAt: '2026-12-26T10:00:00Z', refreshedAt: null,
 }
+/** What only the detail has. */
+const detail = { ...doc, idempotencyKey: KEY, input: { paymentMethod: 'átutalás' }, given: ['prefix'], remote: null }
 const amounts = { lines: [{ name: 'Póló', qty: 2, unit: 'db', unitNet: 3929.13, vat: '27', net: 7858, vatAmount: 2122, gross: 9980 }], net: 7858, vat: 2122, gross: 9980 }
 const ISSUE = ['issue', '--name', 'Kiss Anna', '--zip', '1011', '--city', 'Budapest', '--street', 'Fő utca 1.', '--line', 'Póló;2;4990;27%', '--gross', '--payment', 'átutalás']
 
@@ -28,7 +30,7 @@ async function run(args: string[], routes: Record<string, unknown> = {}, group =
     const url = new URL(String(input))
     const route = `${init!.method} ${url.pathname.replace(P, '')}${url.search}`
     calls.push({ route, ...(init!.body ? { body: JSON.parse(String(init!.body)) } : {}) })
-    const found = { 'GET ': overview, 'POST /documents/amounts': amounts, 'GET /documents/7': doc, ...routes }[route]
+    const found = { 'GET ': overview, 'POST /documents/amounts': amounts, 'GET /documents/7': detail, ...routes }[route]
     if (found instanceof Error) throw found
     return found instanceof Response ? found : found === undefined ? Response.json({ error: 'nincs', code: 'not_found' }, { status: 404 }) : Response.json(found)
   })
@@ -70,6 +72,39 @@ describe('reading', () => {
     expect(out).toContain('nincs adat')
     expect(out).toContain('--cursor 5')
     expect(out).not.toContain('\u001b')
+  })
+
+  it('marks an issued document in the list that has something wrong with it', async () => {
+    const error = { code: 'two_bills', message: 'Ehhez a rendeléshez több érvényes számla is van: A-1, B-2.' }
+    const { out } = await run(['list'], { 'GET /documents': { items: [{ ...doc, error }, { ...doc, id: 8, status: 'refused', error: { code: '54', message: 'nincs e-számla' } }], nextCursor: null } })
+    expect(out).toContain('FIGYELEM, #7: Ehhez a rendeléshez több érvényes számla is van: A-1, B-2.')
+    expect(out).not.toContain('FIGYELEM, #8')
+  })
+
+  it('shows the order of a document, and a pro forma that the owner has settled', async () => {
+    const seen = (await run(['show', '7'], { 'GET /documents/7': { ...detail, kind: 'proforma', orderId: 5, released: true } })).out
+    expect(seen).toMatch(/Haszno-rendelés: 5[^]*nem készült belőle számla/)
+    const plain = (await run(['show', '7'])).out
+    expect(plain).not.toContain('Haszno-rendelés')
+    expect(plain).not.toContain('nem készült belőle')
+  })
+
+  it.each([['uncertain', 1], ['pending', 1], ['refused', 0], ['issued', 0]])('refresh of a document that is %s ends with %i', async (status, exit) => {
+    const routes = () => ({ 'POST /documents/7/refresh': { ...detail, status } })
+    const seen = await run(['refresh', '7', '--json'], routes())
+    expect(seen.exit).toBe(exit)
+    expect(JSON.parse(seen.out)).toMatchObject({ id: 7, status })
+    expect(JSON.parse(seen.out).certain).toBe(exit ? false : undefined)
+    expect(JSON.parse(seen.out).next).toBe(exit ? 'haszno szamlazzhu refresh 7' : undefined)
+    process.exitCode = 0
+    expect(await run(['refresh', '7'], routes())).toMatchObject({ exit, out: expect.stringContaining('#7') })
+  })
+
+  it('says that a refresh without an answer may be repeated', async () => {
+    const { writes, err, exit } = await run(['refresh', '7'], { 'POST /documents/7/refresh': Response.json({ error: 'x' }, { status: 503 }) })
+    expect(writes).toHaveLength(1)
+    expect(exit).toBe(1)
+    expect(err).toContain('nyugodtan futtasd újra')
   })
 
   it('takes exactly one key of a lookup', async () => {
@@ -158,6 +193,30 @@ describe('issuing', () => {
     expect(await run([...ISSUE, '--rate', '0'])).toMatchObject({ exit: 2, calls: [] })
   })
 
+  it('shows every field of the lines before the yes', async () => {
+    const file = join(dir, 'x.json')
+    writeFileSync(file, JSON.stringify({ lines: [{ name: 'A', qty: 1, unitPrice: 1, vat: '27' }, { name: 'B', qty: 1, unit: 'doboz', unitPrice: 1, vat: '27', sku: 'SKU-9', note: 'Törékeny', ledger: { event: 'E1' }, erasureCodes: 2 }] }))
+    const extras = /2\. tétel, sku: SKU-9\n2\. tétel, note: Törékeny\n2\. tétel, ledger: \{"event":"E1"\}\n2\. tétel, erasureCodes: 2/
+    const invoice = (await run([...ISSUE.filter((arg, i) => arg !== '--line' && ISSUE[i - 1] !== '--line'), '--file', file])).out
+    expect(invoice).toMatch(extras)
+    expect(invoice).not.toContain('1. tétel')
+    const receipt = (await run(['receipt', '--payment', 'készpénz', '--file', file])).out
+    expect(receipt).toMatch(extras)
+    expect(receipt).toContain('2. tétel, unit: doboz')
+  })
+
+  it('warns that a paid pro forma may have its invoice already', async () => {
+    const warning = 'magától is készíthet számlát'
+    expect((await run([...ISSUE, '--proforma', 'D-1'])).out).toContain(warning)
+    expect(JSON.parse((await run([...ISSUE, '--proforma', 'D-1', '--json'])).out).warning).toContain(warning)
+    expect((await run(ISSUE)).out).not.toContain(warning)
+    const pay = ['pay', '7', '--amount', '1', '--method', 'x', '--date', '2026-12-26', '--yes']
+    const paid = (kind: string) => ({ 'POST /documents/7/payments': { ...detail, kind } })
+    expect((await run(pay, paid('proforma'))).out).toContain(warning)
+    expect(JSON.parse((await run([...pay, '--json'], paid('proforma'))).out).warning).toContain(warning)
+    expect((await run(pay, paid('invoice'))).out).not.toContain(warning)
+  })
+
   it('names the owner where only a person can settle it', async () => {
     const { err } = await run([...ISSUE, '--order-id', '5', '--key', KEY, '--yes'], { 'POST /documents': Response.json({ error: 'x', code: 'szamlazzhu_proforma_unclear' }, { status: 409 }) })
     expect(err).toMatch(/Ne hagyd el a rendelést[^]*app\/fejlesztoknek\/szamlazzhu/)
@@ -237,6 +296,17 @@ describe('steps on a document', () => {
     expect((await run([...ISSUE, '--order-id', '5', '--key', KEY, '--yes'], { 'POST /documents': answer('szamlazzhu_proforma_unclear', 9) })).err).toMatch(/Ne hagyd el a rendelést.*azonosítója: 9/)
     expect((await run([...ISSUE, '--key', KEY, '--yes'], { 'POST /documents': answer('szamlazzhu_too_many_attempts', 9) })).err).toContain('ne állíts ki újat')
     expect(JSON.parse((await run(['storno', '7', '--key', KEY, '--yes', '--json'], { 'POST /documents/7/storno': answer('szamlazzhu_busy', 8) })).err)).toMatchObject({ code: 'szamlazzhu_busy', documentId: 8 })
+  })
+
+  it('does not send an agent around a refusal', async () => {
+    const refuse = (code: string, documentId?: number) => Response.json({ error: 'x', code, documentId }, { status: 409 })
+    const running = await run(['feed', 'pay', '3', '--amount', '1', '--method', 'x', '--date', '2026-12-26', '--yes'], { 'POST /feed/3/payments': refuse('szamlazzhu_payment_running') })
+    expect(running.err).toMatch(/Várj két percet[^]*Csak akkor rögzítsd újra, ha a befizetés nincs ott/)
+    expect(running.err).not.toContain('küldd újra')
+    const other = await run([...ISSUE, '--proforma', 'D-1', '--order-id', '6', '--key', KEY, '--yes'], { 'POST /documents': refuse('szamlazzhu_proforma_other_order', 9) })
+    expect(other.err).toMatch(/Ne hagyd el sem az --order-id, sem a --proforma[^]*show 9/)
+    const conflict = await run([...ISSUE, '--key', KEY, '--yes'], { 'POST /documents': refuse('szamlazzhu_key_conflict') })
+    expect(conflict.err).toMatch(/haszno szamlazzhu list[^]*--key és --yes nélkül/)
   })
 
   it('shows the state of the related documents and from when the owner can settle an unclear one', async () => {

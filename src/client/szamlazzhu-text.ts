@@ -35,6 +35,9 @@ export function overviewLines(o: SzOverview): string[] {
   ]
 }
 
+/** Számlázz.hu does this by a setting of the account, on by default. */
+export const PROFORMA_WARNING = 'A kifizetett díjbekérőből a Számlázz.hu magától is készíthet számlát. Mielőtt számlát állítasz ki belőle, nézd meg a Számlázz.hu-n, nincs-e már.'
+
 export function listLines({ items, nextCursor }: { items: SzDocument[]; nextCursor: number | null }, more: string): string[] {
   if (!items.length) return ['Nincs ilyen bizonylat.', 'Ha máshol készült: haszno szamlazzhu lookup --number <szám>']
   return [
@@ -42,6 +45,8 @@ export function listLines({ items, nextCursor }: { items: SzDocument[]; nextCurs
       String(d.id), clean(d.number) || '–', kindName(d.kind), STATUS[d.status] ?? clean(d.status), cut(clean(d.buyerName) || '–', 30),
       money(d.gross, d.currency), paid(d), clean(d.issueDate) || '–', clean(d.dueDate) || '–',
     ])),
+    // The other states say themselves that something is wrong; „elkészült” does not (two_bills, an e-mail that was not sent).
+    ...items.flatMap((d) => (d.status === 'issued' && d.error ? ['', `FIGYELEM, #${d.id}: ${clean(d.error.message)}`] : [])),
     ...(nextCursor ? ['', `Továbbiak: ${more} --cursor ${nextCursor}`] : []),
   ]
 }
@@ -59,6 +64,11 @@ export function othersLine(fields: Record<string, unknown>, shown: string[]): st
   const rest = Object.entries(fields).filter(([key, value]) => !shown.includes(key) && value != null && value !== false)
     .map(([key, value]) => `${key}: ${clean(cut(key === 'attachments' && Array.isArray(value) ? value.map((a) => (a as { name?: string } | null)?.name).join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value), 300))}`)
   return rest.length ? ['', 'Még megadva:', ...rest.map((line) => `  ${line}`)] : []
+}
+
+/** What was given of the lines beside the columns of the preview. */
+export function lineExtras(lines: Record<string, unknown>[], shown: string[]): string[] {
+  return lines.flatMap((line, i) => othersLine(line, ['name', 'qty', 'unitPrice', 'vat', ...shown]).slice(2).map((text) => `${i + 1}. tétel, ${text.trim()}`))
 }
 
 export function remoteLines(r: SzRemote): string[] {
@@ -79,6 +89,8 @@ export function documentLines(d: SzDocument): string[] {
   if (isUnclear(d)) return [...lines, 'NEM BIZTOS, hogy elkészült: a Számlázz.hu nem adott egyértelmű választ. Ne állítsd ki újra és ne kérj új kulcsot, ezt futtasd:', `  haszno szamlazzhu refresh ${d.id}`,
     `Ha így is bizonytalan marad, a tulajdonos nézi meg a Számlázz.hu-n, és itt jelöli, ha nem készült el${d.notMadeFrom ? ` (${localDateTime(new Date(d.notMadeFrom))} után)` : ''}: ${SZAMLAZZHU_PAGE}`]
   for (const r of d.related ?? []) lines.push(`Kapcsolódó: #${r.id} ${kindName(r.kind)} ${clean(r.number) || '(nincs száma)'}, ${STATUS[r.status] ?? clean(r.status)}`)
+  if (d.orderId) lines.push(`Haszno-rendelés: ${d.orderId}`)
+  if (d.released) lines.push('A tulajdonos szerint nem készült belőle számla.')
   if (d.status === 'refused') return [...lines, 'Biztosan nem készült el. Javítsd, amit a hiba mond, és a javítotthoz kérj új kulcsot az előnézettel.']
   if (d.remote) lines.push('', ...remoteLines(d.remote))
   else lines.push(`Vevő: ${clean(d.buyerName) || '–'}, bruttó: ${money(d.gross, d.currency)}, befizetve: ${paid(d)}, kelt: ${clean(d.issueDate) || '–'}`)

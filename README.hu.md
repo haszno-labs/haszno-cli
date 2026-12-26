@@ -613,7 +613,7 @@ Futtasd a projekt mappájában, miközben fut az alkalmazás; be kell jelentkezn
 A `haszno szamlazzhu …` (röviden `haszno szamlazz …`) a bolt saját [Számlázz.hu](https://www.szamlazz.hu)-fiókjával dolgozik a
 Hasznón keresztül. A fiókot a tulajdonos köti be egyszer, a böngészőben: <https://haszno.com/app/fejlesztoknek/szamlazzhu>. Az
 Agent kulcsot ott kell beírni, a CLI-nek soha. Bolt-token kell hozzá; ami módosít, ahhoz írási jogú, és ilyen kell az `issue`
-előnézetéhez és az `amounts` parancshoz is.
+előnézetéhez, az `amounts` és a `refresh` parancshoz is.
 
 ```bash
 haszno szamlazzhu status                                  # be van-e kötve, mik a beállítások, van-e bizonytalan bizonylat
@@ -646,11 +646,14 @@ haszno szamlazzhu send-receipt 9 --email anna@example.com
 - Nem forintos bizonylathoz `--bank MNB` (az aktuális árfolyama) vagy `--bank <bank> --rate <árfolyam>` kell, nyugtához mindkettő. `receipt --template`:
   `A` (A4), `N` (80 mm), `J` (jegy), `L` (jegy logóval).
 - A kilépési kód akkor is 1, ha a bizonylatot elutasították, vagy bizonytalan az állapota; a bizonylat ilyenkor is megjelenik.
+  A `refresh` 0-val lép ki, ha kiderült, mi lett a bizonylattal, akkor is, ha elutasították.
   A bizonytalan nem siker (`--json`: `"certain": false` és `next`): `refresh <id>` kell,
   nem új kiállítás. Bizonytalan `pay` után is előbb `refresh`: a kétszer elküldött befizetés kétszer számít. Bizonytalan `feed pay` után a
   Számlázz.hu-n nézd meg a számlát, a CLI nem tudja. Ha többet rögzítenél, mint amennyi egy bejövő számlából hátravan, a parancs hibát ad;
-  `--allow-overpay` csak akkor kell, ha ez biztosan további befizetés. Ha a hiba egy másik bizonylatot nevez meg (`--json`: `documentId`), azt frissítsd. Ha egy bizonylat bizonytalan marad, vagy egy díjbekérőből már számla lehetett
+  `--allow-overpay` csak akkor kell, ha ez biztosan további befizetés. `szamlazzhu_busy` hibánál azt a bizonylatot frissítsd, amelyet a hiba megnevez (`--json`: `documentId`), ne az eredetit. Ha egy bizonylat bizonytalan marad, vagy egy díjbekérőből már számla lehetett
   (`szamlazzhu_proforma_unclear`), a tulajdonos rendezi a fenti oldalon; az `--order-id` elhagyása nem megoldás.
+- **Kifizetett díjbekérő:** a Számlázz.hu magától is készíthet belőle számlát (ott beállítható, alapból be van kapcsolva). Az `issue --proforma` előtt nézd meg ott.
+  A díjbekérőhöz adj meg `--order-id` vagy `--order-number` értéket, hogy a számlája megtalálható legyen.
 
 ## Étteremoldal
 

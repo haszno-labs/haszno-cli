@@ -13,6 +13,10 @@ export interface SzDocument {
   /** The --key it was made with; null when it was made elsewhere. */
   idempotencyKey?: string | null
   related?: { id: number; number: string | null; kind: string; status: string }[]
+  /** The Haszno order it belongs to: an invoice that names an order's pro forma gets that order. */
+  orderId?: number | null
+  /** A pro forma: the owner has said that no invoice was made of it. */
+  released?: boolean
   /** From when the owner can say that this unclear document was not made. */
   notMadeFrom?: string | null
   remote?: SzRemote | null

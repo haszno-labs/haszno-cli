@@ -11,6 +11,7 @@
  * The Agent key is typed by the owner in the browser and is never handled here.
  *
  * Exit codes: 0 done or preview, 1 server error, or the document was refused or is not certain (it is still printed), 2 bad input.
+ * refresh: 1 while it is not certain, 0 once it is known what became of it, also when it was refused.
  */
 import { randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
@@ -22,7 +23,7 @@ import { get, getFile, type HttpOptions, request } from '../client/http.js'
 import { parseWhole } from '../client/numbers.js'
 import { amountOf, documentOf, receiptGross, SZAMLAZZHU_API as API, SZAMLAZZHU_PAGE, type DocumentFlags, type SzAmounts, type SzDocument, type SzFeedItem, type SzFeedPaid, type SzOverview, type SzPaid, type SzRemote } from '../client/szamlazzhu.js'
 import { szamlazzhuHint } from '../client/szamlazzhu-hints.js'
-import { amountLines, documentLines, FEED, feedLines, feedPaidLines, isUnclear, KIND, kindName, listLines, money, othersLine, overviewLines, remoteLines } from '../client/szamlazzhu-text.js'
+import { amountLines, documentLines, FEED, feedLines, feedPaidLines, isUnclear, KIND, kindName, lineExtras, listLines, money, othersLine, overviewLines, PROFORMA_WARNING, remoteLines } from '../client/szamlazzhu-text.js'
 import { answer, clean, printJson, printLines, requireLogin, wantsJson } from '../client/text.js'
 
 const TYPES = ['invoice', 'proforma', 'delivery_note', 'prepayment', 'final', 'corrective']
@@ -67,16 +68,17 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
     return set.length ? `?${new URLSearchParams(set)}` : ''
   }
 
-  /** Prints the document as it became; refused or unclear is no success for a script. */
-  async function write(cmd: Command, load: () => Promise<SzDocument>, lostHint: string, said?: (d: SzDocument) => string): Promise<void> {
+  /** Prints the document as it became; unclear, and for a write refused too, is no success for a script. */
+  async function write(cmd: Command, load: () => Promise<SzDocument>, lostHint: string, { said, settles = false }: { said?: (d: SzDocument) => string; settles?: boolean } = {}): Promise<void> {
     const json = wantsJson(cmd)
     requireLogin(opts, json)
     const made = await load().catch((error: unknown) => {
       return failCli(error, 1, { json, hint: isLost(error) ? lostHint : undefined })
     })
-    if (json) printJson(isUnclear(made) ? { ...made, certain: false, next: `haszno szamlazzhu refresh ${made.id}` } : made)
-    else printLines([...(said && !isUnclear(made) && made.status !== 'refused' ? [said(made)] : []), ...documentLines(made)])
-    if (isUnclear(made) || made.status === 'refused') process.exitCode = 1
+    const warning = said && made.kind === 'proforma' ? PROFORMA_WARNING : undefined
+    if (json) printJson(isUnclear(made) ? { ...made, certain: false, next: `haszno szamlazzhu refresh ${made.id}` } : { ...made, ...(warning && { warning }) })
+    else printLines([...(said && !isUnclear(made) && made.status !== 'refused' ? [said(made)] : []), ...documentLines(made), ...(warning ? ['', warning] : [])])
+    if (isUnclear(made) || (made.status === 'refused' && !settles)) process.exitCode = 1
   }
   const sameKey = 'Lehet, hogy a bizonylat elkészült. Keresd meg: haszno szamlazzhu list, majd haszno szamlazzhu refresh <id>. Ha nincs a listán, futtasd újra ugyanezt a parancsot ugyanezzel a --key értékkel. Új kulccsal második bizonylat készülhetne.'
 
@@ -128,7 +130,7 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
   root.command('refresh <id>').description('Friss állapot a Számlázz.hu-tól: befizetés, sztornó, és hogy elkészült-e egy bizonytalan bizonylat')
     .action(async (value: string, _o: object, cmd: Command) => {
       const id = idOf(value, cmd)
-      await read(cmd, () => send<SzDocument>('POST', `/documents/${id}/refresh`), documentLines)
+      await write(cmd, () => send('POST', `/documents/${id}/refresh`), 'A frissítés nem állít ki és nem küld semmit: nyugodtan futtasd újra.', { settles: true })
     })
 
   const whichOf = (o: LookupFlags, cmd: Command) => {
@@ -271,14 +273,17 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
       const kind = String(document.type ?? 'invoice')
       const mail = buyer.sendEmail === true && Boolean(buyer.email)
       const useKey = key ?? randomUUID()
-      preview(cmd, { kind, document, amounts, buyerGetsEmail: mail, key: useKey }, [
+      const warning = document.proformaNumber && ['invoice', 'prepayment', 'final'].includes(kind) ? PROFORMA_WARNING : undefined
+      preview(cmd, { kind, document, amounts, buyerGetsEmail: mail, key: useKey, ...(warning && { warning }) }, [
         `Fajta: ${kindName(kind)}`,
         `Vevő: ${clean(buyer.name)}, ${clean(buyer.zip)} ${clean(buyer.city)}, ${clean(buyer.street)}${buyer.taxNumber ? `, adószám: ${clean(buyer.taxNumber)}` : ''}`,
         `E-mail a vevőnek: ${mail ? `IGEN, ${clean(buyer.email)}` : buyer.sendEmail ? 'nem, mert nincs megadva cím (--email)' : 'nem'}`,
         `Fizetés: ${clean(document.paymentMethod)}${document.paid ? ', kifizetve' : ''}`, '',
         ...amountLines(amounts, currencyOf(document)),
+        ...lineExtras(document.lines as Record<string, unknown>[], ['unit']),
         ...othersLine({ ...document, ...Object.fromEntries(Object.entries(buyer).map(([key, value]) => [`buyer.${key}`, value])) },
           ['type', 'buyer', 'lines', 'currency', 'paymentMethod', 'paid', ...['name', 'zip', 'city', 'street', 'taxNumber', 'email', 'sendEmail'].map((key) => `buyer.${key}`)]),
+        ...(warning ? ['', `FIGYELEM: ${warning}`] : []),
       ], withKey(useKey))
     })
 
@@ -299,6 +304,7 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
       const lines = document.lines as { name: string; qty: number; unitPrice: number; vat: string }[]
       preview(cmd, { kind: 'receipt', document, gross, buyerGetsEmail: false, key: useKey }, [
         ...lines.map((l) => `${clean(l.qty)} × ${clean(l.name)}, ${money(Number(l.unitPrice), currencyOf(document))} (${document.pricesAre === 'net' ? 'nettó' : 'bruttó'}), áfa: ${clean(l.vat)}`),
+        ...lineExtras(document.lines as Record<string, unknown>[], []),
         '', `Összesen: ${money(gross, currencyOf(document))}, fizetés: ${clean(document.paymentMethod)}`,
         ...othersLine(document, ['lines', 'pricesAre', 'currency', 'paymentMethod']),
       ], withKey(useKey))
@@ -326,7 +332,7 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
       const body = paymentOf(o)
       if (o.yes) {
         const id = idOf(value, cmd)
-        return write(cmd, () => send('POST', `/documents/${id}/payments`, body), `Ne rögzítsd újra vakon, mert kétszer számítana. Előbb: haszno szamlazzhu refresh ${id}`, () => 'Rögzítve.')
+        return write(cmd, () => send('POST', `/documents/${id}/payments`, body), `Ne rögzítsd újra vakon, mert kétszer számítana. Előbb: haszno szamlazzhu refresh ${id}`, { said: () => 'Rögzítve.' })
       }
       const found = await target(value, cmd, PAYABLE, 'Befizetést számlán és díjbekérőn lehet rögzíteni.')
       preview(cmd, { action: 'payments', document: brief(found), ...body }, [
@@ -353,7 +359,7 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
       const body = { email: o.email, subject: o.subject, body: o.body, replyTo: o.replyTo }
       if (o.yes) {
         const id = idOf(value, cmd)
-        return write(cmd, () => send('POST', `/documents/${id}/send`, body), 'Lehet, hogy a levél elment. Kérdezd meg a vevőt, mielőtt újra küldöd.', () => 'Elküldve.')
+        return write(cmd, () => send('POST', `/documents/${id}/send`, body), 'Lehet, hogy a levél elment. Kérdezd meg a vevőt, mielőtt újra küldöd.', { said: () => 'Elküldve.' })
       }
       const found = await target(value, cmd, ['receipt', 'receipt_storno'], 'Így csak nyugta küldhető.')
       preview(cmd, { action: 'send', document: brief(found), ...body, buyerGetsEmail: true }, [`Nyugta: ${briefLine(found)}`, `Címzett: ${clean(o.email)}`], withYes)

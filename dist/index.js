@@ -21,7 +21,7 @@ import {
   shellQuote,
   szamlazzhuHint,
   writeCliError
-} from "./chunk-LEIXUZKR.js";
+} from "./chunk-P4OLMRRW.js";
 import {
   CLI_VERSION,
   CodedError,
@@ -9129,6 +9129,7 @@ function overviewLines2(o) {
     `Be\xE1ll\xEDt\xE1sok: ${SZAMLAZZHU_PAGE}`
   ];
 }
+var PROFORMA_WARNING = "A kifizetett d\xEDjbek\xE9r\u0151b\u0151l a Sz\xE1ml\xE1zz.hu mag\xE1t\xF3l is k\xE9sz\xEDthet sz\xE1ml\xE1t. Miel\u0151tt sz\xE1ml\xE1t \xE1ll\xEDtasz ki bel\u0151le, n\xE9zd meg a Sz\xE1ml\xE1zz.hu-n, nincs-e m\xE1r.";
 function listLines2({ items, nextCursor }, more) {
   if (!items.length) return ["Nincs ilyen bizonylat.", "Ha m\xE1shol k\xE9sz\xFClt: haszno szamlazzhu lookup --number <sz\xE1m>"];
   return [
@@ -9143,6 +9144,8 @@ function listLines2({ items, nextCursor }, more) {
       clean(d.issueDate) || "\u2013",
       clean(d.dueDate) || "\u2013"
     ])),
+    // The other states say themselves that something is wrong; „elkészült” does not (two_bills, an e-mail that was not sent).
+    ...items.flatMap((d) => d.status === "issued" && d.error ? ["", `FIGYELEM, #${d.id}: ${clean(d.error.message)}`] : []),
     ...nextCursor ? ["", `Tov\xE1bbiak: ${more} --cursor ${nextCursor}`] : []
   ];
 }
@@ -9162,6 +9165,9 @@ var amountLines = (a, currency) => [
 function othersLine(fields, shown2) {
   const rest = Object.entries(fields).filter(([key, value]) => !shown2.includes(key) && value != null && value !== false).map(([key, value]) => `${key}: ${clean(cut(key === "attachments" && Array.isArray(value) ? value.map((a) => a?.name).join(", ") : typeof value === "object" ? JSON.stringify(value) : String(value), 300))}`);
   return rest.length ? ["", "M\xE9g megadva:", ...rest.map((line) => `  ${line}`)] : [];
+}
+function lineExtras(lines, shown2) {
+  return lines.flatMap((line, i) => othersLine(line, ["name", "qty", "unitPrice", "vat", ...shown2]).slice(2).map((text) => `${i + 1}. t\xE9tel, ${text.trim()}`));
 }
 function remoteLines(r) {
   return [
@@ -9184,6 +9190,8 @@ function documentLines(d) {
     `Ha \xEDgy is bizonytalan marad, a tulajdonos n\xE9zi meg a Sz\xE1ml\xE1zz.hu-n, \xE9s itt jel\xF6li, ha nem k\xE9sz\xFClt el${d.notMadeFrom ? ` (${localDateTime(new Date(d.notMadeFrom))} ut\xE1n)` : ""}: ${SZAMLAZZHU_PAGE}`
   ];
   for (const r of d.related ?? []) lines.push(`Kapcsol\xF3d\xF3: #${r.id} ${kindName(r.kind)} ${clean(r.number) || "(nincs sz\xE1ma)"}, ${STATUS3[r.status] ?? clean(r.status)}`);
+  if (d.orderId) lines.push(`Haszno-rendel\xE9s: ${d.orderId}`);
+  if (d.released) lines.push("A tulajdonos szerint nem k\xE9sz\xFClt bel\u0151le sz\xE1mla.");
   if (d.status === "refused") return [...lines, "Biztosan nem k\xE9sz\xFClt el. Jav\xEDtsd, amit a hiba mond, \xE9s a jav\xEDtotthoz k\xE9rj \xFAj kulcsot az el\u0151n\xE9zettel."];
   if (d.remote) lines.push("", ...remoteLines(d.remote));
   else lines.push(`Vev\u0151: ${clean(d.buyerName) || "\u2013"}, brutt\xF3: ${money2(d.gross, d.currency)}, befizetve: ${paid(d)}, kelt: ${clean(d.issueDate) || "\u2013"}`);
@@ -9237,15 +9245,16 @@ function registerSzamlazzhuCommands(program2, opts) {
     const set = Object.entries(values).filter((entry) => entry[1] !== void 0);
     return set.length ? `?${new URLSearchParams(set)}` : "";
   };
-  async function write(cmd, load, lostHint, said) {
+  async function write(cmd, load, lostHint, { said, settles = false } = {}) {
     const json = wantsJson(cmd);
     requireLogin(opts, json);
     const made = await load().catch((error) => {
       return failCli(error, 1, { json, hint: isLost(error) ? lostHint : void 0 });
     });
-    if (json) printJson3(isUnclear(made) ? { ...made, certain: false, next: `haszno szamlazzhu refresh ${made.id}` } : made);
-    else printLines([...said && !isUnclear(made) && made.status !== "refused" ? [said(made)] : [], ...documentLines(made)]);
-    if (isUnclear(made) || made.status === "refused") process.exitCode = 1;
+    const warning = said && made.kind === "proforma" ? PROFORMA_WARNING : void 0;
+    if (json) printJson3(isUnclear(made) ? { ...made, certain: false, next: `haszno szamlazzhu refresh ${made.id}` } : { ...made, ...warning && { warning } });
+    else printLines([...said && !isUnclear(made) && made.status !== "refused" ? [said(made)] : [], ...documentLines(made), ...warning ? ["", warning] : []]);
+    if (isUnclear(made) || made.status === "refused" && !settles) process.exitCode = 1;
   }
   const sameKey = "Lehet, hogy a bizonylat elk\xE9sz\xFClt. Keresd meg: haszno szamlazzhu list, majd haszno szamlazzhu refresh <id>. Ha nincs a list\xE1n, futtasd \xFAjra ugyanezt a parancsot ugyanezzel a --key \xE9rt\xE9kkel. \xDAj kulccsal m\xE1sodik bizonylat k\xE9sz\xFClhetne.";
   function preview(cmd, data, lines, again) {
@@ -9284,7 +9293,7 @@ function registerSzamlazzhuCommands(program2, opts) {
   });
   root.command("refresh <id>").description("Friss \xE1llapot a Sz\xE1ml\xE1zz.hu-t\xF3l: befizet\xE9s, sztorn\xF3, \xE9s hogy elk\xE9sz\xFClt-e egy bizonytalan bizonylat").action(async (value, _o, cmd) => {
     const id = idOf2(value, cmd);
-    await read2(cmd, () => send2("POST", `/documents/${id}/refresh`), documentLines);
+    await write(cmd, () => send2("POST", `/documents/${id}/refresh`), "A friss\xEDt\xE9s nem \xE1ll\xEDt ki \xE9s nem k\xFCld semmit: nyugodtan futtasd \xFAjra.", { settles: true });
   });
   const whichOf = (o, cmd) => {
     const which = { number: o.number, orderNumber: o.order, ownId: o.ownId };
@@ -9381,17 +9390,20 @@ function registerSzamlazzhuCommands(program2, opts) {
     const kind = String(document.type ?? "invoice");
     const mail = buyer.sendEmail === true && Boolean(buyer.email);
     const useKey = key ?? randomUUID3();
-    preview(cmd, { kind, document, amounts, buyerGetsEmail: mail, key: useKey }, [
+    const warning = document.proformaNumber && ["invoice", "prepayment", "final"].includes(kind) ? PROFORMA_WARNING : void 0;
+    preview(cmd, { kind, document, amounts, buyerGetsEmail: mail, key: useKey, ...warning && { warning } }, [
       `Fajta: ${kindName(kind)}`,
       `Vev\u0151: ${clean(buyer.name)}, ${clean(buyer.zip)} ${clean(buyer.city)}, ${clean(buyer.street)}${buyer.taxNumber ? `, ad\xF3sz\xE1m: ${clean(buyer.taxNumber)}` : ""}`,
       `E-mail a vev\u0151nek: ${mail ? `IGEN, ${clean(buyer.email)}` : buyer.sendEmail ? "nem, mert nincs megadva c\xEDm (--email)" : "nem"}`,
       `Fizet\xE9s: ${clean(document.paymentMethod)}${document.paid ? ", kifizetve" : ""}`,
       "",
       ...amountLines(amounts, currencyOf(document)),
+      ...lineExtras(document.lines, ["unit"]),
       ...othersLine(
         { ...document, ...Object.fromEntries(Object.entries(buyer).map(([key2, value]) => [`buyer.${key2}`, value])) },
         ["type", "buyer", "lines", "currency", "paymentMethod", "paid", ...["name", "zip", "city", "street", "taxNumber", "email", "sendEmail"].map((key2) => `buyer.${key2}`)]
-      )
+      ),
+      ...warning ? ["", `FIGYELEM: ${warning}`] : []
     ], withKey(useKey));
   });
   keyed(lineFlags(root.command("receipt").description("Nyugta, vev\u0151adatok n\xE9lk\xFCl. Az \xE1rak alapb\xF3l brutt\xF3k. Alapb\xF3l csak el\u0151n\xE9zet; ki\xE1ll\xEDt\xE1s: --yes"))).option("--template <k\xE9p>", "A (A4, alap\xE9rt.), N (80 mm), J (jegy), L (jegy log\xF3val)").option("--yes", "t\xE9nyleg ki\xE1ll\xEDtja (csak sztorn\xF3zhat\xF3)").action(async (flags2, cmd) => {
@@ -9409,6 +9421,7 @@ function registerSzamlazzhuCommands(program2, opts) {
     const lines = document.lines;
     preview(cmd, { kind: "receipt", document, gross, buyerGetsEmail: false, key: useKey }, [
       ...lines.map((l) => `${clean(l.qty)} \xD7 ${clean(l.name)}, ${money2(Number(l.unitPrice), currencyOf(document))} (${document.pricesAre === "net" ? "nett\xF3" : "brutt\xF3"}), \xE1fa: ${clean(l.vat)}`),
+      ...lineExtras(document.lines, []),
       "",
       `\xD6sszesen: ${money2(gross, currencyOf(document))}, fizet\xE9s: ${clean(document.paymentMethod)}`,
       ...othersLine(document, ["lines", "pricesAre", "currency", "paymentMethod"])
@@ -9438,7 +9451,7 @@ function registerSzamlazzhuCommands(program2, opts) {
     const body = paymentOf(o);
     if (o.yes) {
       const id = idOf2(value, cmd);
-      return write(cmd, () => send2("POST", `/documents/${id}/payments`, body), `Ne r\xF6gz\xEDtsd \xFAjra vakon, mert k\xE9tszer sz\xE1m\xEDtana. El\u0151bb: haszno szamlazzhu refresh ${id}`, () => "R\xF6gz\xEDtve.");
+      return write(cmd, () => send2("POST", `/documents/${id}/payments`, body), `Ne r\xF6gz\xEDtsd \xFAjra vakon, mert k\xE9tszer sz\xE1m\xEDtana. El\u0151bb: haszno szamlazzhu refresh ${id}`, { said: () => "R\xF6gz\xEDtve." });
     }
     const found = await target2(value, cmd, PAYABLE, "Befizet\xE9st sz\xE1ml\xE1n \xE9s d\xEDjbek\xE9r\u0151n lehet r\xF6gz\xEDteni.");
     preview(cmd, { action: "payments", document: brief(found), ...body }, [
@@ -9460,7 +9473,7 @@ function registerSzamlazzhuCommands(program2, opts) {
     const body = { email: o.email, subject: o.subject, body: o.body, replyTo: o.replyTo };
     if (o.yes) {
       const id = idOf2(value, cmd);
-      return write(cmd, () => send2("POST", `/documents/${id}/send`, body), "Lehet, hogy a lev\xE9l elment. K\xE9rdezd meg a vev\u0151t, miel\u0151tt \xFAjra k\xFCld\xF6d.", () => "Elk\xFCldve.");
+      return write(cmd, () => send2("POST", `/documents/${id}/send`, body), "Lehet, hogy a lev\xE9l elment. K\xE9rdezd meg a vev\u0151t, miel\u0151tt \xFAjra k\xFCld\xF6d.", { said: () => "Elk\xFCldve." });
     }
     const found = await target2(value, cmd, ["receipt", "receipt_storno"], "\xCDgy csak nyugta k\xFCldhet\u0151.");
     preview(cmd, { action: "send", document: brief(found), ...body, buyerGetsEmail: true }, [`Nyugta: ${briefLine(found)}`, `C\xEDmzett: ${clean(o.email)}`], withYes);
