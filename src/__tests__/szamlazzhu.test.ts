@@ -1,0 +1,178 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Command } from 'commander'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerSzamlazzhuCommands } from '../commands/szamlazzhu.js'
+
+const P = '/api/shop/szamlazzhu'
+const KEY = 'key-for-the-test'
+const overview = {
+  connected: true, usedForOrders: false, settings: { eInvoice: false, invoicePrefix: 'E', receiptPrefix: 'NY', paymentDays: 8, language: 'hu' },
+  feed: { enabled: false, lastAt: null }, counts: { documents: 2, uncertain: 1 },
+}
+const doc = {
+  id: 7, kind: 'invoice', status: 'issued', number: 'E-2026-7', currency: 'HUF', net: 7858, gross: 9980, paidAmount: null, buyerName: 'Kiss\u001b[31m Anna',
+  issueDate: '2026-12-26', dueDate: null, orderNumber: null, isTest: true, error: null, refreshedAt: null,
+}
+const amounts = { lines: [{ name: 'Póló', qty: 2, unit: 'db', unitNet: 3929.13, vat: '27', net: 7858, vatAmount: 2122, gross: 9980 }], net: 7858, vat: 2122, gross: 9980 }
+const ISSUE = ['issue', '--name', 'Kiss Anna', '--zip', '1011', '--city', 'Budapest', '--street', 'Fő utca 1.', '--line', 'Póló;2;4990;27%', '--gross', '--payment', 'átutalás']
+
+let dir: string
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'szamlazzhu-')) })
+afterEach(() => { rmSync(dir, { recursive: true, force: true }); process.exitCode = 0 })
+
+async function run(args: string[], routes: Record<string, unknown> = {}, group = 'szamlazzhu') {
+  const calls: { route: string; body?: any }[] = []
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    const url = new URL(String(input))
+    const route = `${init!.method} ${url.pathname.replace(P, '')}${url.search}`
+    calls.push({ route, ...(init!.body ? { body: JSON.parse(String(init!.body)) } : {}) })
+    const found = { 'GET ': overview, 'POST /documents/amounts': amounts, 'GET /documents/7': doc, ...routes }[route]
+    if (found instanceof Error) throw found
+    return found instanceof Response ? found : found === undefined ? Response.json({ error: 'nincs', code: 'not_found' }, { status: 404 }) : Response.json(found)
+  })
+  let out = ''
+  let err = ''
+  let exit: number | undefined
+  const spies = [
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => { out += String(chunk); return true }),
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { err += String(chunk); return true }),
+    vi.spyOn(process, 'exit').mockImplementation((code) => { exit ??= Number(code); throw new Error('exit') }),
+  ]
+  try {
+    const program = new Command('haszno').option('--json').exitOverride()
+    registerSzamlazzhuCommands(program, { baseUrl: 'https://haszno.example', apiKey: 'haszno_test_fixture', fetch, retryDelayMs: 0 })
+    await program.parseAsync([group, ...args], { from: 'user' }).catch((error: Error) => { if (error.message !== 'exit') throw error })
+  } finally {
+    spies.forEach((spy) => spy.mockRestore())
+  }
+  return { calls, out, err, exit: exit ?? Number(process.exitCode ?? 0), writes: calls.filter((c) => !c.route.startsWith('GET') && !c.route.endsWith('/amounts')) }
+}
+
+describe('reading', () => {
+  it('shows the state under both names of the group', async () => {
+    for (const group of ['szamlazzhu', 'szamlazz']) {
+      const { out } = await run(['status'], {}, group)
+      expect(out).toContain('be van kötve')
+      expect(out).toContain('BIZONYTALAN: 1')
+    }
+  })
+
+  it('says where the owner connects it', async () => {
+    expect((await run(['status'], { 'GET ': { ...overview, connected: false } })).out).toContain('https://haszno.com/app/fejlesztoknek/szamlazzhu')
+  })
+
+  it('lists with the filters and lets no control character through', async () => {
+    const { calls, out } = await run(['list', '--q', 'Kiss', '--kind', 'invoice'], { 'GET /documents?q=Kiss&kind=invoice': { items: [doc], nextCursor: 5 } })
+    expect(calls).toHaveLength(1)
+    expect(out).toContain('E-2026-7')
+    expect(out).toContain('nincs adat')
+    expect(out).toContain('--cursor 5')
+    expect(out).not.toContain('\u001b')
+  })
+
+  it('takes exactly one key of a lookup', async () => {
+    expect(await run(['lookup', '--number', 'E-1', '--order', '5'])).toMatchObject({ exit: 2, calls: [] })
+    const { calls } = await run(['lookup', '--number', 'NY-1', '--receipt'])
+    expect(calls[0]!.route).toBe('GET /lookup?number=NY-1&receipt=1')
+  })
+
+  it('saves the PDF and never overwrites a file', async () => {
+    const file = join(dir, 'a.pdf')
+    const pdf = () => ({ 'GET /documents/7/pdf': new Response('%PDF-1.4 ékezet', { headers: { 'content-type': 'application/pdf' } }) })
+    expect((await run(['pdf', '7', '--out', file], pdf())).out).toContain(file)
+    expect(readFileSync(file, 'utf8')).toBe('%PDF-1.4 ékezet')
+    expect(await run(['pdf', '7', '--out', file], pdf())).toMatchObject({ exit: 1, err: expect.stringContaining('Már van ilyen fájl') })
+    const other = join(dir, 'b.pdf')
+    expect((await run(['pdf', '7', '--out', other], { 'GET /documents/7/pdf': {} })).exit).toBe(1)
+    expect(existsSync(other)).toBe(false)
+  })
+})
+
+describe('issuing', () => {
+  it('only previews without --yes, and says that the buyer gets no e-mail', async () => {
+    const { out, writes, calls, exit } = await run([...ISSUE, '--email', 'anna@example.com'])
+    expect(exit).toBe(0)
+    expect(writes).toEqual([])
+    expect(calls.at(-1)!.body).toEqual({
+      lines: [{ name: 'Póló', qty: 2, unitPrice: 4990, vat: '27' }], pricesAre: 'gross', paymentMethod: 'átutalás',
+      buyer: { name: 'Kiss Anna', zip: '1011', city: 'Budapest', street: 'Fő utca 1.', email: 'anna@example.com' },
+    })
+    expect(out).toContain('ELŐNÉZET')
+    expect(out).toContain('E-mail a vevőnek: nem')
+    expect(out).toMatch(/--key [\w-]{36} --yes/)
+  })
+
+  it('does not issue with --yes until a key is given', async () => {
+    expect(await run([...ISSUE, '--yes'])).toMatchObject({ exit: 2, calls: [] })
+    const { writes, out, exit } = await run([...ISSUE, '--send-email', '--email', 'a@example.com', '--key', KEY, '--yes'], { 'POST /documents': doc })
+    expect(exit).toBe(0)
+    expect(writes).toEqual([{ route: 'POST /documents', body: expect.objectContaining({ idempotencyKey: KEY, buyer: expect.objectContaining({ sendEmail: true }) }) }])
+    expect(out).toContain('haszno szamlazzhu pdf 7')
+  })
+
+  it.each([
+    ['a lost answer', new TypeError('fetch failed')],
+    ['a server error', Response.json({ error: 'x' }, { status: 503 })],
+  ])('sends it once and keeps the key after %s', async (_name, answer) => {
+    const { writes, err, exit } = await run([...ISSUE, '--key', KEY, '--yes'], { 'POST /documents': answer })
+    expect(writes).toHaveLength(1)
+    expect(exit).toBe(1)
+    expect(err).toContain('ugyanezzel a --key')
+  })
+
+  it.each([['uncertain', 'haszno szamlazzhu refresh 7'], ['refused', 'Biztosan nem készült el']])('is no success when the document is %s', async (status, text) => {
+    const { out, exit } = await run([...ISSUE, '--key', KEY, '--yes'], { 'POST /documents': { ...doc, status, number: null, error: { code: '54', message: 'Nincs e-számla' } } })
+    expect(exit).toBe(1)
+    expect(out).toContain(text)
+  })
+
+  it('takes a file with its own key, and flags go on top', async () => {
+    const file = join(dir, 'x.json')
+    writeFileSync(file, JSON.stringify({ type: 'proforma', buyer: { name: 'A', zip: '1', city: 'B', street: 'C' }, lines: [{ name: 'x', qty: 1, unitPrice: 1, vat: 'AAM' }], pricesAre: 'net', paymentMethod: 'átutalás', idempotencyKey: KEY }))
+    const { writes } = await run(['issue', '--file', file, '--city', 'Pécs', '--yes'], { 'POST /documents': doc })
+    expect(writes[0]!.body).toMatchObject({ type: 'proforma', buyer: { name: 'A', city: 'Pécs' }, idempotencyKey: KEY })
+  })
+
+  it.each([
+    [[...ISSUE, '--net']], [['issue', '--name', 'A']], [['issue', '--file', '/nincs/ilyen.json']], [[...ISSUE, '--type', 'szamla']], [[...ISSUE, '--order-id', '5.7']],
+    [['receipt', '--payment', 'készpénz', '--line', 'Kávé;1;25.000;27']], [['receipt', '--payment', 'készpénz', '--line', 'Kávé;1']], [['receipt', '--payment', 'készpénz', '--line', 'Kávé;1,5;900;27']],
+  ])('refuses bad input before any call: %j', async (args) => {
+    expect(await run(args)).toMatchObject({ exit: 2, calls: [] })
+  })
+
+  it('previews a receipt with whole forints per line', async () => {
+    const args = ['receipt', '--payment', 'készpénz', '--line', 'Kávé;1;1000.4;27', '--line', 'Süti;0.125;800;5', '--json']
+    const { out, writes } = await run(args)
+    expect(JSON.parse(out)).toMatchObject({ dryRun: true, kind: 'receipt', gross: 1100, key: expect.any(String) })
+    expect(writes).toEqual([])
+    expect((await run([...args, '--key', KEY, '--yes'], { 'POST /receipts': { ...doc, kind: 'receipt' } })).writes).toHaveLength(1)
+  })
+})
+
+describe('steps on a document', () => {
+  it.each([
+    [['storno', '7'], ['--key', KEY], 'POST /documents/7/storno', { idempotencyKey: KEY }, doc],
+    [['pay', '7', '--amount', '9980', '--method', 'átutalás', '--date', '2026-12-26'], [], 'POST /documents/7/payments', { additive: true, payments: [{ date: '2026-12-26', method: 'átutalás', amount: 9980 }] }, doc],
+    [['delete-proforma', '7'], [], 'DELETE /documents/7', undefined, { ...doc, kind: 'proforma' }],
+    [['send-receipt', '7', '--email', 'a@example.com'], [], 'POST /documents/7/send', { email: 'a@example.com' }, { ...doc, kind: 'receipt' }],
+  ])('%j: previews, then does it with --yes', async (args, extra, route, body, target) => {
+    const routes = { 'GET /documents/7': target, [route]: target }
+    const seen = await run(args, routes)
+    expect(seen.writes).toEqual([])
+    expect(seen.out).toContain('ELŐNÉZET')
+    expect((await run([...args, ...extra, '--yes'], routes)).writes).toEqual([{ route, ...(body && { body }) }])
+  })
+
+  it('refuses a step that the kind or the state does not allow', async () => {
+    expect((await run(['delete-proforma', '7'])).err).toContain('Csak díjbekérő')
+    expect((await run(['storno', '7'], { 'GET /documents/7': { ...doc, status: 'uncertain' } })).err).toContain('refresh 7')
+  })
+
+  it('warns against recording a payment twice after a lost answer', async () => {
+    const { err, writes } = await run(['pay', '7', '--amount', '1', '--method', 'x', '--date', '2026-12-26', '--yes'], { 'POST /documents/7/payments': Response.json({ error: 'x', code: 'szamlazzhu_payment_unclear' }, { status: 503 }) })
+    expect(writes).toHaveLength(1)
+    expect(err).toContain('refresh 7')
+  })
+})

@@ -44,6 +44,8 @@ export interface HttpOptions {
   idempotencyKey?: string
   /** request timeout ms */
   timeoutMs?: number
+  /** The answer is a file: resolves to a Buffer instead of parsed JSON. */
+  bytes?: true
   /** config-file reader; defaults to ~/.config/haszno/config.json (override in tests) */
   readConfig?: () => HasznoConfig
 }
@@ -96,7 +98,7 @@ export async function request<T>(
   const toolName = currentToolName()
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'Accept': 'application/json',
+    'Accept': opts.bytes ? '*/*' : 'application/json',
     'User-Agent': `haszno-cli/${CLI_VERSION}`,
     ...buildAuthHeader(conn),
     ...(toolName ? { 'X-Haszno-Tool': toolName } : {}),
@@ -167,6 +169,7 @@ export async function request<T>(
 
     // 204 or empty body
     try {
+      if (opts.bytes) return Buffer.from(await response.arrayBuffer()) as T
       const text = await response.text()
       if (!text) return undefined as unknown as T
       return JSON.parse(text) as T
@@ -186,6 +189,10 @@ export async function request<T>(
 
 export function get<T>(path: string, opts: HttpOptions): Promise<T> {
   return request<T>('GET', path, undefined, opts)
+}
+
+export function getFile(path: string, opts: HttpOptions): Promise<Buffer> {
+  return request<Buffer>('GET', path, undefined, { ...opts, bytes: true })
 }
 
 export function post<T>(path: string, body: unknown, opts: HttpOptions): Promise<T> {

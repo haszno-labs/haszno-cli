@@ -4,22 +4,24 @@ import {
   buildAuthHeader,
   del,
   get,
+  getFile,
   isShopToken,
   patch,
   post,
   put,
   request
-} from "./chunk-VIGU6LT3.js";
+} from "./chunk-MWPOMEQV.js";
 import "./chunk-PEKQVHPX.js";
 export {
   SHOP_TOKEN_PREFIX,
   buildAuthHeader,
   del,
   get,
+  getFile,
   isShopToken,
   patch,
   post,
   put,
   request
 };
-//# sourceMappingURL=http-TG456N35.js.map
+//# sourceMappingURL=http-YCRCPGG7.js.map

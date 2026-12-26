@@ -1,0 +1,110 @@
+/** The Számlázz.hu section of the API (/api/shop/szamlazzhu): the answers, and what is typed or read from a file for a document. */
+import { readFileSync } from 'node:fs'
+import { failCli } from './cli-error.js'
+import { wholeFlag } from './numbers.js'
+
+export const SZAMLAZZHU_API = '/api/shop/szamlazzhu'
+export const SZAMLAZZHU_PAGE = 'https://haszno.com/app/fejlesztoknek/szamlazzhu'
+
+export interface SzDocument {
+  id: number; kind: string; status: string; number: string | null; currency: string; net: number | null; gross: number | null; paidAmount: number | null
+  buyerName: string | null; issueDate: string | null; dueDate: string | null; orderNumber: string | null; isTest: boolean | null
+  error: { code: string | null; message: string } | null; refreshedAt: string | null
+  remote?: SzRemote | null
+}
+export interface SzLine { name: string; qty: number; unit: string; unitNet: number; vat: string; net: number; vatAmount: number; gross: number }
+export interface SzAmounts { lines: SzLine[]; net: number; vat: number; gross: number }
+export interface SzRemote extends SzAmounts {
+  kind: string; number: string; issueDate: string; deliveryDate: string | null; dueDate: string | null; paymentMethod: string; currency: string
+  orderNumber: string | null; isTest: boolean; stornoed: boolean | null
+  buyer: { name: string; taxNumber: string | null; email: string | null; address: string } | null
+  payments: { date: string; method: string; amount: number }[]
+}
+export interface SzOverview {
+  connected: boolean; usedForOrders: boolean
+  settings: { eInvoice: boolean; invoicePrefix: string | null; receiptPrefix: string | null; paymentDays: number; language: string }
+  feed: { enabled: boolean; lastAt: string | null }
+  counts: { documents: number; uncertain: number }
+}
+export interface SzFeedItem { id: number; feed: string; number: string | null; partner: string | null; date: string | null; currency: string | null; gross: number | null }
+
+/** What issue, receipt and amounts take. The server checks the values; here only what a flag means is decided. */
+export interface DocumentFlags {
+  file?: string; type?: string; name?: string; zip?: string; city?: string; street?: string; country?: string; taxNumber?: string; email?: string; sendEmail?: boolean
+  line?: string[]; net?: boolean; gross?: boolean; payment?: string; paid?: boolean; issueDate?: string; deliveryDate?: string; due?: string; currency?: string
+  orderNumber?: string; orderId?: string; prefix?: string; note?: string; proforma?: string; prepayment?: string; corrected?: string; key?: string
+}
+type Json = Record<string, unknown>
+const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export function readJsonFile(path: string): Json {
+  let text: string
+  try {
+    text = readFileSync(path === '-' ? 0 : path, 'utf8')
+  } catch {
+    return failCli(`Nem olvasható: ${path === '-' ? 'szabványos bemenet' : path}`, 2)
+  }
+  try {
+    const value: unknown = JSON.parse(text)
+    if (isObject(value)) return value
+  } catch { /* said below */ }
+  return failCli('A fájl nem érvényes JSON-objektum.', 2)
+}
+
+/** Strict: "25.000" is no 25, and "25,5" is no number of JavaScript. */
+export function amountOf(text: string | undefined, what: string): number {
+  if (!/^-?\d+(?:\.\d+)?$/.test(text?.trim() ?? '')) return failCli(`Érvénytelen ${what}: "${text ?? ''}". Számot adj meg, ezres elválasztó nélkül, tizedesponttal, például 1990 vagy 12.5.`, 2)
+  // "25.000" is far more likely twenty-five thousand than twenty-five.
+  if (/^-?[1-9]\d{0,2}\.\d{3}$/.test(text!.trim())) return failCli(`Nem egyértelmű ${what}: "${text}". Ha ezres: ${text!.trim().replace('.', '')}, ha tört: a --file JSON-ban add meg.`, 2)
+  return Number(text)
+}
+
+/** "Megnevezés;mennyiség;egységár;áfa[;egység]". The name may hold a semicolon only in a JSON file. */
+export function lineOf(text: string): Json {
+  const [name, qty, price, vat, unit, ...rest] = text.split(';').map((part) => part.trim())
+  if (!name || !vat || rest.length) return failCli(`Érvénytelen --line: "${text}". Így add meg: "Megnevezés;mennyiség;egységár;áfa", például "Póló;2;4990;27".`, 2)
+  return { name, qty: amountOf(qty, 'mennyiség'), unitPrice: amountOf(price, 'egységár'), vat: vat.replace(/\s*%$/, ''), ...(unit && { unit }) }
+}
+
+const given = (values: Json): Json => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined))
+
+/** The document from the file, with the flags on top of it. `receipt`: it has no buyer. */
+export function documentOf(flags: DocumentFlags, { receipt = false } = {}): { document: Json; key?: string } {
+  const { idempotencyKey, ...file } = flags.file ? readJsonFile(flags.file) : {}
+  if (flags.net && flags.gross) failCli('A --net és a --gross közül csak az egyiket add meg.', 2)
+  const buyer = given({
+    name: flags.name, country: flags.country, zip: flags.zip, city: flags.city, street: flags.street, taxNumber: flags.taxNumber,
+    email: flags.email, sendEmail: flags.sendEmail,
+  })
+  const document: Json = {
+    ...file,
+    ...given({
+      type: flags.type, lines: flags.line?.length ? flags.line.map(lineOf) : undefined, pricesAre: flags.net ? 'net' : flags.gross ? 'gross' : undefined,
+      paymentMethod: flags.payment, paid: flags.paid, issueDate: flags.issueDate, deliveryDate: flags.deliveryDate, dueDate: flags.due, currency: flags.currency,
+      orderNumber: flags.orderNumber, orderId: flags.orderId === undefined ? undefined : wholeFlag(flags.orderId, '--order-id'), prefix: flags.prefix, note: flags.note,
+      proformaNumber: flags.proforma, prepaymentNumber: flags.prepayment, correctedNumber: flags.corrected,
+    }),
+    ...(Object.keys(buyer).length && !receipt ? { buyer: { ...(isObject(file.buyer) ? file.buyer : {}), ...buyer } } : {}),
+  }
+  const own = isObject(document.buyer) ? document.buyer : {}
+  const missing = [
+    ...(receipt ? [] : (['name', 'zip', 'city', 'street'] as const).filter((field) => !own[field]).map((field) => `--${field}`)),
+    ...(Array.isArray(document.lines) && document.lines.length ? [] : ['--line']),
+    // Net or gross is never guessed: it is the difference of the VAT.
+    ...(document.pricesAre || receipt ? [] : ['--net vagy --gross']),
+    ...(document.paymentMethod ? [] : ['--payment']),
+  ]
+  if (missing.length) failCli(`Hiányzik: ${missing.join(', ')} (vagy ugyanez a --file JSON-ban).`, 2)
+  const key = flags.key ?? (typeof idempotencyKey === 'string' ? idempotencyKey : undefined)
+  if (key !== undefined && !/^[\w-]{8,80}$/.test(key)) failCli('Érvénytelen --key: 8–80 betű, szám, kötőjel vagy aláhúzás.', 2)
+  return { document, ...(key && { key }) }
+}
+
+/** A HUF receipt is paid in whole forints, so each line's gross is whole. The API has no preview of a receipt. */
+export function receiptGross(document: Json): number {
+  const unit = (document.currency ?? 'HUF') === 'HUF' ? 1 : 100
+  return (document.lines as Json[]).reduce((sum, { qty, unitPrice, vat }) => {
+    const rate = document.pricesAre === 'net' ? Number(vat) || 0 : 0
+    return sum + Math.round(Number((Number(qty) * Number(unitPrice) * (1 + rate / 100) * unit).toFixed(6)))
+  }, 0) / unit
+}

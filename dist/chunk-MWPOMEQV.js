@@ -86,7 +86,7 @@ function assertSecureUrl(url) {
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.25.1",
+  version: "0.26.0",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -180,7 +180,7 @@ async function request(method, path, body, opts) {
   const toolName = currentToolName();
   const headers = {
     "Content-Type": "application/json",
-    "Accept": "application/json",
+    "Accept": opts.bytes ? "*/*" : "application/json",
     "User-Agent": `haszno-cli/${CLI_VERSION}`,
     ...buildAuthHeader(conn),
     ...toolName ? { "X-Haszno-Tool": toolName } : {},
@@ -238,6 +238,7 @@ async function request(method, path, body, opts) {
       throw error;
     }
     try {
+      if (opts.bytes) return Buffer.from(await response.arrayBuffer());
       const text = await response.text();
       if (!text) return void 0;
       return JSON.parse(text);
@@ -254,6 +255,9 @@ async function request(method, path, body, opts) {
 }
 function get(path, opts) {
   return request("GET", path, void 0, opts);
+}
+function getFile(path, opts) {
+  return request("GET", path, void 0, { ...opts, bytes: true });
 }
 function post(path, body, opts) {
   return request("POST", path, body, opts);
@@ -287,9 +291,10 @@ export {
   buildAuthHeader,
   request,
   get,
+  getFile,
   post,
   put,
   patch,
   del
 };
-//# sourceMappingURL=chunk-VIGU6LT3.js.map
+//# sourceMappingURL=chunk-MWPOMEQV.js.map

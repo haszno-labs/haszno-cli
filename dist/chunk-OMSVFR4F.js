@@ -8,7 +8,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-VIGU6LT3.js";
+} from "./chunk-MWPOMEQV.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -76,6 +76,15 @@ var WORDS = {
   "webshop pages": "weboldal oldal szerkesztes honlap site page",
   "ads campaigns list": "hirdetes kampany google reklam campaign",
   "booking appointments": "foglalas idopont naptar appointment calendar",
+  "szamlazzhu status": "szamlazz szamlazo szamlazas bekotve kapcsolat elotag beallitas invoicing",
+  "szamlazzhu list": "szamlak szamlaim dijbekero nyugta bizonylat kifizetetlen invoices",
+  "szamlazzhu issue": "szamla szamlat dijbekero dijbekerot elolegszamla vegszamla helyesbito szallitolevel kiallitas kiallit invoice proforma",
+  "szamlazzhu receipt": "nyugta nyugtat blokk receipt",
+  "szamlazzhu storno": "sztorno sztornoz sztornozd szamla ervenytelen reverse",
+  "szamlazzhu pay": "szamla kifizettek kifizetve befizetes fizetes paid payment",
+  "szamlazzhu pdf": "szamla letoltes letolt nyomtat download",
+  "szamlazzhu taxpayer": "adoszam ceg cegnev vevo tax company",
+  "szamlazzhu feed": "bejovo szamla szamlak bank tranzakcio incoming",
   "docs search": "dokumentacio leiras fejlesztoi api webhook documentation"
 };
 var LEFT_OUT = /* @__PURE__ */ new Set(["admin", "completion", "help"]);
@@ -1985,7 +1994,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-A3G5E63Q.js");
+    const { runAdsMcp } = await import("./ads-mcp-BSPBWXWR.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2056,4 +2065,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-67XQRX3V.js.map
+//# sourceMappingURL=chunk-OMSVFR4F.js.map

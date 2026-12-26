@@ -36,6 +36,15 @@ export const WORDS: Record<string, string> = {
   'webshop pages': 'weboldal oldal szerkesztes honlap site page',
   'ads campaigns list': 'hirdetes kampany google reklam campaign',
   'booking appointments': 'foglalas idopont naptar appointment calendar',
+  'szamlazzhu status': 'szamlazz szamlazo szamlazas bekotve kapcsolat elotag beallitas invoicing',
+  'szamlazzhu list': 'szamlak szamlaim dijbekero nyugta bizonylat kifizetetlen invoices',
+  'szamlazzhu issue': 'szamla szamlat dijbekero dijbekerot elolegszamla vegszamla helyesbito szallitolevel kiallitas kiallit invoice proforma',
+  'szamlazzhu receipt': 'nyugta nyugtat blokk receipt',
+  'szamlazzhu storno': 'sztorno sztornoz sztornozd szamla ervenytelen reverse',
+  'szamlazzhu pay': 'szamla kifizettek kifizetve befizetes fizetes paid payment',
+  'szamlazzhu pdf': 'szamla letoltes letolt nyomtat download',
+  'szamlazzhu taxpayer': 'adoszam ceg cegnev vevo tax company',
+  'szamlazzhu feed': 'bejovo szamla szamlak bank tranzakcio incoming',
   'docs search': 'dokumentacio leiras fejlesztoi api webhook documentation',
 }
 
