@@ -42,6 +42,8 @@ export interface HttpOptions {
   retry?: false
   /** Sent as Idempotency-Key: the server answers a repeated write without carrying it out again. */
   idempotencyKey?: string
+  /** Leaves out the key and the command name: for public routes that must not know who is asking. */
+  anonymous?: boolean
   /** request timeout ms */
   timeoutMs?: number
   /** config-file reader; defaults to ~/.config/haszno/config.json (override in tests) */
@@ -93,12 +95,12 @@ export async function request<T>(
   const retryDelayMs = opts.retryDelayMs ?? 500
   const timeoutMs = opts.timeoutMs ?? 30_000
 
-  const toolName = currentToolName()
+  const toolName = opts.anonymous ? undefined : currentToolName()
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
     'User-Agent': `haszno-cli/${CLI_VERSION}`,
-    ...buildAuthHeader(conn),
+    ...(opts.anonymous ? {} : buildAuthHeader(conn)),
     ...(toolName ? { 'X-Haszno-Tool': toolName } : {}),
     ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
   }

@@ -87,7 +87,7 @@ function assertSecureUrl(url) {
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.26.0",
+  version: "0.27.0",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -178,12 +178,12 @@ async function request(method, path, body, opts) {
   const maxRetries = opts.retry === false ? 1 : opts.maxRetries ?? 3;
   const retryDelayMs = opts.retryDelayMs ?? 500;
   const timeoutMs = opts.timeoutMs ?? 3e4;
-  const toolName = currentToolName();
+  const toolName = opts.anonymous ? void 0 : currentToolName();
   const headers = {
     "Content-Type": "application/json",
     "Accept": "application/json",
     "User-Agent": `haszno-cli/${CLI_VERSION}`,
-    ...buildAuthHeader(conn),
+    ...opts.anonymous ? {} : buildAuthHeader(conn),
     ...toolName ? { "X-Haszno-Tool": toolName } : {},
     ...opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}
   };
@@ -295,4 +295,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-TU2WX5P2.js.map
+//# sourceMappingURL=chunk-IIIHTNMI.js.map
