@@ -135,7 +135,7 @@ async function tool<T>(name: string, args: Record<string, unknown>, opts: HttpOp
 }
 
 /** A text given inline, as @file, or as - (standard input). */
-function textArg(value: string): string {
+export function textArg(value: string): string {
   const source = value === '-' ? 0 : value.startsWith('@') ? value.slice(1) : null
   if (source === null) return value
   try {

@@ -19,7 +19,7 @@ import {
   searchCommands,
   shellQuote,
   writeCliError
-} from "./chunk-67XQRX3V.js";
+} from "./chunk-IUL7MXQE.js";
 import {
   CLI_VERSION,
   CodedError,
@@ -40,7 +40,7 @@ import {
   request,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-VIGU6LT3.js";
+} from "./chunk-DGVBUQTX.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -2892,8 +2892,8 @@ Haszno AI term\xE9k\xF6tlet lista  |  referencia: ${recs.anchor}  |  r\xE9gi\xF3
 function buildFillKeywordsCommand(rootProgram, client2) {
   return new Command("fill-keywords").description("Hi\xE1nyz\xF3 trendkulcsszavak AI-os felt\xF6lt\xE9se (\xEDr\xE1s \u2014 sz\xFCks\xE9ges --yes)").option("--yes", "meger\u0151s\xEDt\xE9s n\xE9lk\xFCl fut le").action(async (opts) => {
     const json = isJson(rootProgram);
-    const confirmed = opts.yes ? true : json ? false : process.stdin.isTTY === true && await confirm("Kulcssz\xF3friss\xEDt\xE9s elind\xEDt\xE1sa AI-jal? Ez val\xF3di API-h\xEDv\xE1st kezdem\xE9nyez.");
-    if (!confirmed) {
+    const confirmed2 = opts.yes ? true : json ? false : process.stdin.isTTY === true && await confirm("Kulcssz\xF3friss\xEDt\xE9s elind\xEDt\xE1sa AI-jal? Ez val\xF3di API-h\xEDv\xE1st kezdem\xE9nyez.");
+    if (!confirmed2) {
       declined(json, !json && process.stdin.isTTY === true);
       exitCli(0);
     }
@@ -3093,11 +3093,11 @@ function registerFeedsCommands(program2, client2) {
     }
   ).option("--file <path>", "Feed f\xE1jl el\xE9r\xE9si \xFAtja (alap\xE9rtelmezett: stdin)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(
     async (opts, cmd) => {
-      const confirmed = await requireConfirm(
+      const confirmed2 = await requireConfirm(
         Boolean(opts.yes),
         `Import\xE1lja a(z) ${opts.supplier} azonos\xEDt\xF3j\xFA sz\xE1ll\xEDt\xF3 feedj\xE9t (${opts.format})?`
       );
-      if (!confirmed) return;
+      if (!confirmed2) return;
       let content;
       try {
         content = await readContent(opts.file);
@@ -3122,11 +3122,11 @@ function registerFeedsCommands(program2, client2) {
     }
   );
   feeds.command("import-market").description("Piaci \xF6sszehasonl\xEDt\xF3 \xE1rakat import\xE1l CSV-b\u0151l").option("--file <path>", "CSV f\xE1jl el\xE9r\xE9si \xFAtja (alap\xE9rtelmezett: stdin)").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (opts, cmd) => {
-    const confirmed = await requireConfirm(
+    const confirmed2 = await requireConfirm(
       Boolean(opts.yes),
       "Import\xE1lja a piaci \xE1rakat?"
     );
-    if (!confirmed) return;
+    if (!confirmed2) return;
     let content;
     try {
       content = await readContent(opts.file);
@@ -4145,7 +4145,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-TG456N35.js");
+        const { post: httpPost } = await import("./http-PVXMI3ZS.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -4249,12 +4249,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
-    const { isShopToken: isShopToken2 } = await import("./http-TG456N35.js");
+    const { isShopToken: isShopToken2 } = await import("./http-PVXMI3ZS.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-TG456N35.js");
+        const { get: httpGet } = await import("./http-PVXMI3ZS.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson4(me);
@@ -4432,7 +4432,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-TG456N35.js");
+      const { get: httpGet } = await import("./http-PVXMI3ZS.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(me);
@@ -4631,7 +4631,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-TG456N35.js");
+      const { get: httpGet } = await import("./http-PVXMI3ZS.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(items);
@@ -4674,7 +4674,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-TG456N35.js");
+      const { del: httpDel } = await import("./http-PVXMI3ZS.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson4(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -9326,14 +9326,14 @@ function wrap(text, width) {
   const lines = [];
   for (const paragraph of sanitize(text, true).split("\n")) {
     let line = "";
-    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+    for (const word2 of paragraph.split(/\s+/).filter(Boolean)) {
       const sep2 = line ? " " : "";
-      if (visibleWidth(line + sep2 + word) <= width) {
-        line += sep2 + word;
+      if (visibleWidth(line + sep2 + word2) <= width) {
+        line += sep2 + word2;
         continue;
       }
       if (line) lines.push(line);
-      let piece = word;
+      let piece = word2;
       while (visibleWidth(piece) > width) {
         let head = "";
         for (const ch of piece) {
@@ -11456,23 +11456,23 @@ var LOGIN_HINT = "A Higgsfield CLI nincs bejelentkezve. Futtasd: higgsfield auth
 var NO_CREDITS = "A Higgsfield-fi\xF3kodban nincs kredit (0). A vide\xF3gener\xE1l\xE1shoz Higgsfield-el\u0151fizet\xE9s kell: https://higgsfield.ai";
 var MissingBinaryError = class extends Error {
 };
-function resolveWindowsHiggsfield(env, existsSync7) {
+function resolveWindowsHiggsfield(env, existsSync8) {
   const allowCmdShim = (env.PATHEXT ?? ".CMD").split(";").some((ext) => ext.trim().toLowerCase() === ".cmd");
   for (const dir of (env.PATH ?? env.Path ?? "").split(";")) {
     const value = dir.trim().replace(/^"(.*)"$/, "$1");
     if (!value) continue;
     const prefix = path.win32.resolve(value);
     const shim = path.win32.join(prefix, "higgsfield");
-    if (existsSync7(`${shim}.exe`)) return { exe: `${shim}.exe` };
-    if (!existsSync7(shim) && !(allowCmdShim && existsSync7(`${shim}.cmd`))) continue;
+    if (existsSync8(`${shim}.exe`)) return { exe: `${shim}.exe` };
+    if (!existsSync8(shim) && !(allowCmdShim && existsSync8(`${shim}.cmd`))) continue;
     const entry = path.win32.join(prefix, "node_modules", "@higgsfield", "cli", "bin", "higgsfield.js");
-    if (existsSync7(entry)) return { entry };
+    if (existsSync8(entry)) return { entry };
   }
   return void 0;
 }
-function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync7 = fs.existsSync } = {}) {
+function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync8 = fs.existsSync } = {}) {
   return async (args, opts = {}) => {
-    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync7) : void 0;
+    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync8) : void 0;
     const entry = win?.entry;
     if (platform === "win32" && !win) {
       throw new PrereqError("A Higgsfield CLI Windows-ind\xEDt\xF3f\xE1jlja (higgsfield.js) nem tal\xE1lhat\xF3. Ellen\u0151rizd a PATH be\xE1ll\xEDt\xE1s\xE1t, vagy telep\xEDtsd \xFAjra: npm i -g @higgsfield/cli");
@@ -11711,6 +11711,7 @@ var examples = [
   { command: "haszno products list --json", description: "List\xE1zd a saj\xE1t bolt term\xE9keit." },
   { command: "haszno shop search ker\xE9kp\xE1r", description: "Keress a piact\xE9ri hirdet\xE9sek k\xF6z\xF6tt." },
   { command: "haszno account doctor --json", description: "Ellen\u0151rizd az API-t, a hiteles\xEDt\xE9st \xE9s az MCP-kapcsolatot." },
+  { command: "haszno mailer status", description: "Lev\xE9lk\xFCld\xE9s a saj\xE1t domainedr\u0151l, a Resend helyett." },
   { command: "haszno docs search webhook", description: "Keress a fejleszt\u0151i dokument\xE1ci\xF3ban (bejelentkez\xE9s n\xE9lk\xFCl)." },
   { command: "haszno preview", description: "K\xE9rj nyilv\xE1nos linket a helyben fut\xF3 alkalmaz\xE1sodhoz." },
   { command: "haszno ads --help", description: "Google Ads kamp\xE1nyok be\xE1ll\xEDt\xE1sa \xE9s kezel\xE9se (helyi hiteles\xEDt\xE9ssel)." },
@@ -11955,7 +11956,7 @@ async function search(query, lang, limit, cache) {
     const { intro, blocks } = split(await loadMarkdown(lang, page, cache), page.sections);
     const parts = [
       { text: plainText(intro) },
-      ...blocks.map((block) => ({ section: block, text: plainText(block.own) }))
+      ...blocks.map((block2) => ({ section: block2, text: plainText(block2.own) }))
     ];
     return parts.map(({ section, text }) => {
       const title = fold(page.title);
@@ -12004,17 +12005,17 @@ async function readPage(slug, anchor, lang, cache) {
   const markdown = await loadMarkdown(lang, page, cache);
   const id = anchor?.replace(/^#/, "");
   const blocks = id === void 0 ? [] : split(markdown, page.sections).blocks;
-  const block = blocks.find((b) => b.id === id);
-  if (id !== void 0 && !block) {
+  const block2 = blocks.find((b) => b.id === id);
+  if (id !== void 0 && !block2) {
     throw new DocsError(`Ismeretlen szakasz: ${oneLine(id)} (${page.slug}). \xC9rv\xE9nyes szakaszok: ${oneLine(blocks.map((b) => b.id).join(", "))}`, true);
   }
   return {
     lang,
     page: page.slug,
-    section: block?.id ?? null,
-    title: block?.title ?? page.title,
-    url: block?.url ?? page.html,
-    markdown: block?.markdown ?? markdown
+    section: block2?.id ?? null,
+    title: block2?.title ?? page.title,
+    url: block2?.url ?? page.html,
+    markdown: block2?.markdown ?? markdown
   };
 }
 var langOption = () => new Option4("--lang <lang>", "a dokument\xE1ci\xF3 nyelve").choices(LANGS).default("hu");
@@ -12086,8 +12087,320 @@ function registerDocsCommands(program2, { fetch: fetchFn, cacheDir = defaultDocs
   }, ({ url, opened }) => opened ? `Megnyitva: ${url}` : url));
 }
 
-// src/commands/data.ts
+// src/commands/mailer.ts
 import { randomUUID as randomUUID3 } from "crypto";
+import { existsSync as existsSync6, readFileSync as readFileSync18, writeFileSync as writeFileSync10 } from "fs";
+import { Option as Option5 } from "commander";
+
+// src/client/mailer.ts
+import { readFileSync as readFileSync17 } from "fs";
+import { basename } from "path";
+var MAX_LETTER_BYTES = 4e6;
+function addresses(values, flag, json) {
+  if (!values) return void 0;
+  const list = values.flatMap((value) => value.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)).map((value) => value.trim()).filter(Boolean);
+  const wrong = list.find((value) => !/^[^\s@<>]+@[^\s@<>]+$|<[^\s@<>]+@[^\s@<>]+>$/.test(value));
+  if (!list.length || wrong !== void 0) {
+    failCli(`\xC9rv\xE9nytelen e-mail-c\xEDm (${flag}): "${wrong ?? ""}". \xCDgy add meg: anna@bolt.hu vagy "Kiss Anna <anna@bolt.hu>".`, 2, { json });
+  }
+  return list;
+}
+function attachments(files, json) {
+  return files?.map((file) => {
+    try {
+      return { filename: basename(file), content: readFileSync17(file).toString("base64") };
+    } catch {
+      return failCli(`Nem olvashat\xF3 mell\xE9klet: ${file}`, 2, { json });
+    }
+  });
+}
+function checkSize(letter, json) {
+  if (Buffer.byteLength(JSON.stringify(letter)) > MAX_LETTER_BYTES) {
+    failCli("A lev\xE9l t\xFAl nagy: a sz\xF6veg \xE9s a mell\xE9kletek egy\xFCtt legfeljebb kb. 3 MB lehetnek.", 2, { json, hint: "Tedd fel a f\xE1jlt valahov\xE1, \xE9s a lev\xE9lbe a linkj\xE9t \xEDrd." });
+  }
+}
+function sendTime(value, json) {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/.exec(value.trim());
+  const at = parts ? new Date(value.trim()) : void 0;
+  const realDay = parts && Number(parts[3]) <= new Date(Date.UTC(Number(parts[1]), Number(parts[2]), 0)).getUTCDate();
+  if (!at || !realDay || Number.isNaN(at.getTime())) {
+    return failCli(`\xC9rv\xE9nytelen --at id\u0151pont: "${value}". P\xE9lda: 2027-01-15T09:00 (helyi id\u0151) vagy 2027-01-15T08:00:00Z.`, 2, { json });
+  }
+  if (at.getTime() <= Date.now()) return failCli(`A --at id\u0151pont m\xE1r elm\xFAlt: ${value}`, 2, { json });
+  return at.toISOString();
+}
+function withBaseUrl(env, url) {
+  const line = /^([ \t]*(?:export[ \t]+)?)RESEND_BASE_URL[ \t]*=.*$/gm;
+  const next = env.replace(line, (_all, before) => `${before}RESEND_BASE_URL=${url}`);
+  if (env.search(line) >= 0) return next;
+  return `${env}${env && !env.endsWith("\n") ? "\n" : ""}RESEND_BASE_URL=${url}
+`;
+}
+
+// src/commands/mailer.ts
+var BASE = "/api/mailer";
+var KEYS_PAGE = "https://haszno.com/app/api-kulcsok";
+var EVENTS = {
+  queued: "sorban \xE1ll",
+  scheduled: "\xFCtemezve",
+  sent: "elk\xFCldve",
+  delivered: "k\xE9zbes\xEDtve",
+  opened: "megnyitva",
+  clicked: "kattintottak rajta",
+  bounced: "visszapattant",
+  complained: "spamnek jel\xF6lt\xE9k",
+  failed: "sikertelen",
+  suppressed: "letiltott c\xEDmzett",
+  cancelled: "visszavonva"
+};
+var STATUS2 = {
+  verified: "rendben",
+  pending: "ellen\u0151rz\xE9s alatt",
+  failed: "hib\xE1s",
+  not_started: "m\xE9g nincs be\xE1ll\xEDtva",
+  enabled: "bekapcsolva",
+  disabled: "kikapcsolva"
+};
+var word = (words2, value) => Object.hasOwn(words2, value) ? words2[value] : clean(value);
+function when(value) {
+  const at = new Date(value ?? NaN);
+  return Number.isNaN(at.getTime()) ? "\u2013" : localDateTime(at);
+}
+var block = (text, max = 5e3) => cut(text, max).split(/\r?\n/).map((line) => `  ${clean(line)}`);
+function idPath(kind, id, cmd, rest = "") {
+  if (!/^[\w-]+$/.test(id)) failCli(`\xC9rv\xE9nytelen azonos\xEDt\xF3: "${id}". Az azonos\xEDt\xF3k: haszno mailer ${kind} list`, 2, { json: wantsJson(cmd) });
+  return `${BASE}/${kind}/${id}${rest}`;
+}
+async function confirmed(yes, question, json) {
+  if (yes || isTTY() && await askConfirm6(await question())) return true;
+  declined(json);
+  return false;
+}
+function statusLines(o) {
+  const { usage: u, domains: d } = o;
+  if (!o.ready) return ["A Haszno Mailer most nem \xE9rhet\u0151 el. Pr\xF3b\xE1ld k\xE9s\u0151bb."];
+  return [
+    `Haszno Mailer: ${o.active ? "bekapcsolva" : "m\xE9g nem haszn\xE1lod, az els\u0151 domainnel bekapcsol"}`,
+    `Domainek:   ${d.total}, ebb\u0151l k\xFCld\xE9sre k\xE9sz: ${d.verified}`,
+    `E h\xF3napban: ${whole(u.month_recipients)} c\xEDmzett, az ingyenes ${whole(u.free_per_month)} c\xEDmzettb\u0151l maradt ${whole(u.free_left)}`,
+    `Ma:         ${whole(u.today_recipients)} c\xEDmzett (naponta legfeljebb ${whole(u.free_per_day)} ingyenes)`,
+    `Egyenleg:   ${whole(o.balance_credits)} kredit; e h\xF3napban a Mailer ${whole(u.credits_this_month)} kreditet haszn\xE1lt (az ingyenes felett ${whole(o.credits_per_recipient)} kredit c\xEDmzettenk\xE9nt)`,
+    ...d.total ? [] : ["", "Els\u0151 l\xE9p\xE9s: haszno mailer domains add <domain>"]
+  ];
+}
+function recordTable(records) {
+  const [head, line, ...rows2] = table(["T\xEDpus", "N\xE9v", "Priorit\xE1s", "Sz\xFCks\xE9ges", "\xC1llapot", "\xC9rt\xE9k"], records.map((r) => [
+    clean(r.type),
+    clean(r.name),
+    r.priority == null ? "" : String(r.priority),
+    r.recommended ? "aj\xE1nlott" : "igen",
+    word(STATUS2, r.status),
+    clean(r.value)
+  ]));
+  return [head, line.slice(0, 100), ...rows2];
+}
+function domainLines(d) {
+  const id = clean(d.id);
+  return [
+    `${clean(d.name)}: ${word(STATUS2, d.status)}  (azonos\xEDt\xF3: ${id})`,
+    ...d.records?.length ? ["", ...recordTable(d.records)] : [],
+    ...d.status === "verified" ? [] : ["", "Vedd fel ezeket a DNS-rekordokat a domain szolg\xE1ltat\xF3j\xE1n\xE1l, majd:", `haszno mailer domains verify ${id}`]
+  ];
+}
+var COUNTS = [
+  ["sent", "Elk\xFCldve"],
+  ["delivered", "K\xE9zbes\xEDtve"],
+  ["opened", "Megnyitva"],
+  ["clicked", "Kattint\xE1s"],
+  ["bounced", "Visszapattant"],
+  ["complained", "Spam"]
+];
+function letterLines(letter) {
+  return [
+    `Felad\xF3:     ${clean(letter.from)}`,
+    `C\xEDmzett:    ${letter.to.map(clean).join(", ")}`,
+    ...letter.cc ? [`M\xE1solat:    ${letter.cc.map(clean).join(", ")}`] : [],
+    ...letter.bcc ? [`Titkos:     ${letter.bcc.map(clean).join(", ")}`] : [],
+    ...letter.reply_to ? [`V\xE1laszc\xEDm:  ${letter.reply_to.map(clean).join(", ")}`] : [],
+    `T\xE1rgy:      ${clean(letter.subject)}`,
+    ...letter.scheduled_at ? [`Kik\xFCld\xE9s:   ${when(letter.scheduled_at)} (helyi id\u0151)`] : [],
+    ...(letter.attachments ?? []).map((a) => `Mell\xE9klet:  ${clean(a.filename)} (${whole(Buffer.byteLength(a.content, "base64") / 1024)} kB)`),
+    ...letter.html === void 0 ? [] : [`HTML:       ${whole(letter.html.length)} karakter`],
+    ...letter.text === void 0 ? [] : ["Sz\xF6veg:", ...block(letter.text, 1500)]
+  ];
+}
+function letterOf(o, json) {
+  if (!o.subject.trim()) failCli("A --subject nem lehet \xFCres.", 2, { json });
+  if (o.html === "-" && o.text === "-") failCli("A szabv\xE1nyos bemenet csak egy helyre kell: --html - vagy --text -", 2, { json });
+  const letter = {
+    from: addresses([o.from], "--from", json).join(", "),
+    to: addresses(o.to, "--to", json),
+    cc: addresses(o.cc, "--cc", json),
+    bcc: addresses(o.bcc, "--bcc", json),
+    reply_to: addresses(o.replyTo, "--reply-to", json),
+    subject: o.subject.trim(),
+    html: o.html === void 0 ? void 0 : textArg(o.html),
+    text: o.text === void 0 ? void 0 : textArg(o.text),
+    attachments: attachments(o.attach, json),
+    scheduled_at: o.at === void 0 ? void 0 : sendTime(o.at, json)
+  };
+  if (!letter.html?.trim() && !letter.text?.trim()) failCli("A lev\xE9lnek nincs sz\xF6vege: add meg a --text vagy a --html kapcsol\xF3t.", 2, { json });
+  checkSize(letter, json);
+  return letter;
+}
+function registerSend(mailer, opts) {
+  mailer.command("send").description("Lev\xE9l k\xFCld\xE9se. K\xFCld\xE9s el\u0151tt megk\xE9rdez; k\xE9rd\xE9s n\xE9lk\xFCl: --yes, csak el\u0151n\xE9zet: --dry-run").requiredOption("--from <c\xEDm>", 'felad\xF3 egy ellen\u0151rz\xF6tt domainr\u0151l, pl. "Bolt <info@bolt.hu>"').requiredOption("--to <c\xEDm...>", "c\xEDmzett; t\xF6bb is lehet, ism\xE9telve vagy vessz\u0151vel").requiredOption("--subject <t\xE1rgy>", "a lev\xE9l t\xE1rgya").option("--html <html>", "HTML-tartalom: sz\xF6veg, @f\xE1jl vagy - (szabv\xE1nyos bemenet)").option("--text <sz\xF6veg>", "sz\xF6veges tartalom: sz\xF6veg, @f\xE1jl vagy - (szabv\xE1nyos bemenet)").option("--cc <c\xEDm...>", "m\xE1solatot kap").option("--bcc <c\xEDm...>", "titkos m\xE1solatot kap").option("--reply-to <c\xEDm...>", "ide \xE9rkezik a v\xE1lasz").option("--attach <f\xE1jl...>", "mell\xE9klet; \xF6sszesen kb. 3 MB").option("--at <id\u0151>", "k\xE9s\u0151bbi kik\xFCld\xE9s, pl. 2027-01-15T09:00 (helyi id\u0151) vagy 2027-01-15T08:00:00Z").option("--idempotency-key <kulcs>", "ugyanazzal a kulccsal a lev\xE9l csak egyszer megy ki (alapb\xF3l minden fut\xE1s \xFAjat kap)").option("--dry-run", "csak el\u0151n\xE9zet, nem k\xFCldi el").option("--yes", "k\xFCld\xE9s k\xE9rd\xE9s n\xE9lk\xFCl").action(async (o, cmd) => {
+    const json = wantsJson(cmd);
+    if (o.idempotencyKey !== void 0 && !/^[\x21-\x7e]{1,200}$/.test(o.idempotencyKey)) {
+      failCli("Az --idempotency-key 1\u2013200 \xE9kezet \xE9s sz\xF3k\xF6z n\xE9lk\xFCli karakter lehet.", 2, { json });
+    }
+    const letter = letterOf(o, json);
+    if (o.dryRun) {
+      const files = letter.attachments?.map((a) => ({ filename: a.filename, bytes: Buffer.byteLength(a.content, "base64") }));
+      return json ? printJson3({ dryRun: true, ...letter, ...files && { attachments: files } }) : printLines(["EL\u0150N\xC9ZET, nem k\xFCldt\xFCnk el semmit.", "", ...letterLines(letter)]);
+    }
+    requireLogin(opts, json);
+    if (!await confirmed(o.yes, () => `${letterLines(letter).join("\n")}
+
+Elk\xFCld\xF6d?`, json)) return;
+    const idempotencyKey = o.idempotencyKey ?? randomUUID3();
+    const recipients = letter.to.length + (letter.cc?.length ?? 0) + (letter.bcc?.length ?? 0);
+    await answer(cmd, opts, () => post(`${BASE}/emails`, letter, { ...opts, idempotencyKey }), ({ id }) => [
+      letter.scheduled_at ? `\xDCtemezve, ${recipients} c\xEDmzettnek megy ki ekkor: ${when(letter.scheduled_at)}` : `Elk\xFCldve ${recipients} c\xEDmzettnek.`,
+      `Azonos\xEDt\xF3: ${clean(id)}`,
+      `Mi lett vele: haszno mailer emails get ${clean(id)}`
+    ], (error) => {
+      if (error instanceof HasznoApiError && error.status < 500 && error.code !== "idempotency_in_progress") return void 0;
+      return `Hogy biztosan ne menjen ki k\xE9tszer, 24 \xF3r\xE1n bel\xFCl futtasd \xFAjra ugyanezt ezzel: --idempotency-key ${idempotencyKey}`;
+    });
+  });
+}
+function registerEmails(mailer, opts) {
+  const emails = mailer.command("emails").description("Az elk\xFCld\xF6tt \xE9s \xFCtemezett levelek");
+  emails.command("list").description("A levelek, a leg\xFAjabb el\xF6l").option("--page <n>", "oldalsz\xE1m", "1").action((o, cmd) => {
+    const page = parseWhole(o.page);
+    if (!(page >= 1)) failCli(`\xC9rv\xE9nytelen --page \xE9rt\xE9k: "${o.page}".`, 2, { json: wantsJson(cmd) });
+    return answer(cmd, opts, () => get(`${BASE}/emails?page=${page}`, opts), ({ data, total, page_size }) => data.length ? [
+      ...table(["Id\u0151", "\xC1llapot", "C\xEDmzett", "T\xE1rgy", "Azonos\xEDt\xF3"], data.map((e) => [
+        when(e.created_at),
+        word(EVENTS, e.last_event),
+        cut(e.to.map(clean).join(", "), 40),
+        cut(clean(e.subject), 50),
+        clean(e.id)
+      ])),
+      "",
+      `\xD6sszesen ${whole(total)} lev\xE9l.${page * page_size < total ? ` K\xF6vetkez\u0151 oldal: haszno mailer emails list --page ${page + 1}` : ""}`
+    ] : [total ? `Ezen az oldalon m\xE1r nincs lev\xE9l (\xF6sszesen ${whole(total)}).` : "M\xE9g nem k\xFCldt\xE9l levelet."]);
+  });
+  emails.command("get <id>").description("Egy lev\xE9l tartalma \xE9s t\xF6rt\xE9nete").action((id, _o, cmd) => {
+    const path2 = idPath("emails", id, cmd);
+    return answer(cmd, opts, () => get(path2, opts), (e) => [
+      `\xC1llapot:    ${word(EVENTS, e.last_event)}`,
+      `Felad\xF3:     ${clean(e.from)}`,
+      `C\xEDmzett:    ${e.to.map(clean).join(", ")}`,
+      `T\xE1rgy:      ${clean(e.subject)}`,
+      `L\xE9trehozva: ${when(e.created_at)}`,
+      ...e.events?.length ? ["", "T\xF6rt\xE9net:", ...e.events.map((v) => `  ${when(v.at)}  ${word(EVENTS, v.status)}${v.reason ? `: ${clean(v.reason)}` : ""}`)] : [],
+      ...e.text ? ["", "Sz\xF6veg:", ...block(e.text)] : [],
+      ...e.html ? ["", `HTML: ${whole(e.html.length)} karakter, a teljes tartalom: --json`] : []
+    ]);
+  });
+  emails.command("cancel <id>").description("Egy \xFCtemezett lev\xE9l visszavon\xE1sa").action((id, _o, cmd) => {
+    const path2 = idPath("emails", id, cmd, "/cancel");
+    return answer(cmd, opts, () => post(path2, {}, opts), () => ["Visszavonva, a lev\xE9l nem megy ki."]);
+  });
+  emails.command("reschedule <id>").description("Egy \xFCtemezett lev\xE9l \xFAj id\u0151pontja").requiredOption("--at <id\u0151>", "pl. 2027-01-15T09:00 (helyi id\u0151) vagy 2027-01-15T08:00:00Z").action((id, o, cmd) => {
+    const path2 = idPath("emails", id, cmd);
+    const scheduled_at = sendTime(o.at, wantsJson(cmd));
+    return answer(cmd, opts, () => patch(path2, { scheduled_at }, opts), () => [`\xDAj id\u0151pont: ${when(scheduled_at)} (helyi id\u0151)`]);
+  });
+}
+function registerDomains(mailer, opts) {
+  const domains = mailer.command("domains").description("A domainek, amelyekr\u0151l k\xFCldesz, \xE9s a DNS-rekordjaik");
+  domains.command("list").description("A domainek \xE9s az \xE1llapotuk").action((_o, cmd) => answer(cmd, opts, () => get(`${BASE}/domains`, opts), ({ data }) => data.length ? table(["Domain", "\xC1llapot", "Azonos\xEDt\xF3"], data.map((d) => [clean(d.name), word(STATUS2, d.status), clean(d.id)])) : ["M\xE9g nincs domained. Hozz\xE1ad\xE1s: haszno mailer domains add <domain>"]));
+  domains.command("add <name>").description("Domain hozz\xE1ad\xE1sa; ki\xEDrja a be\xE1ll\xEDtand\xF3 DNS-rekordokat").action((name, _o, cmd) => answer(cmd, opts, () => post(`${BASE}/domains`, { name: name.trim() }, opts), domainLines));
+  domains.command("get <id>").description("Egy domain \xE1llapota \xE9s DNS-rekordjai").action((id, _o, cmd) => {
+    const path2 = idPath("domains", id, cmd);
+    return answer(cmd, opts, () => get(path2, opts), domainLines);
+  });
+  domains.command("verify <id>").description("A DNS-rekordok ellen\u0151rz\xE9se most").action((id, _o, cmd) => {
+    const path2 = idPath("domains", id, cmd);
+    return answer(cmd, opts, async () => {
+      await post(`${path2}/verify`, {}, opts);
+      return get(path2, opts);
+    }, domainLines);
+  });
+  domains.command("delete <id>").description("Domain t\xF6rl\xE9se; megk\xE9rdez, k\xE9rd\xE9s n\xE9lk\xFCl: --yes").option("--yes", "t\xF6rl\xE9s k\xE9rd\xE9s n\xE9lk\xFCl").action(async (id, o, cmd) => {
+    const path2 = idPath("domains", id, cmd);
+    requireLogin(opts, wantsJson(cmd));
+    const question = async () => `T\xF6rl\xF6d ezt a domaint: ${clean((await get(path2, opts)).name)}? Ut\xE1na nem k\xFCldhetsz r\xF3la levelet, postafi\xF3kb\xF3l sem.`;
+    if (!await confirmed(o.yes, question, wantsJson(cmd))) return;
+    await answer(cmd, opts, () => del(path2, opts), () => ["A domain t\xF6r\xF6lve."]);
+  });
+}
+function registerWebhooks(mailer, opts) {
+  const webhooks = mailer.command("webhooks").description("\xC9rtes\xEDt\xE9s a saj\xE1t szerverednek a levelek sors\xE1r\xF3l");
+  webhooks.command("list").description("A webhookok \xE9s az \xE1llapotuk").action((_o, cmd) => answer(cmd, opts, () => get(`${BASE}/webhooks`, opts), ({ data }) => data.length ? table(["C\xEDm", "Esem\xE9nyek", "\xC1llapot", "Utols\xF3 siker", "Hib\xE1k", "Azonos\xEDt\xF3"], data.map((w) => [
+    clean(w.endpoint),
+    w.events.map(clean).join(", "),
+    word(STATUS2, w.status),
+    when(w.last_success_at),
+    String(w.failures ?? 0),
+    clean(w.id)
+  ])) : ["M\xE9g nincs webhookod. Hozz\xE1ad\xE1s: haszno mailer webhooks add <url> --events email.delivered,email.bounced"]));
+  webhooks.command("add <url>").description("\xDAj webhook; az al\xE1\xEDr\xF3 titkot csak most mutatja meg").requiredOption("--events <lista>", "esem\xE9nyek vessz\u0151vel, pl. email.delivered,email.bounced").action((endpoint, o, cmd) => {
+    const json = wantsJson(cmd);
+    if (!/^https:\/\/\S+$/i.test(endpoint)) failCli("A webhook c\xEDme https:// kezdet\u0171 legyen.", 2, { json });
+    const events = o.events.split(",").map((event) => event.trim()).filter(Boolean);
+    if (!events.length) failCli("Adj meg legal\xE1bb egy esem\xE9nyt, pl. --events email.delivered", 2, { json });
+    return answer(cmd, opts, () => post(`${BASE}/webhooks`, { endpoint, events }, opts), (w) => [
+      `L\xE9trej\xF6tt: ${clean(w.endpoint)}`,
+      `Azonos\xEDt\xF3: ${clean(w.id)}`,
+      ...w.signing_secret ? [`Al\xE1\xEDr\xF3 titok: ${clean(w.signing_secret)}`, "A titok k\xE9s\u0151bb nem olvashat\xF3 ki, most mentsd el."] : [],
+      `Pr\xF3ba: haszno mailer webhooks test ${clean(w.id)}`
+    ]);
+  });
+  webhooks.command("test <id>").description("Pr\xF3bah\xEDv\xE1s a webhook c\xEDm\xE9re").action((id, _o, cmd) => {
+    const path2 = idPath("webhooks", id, cmd);
+    return answer(cmd, opts, () => post(`${path2}/test`, {}, opts), () => ["A pr\xF3bah\xEDv\xE1s elindult.", `Az eredm\xE9nye: haszno api get ${path2}/calls`]);
+  });
+  webhooks.command("delete <id>").description("Webhook t\xF6rl\xE9se; megk\xE9rdez, k\xE9rd\xE9s n\xE9lk\xFCl: --yes").option("--yes", "t\xF6rl\xE9s k\xE9rd\xE9s n\xE9lk\xFCl").action(async (id, o, cmd) => {
+    const path2 = idPath("webhooks", id, cmd);
+    requireLogin(opts, wantsJson(cmd));
+    if (!await confirmed(o.yes, () => `T\xF6rl\xF6d a webhookot (${id})?`, wantsJson(cmd))) return;
+    await answer(cmd, opts, () => del(path2, opts), () => ["A webhook t\xF6r\xF6lve."]);
+  });
+}
+function registerMailerCommands(program2, opts) {
+  const mailer = program2.command("mailer").description("Haszno Mailer: lev\xE9lk\xFCld\xE9s a saj\xE1t domainedr\u0151l, a Resend helyett (API \xE9s resend csomag)");
+  mailer.command("status").description("Domainek, felhaszn\xE1l\xE1s \xE9s egyenleg").action((_o, cmd) => answer(cmd, opts, () => get(`${BASE}/overview`, opts), statusLines));
+  registerSend(mailer, opts);
+  registerEmails(mailer, opts);
+  registerDomains(mailer, opts);
+  registerWebhooks(mailer, opts);
+  mailer.command("stats").description("K\xE9zbes\xEDt\xE9s, megnyit\xE1s \xE9s visszapattan\xE1s naponta").addOption(new Option5("--days <n>", "id\u0151szak napokban").choices(["7", "30"]).default("7")).action((o, cmd) => answer(cmd, opts, () => get(`${BASE}/stats?days=${o.days}`, opts), ({ totals, series }) => table(["Nap", ...COUNTS.map(([, name]) => name)], [
+    ...series.map((day) => [clean(day.date), ...COUNTS.map(([key]) => whole(day[key]))]),
+    ["\xD6sszesen", ...COUNTS.map(([key]) => whole(totals[key]))]
+  ])));
+  mailer.command("env").description("A resend csomagot haszn\xE1l\xF3 projekt be\xE1ll\xEDt\xE1sa: RESEND_BASE_URL. A kulcsot sosem \xEDrja ki").option("--write <f\xE1jl>", "be\xEDrja a RESEND_BASE_URL sort ebbe a f\xE1jlba, pl. .env").action((o, cmd) => {
+    const json = wantsJson(cmd);
+    const url = `${resolveConnection(opts, process.env, opts.readConfig).baseUrl}${BASE}`;
+    assertSecureUrl(url);
+    if (o.write !== void 0) {
+      try {
+        writeFileSync10(o.write, withBaseUrl(existsSync6(o.write) ? readFileSync18(o.write, "utf8") : "", url), { mode: 384 });
+      } catch {
+        failCli(`Nem \xEDrhat\xF3: ${o.write}`, 1, { json });
+      }
+    }
+    if (json) return printJson3({ RESEND_BASE_URL: url, written: o.write ?? null, api_key: { variable: "RESEND_API_KEY", where: KEYS_PAGE } });
+    const key = `RESEND_API_KEY: a Haszno API-kulcsod (nem a Resend kulcsa). Itt k\xE9sz\xEDts egyet a Mailer ter\xFClethez: ${KEYS_PAGE}`;
+    printLines(o.write === void 0 ? [`RESEND_BASE_URL=${url}`, `# ${key}`] : [`Be\xEDrva ide: ${o.write}`, `RESEND_BASE_URL=${url}`, key]);
+  });
+}
+
+// src/commands/data.ts
+import { randomUUID as randomUUID4 } from "crypto";
 function barcodes(values, max, json) {
   const list = values.flatMap((v) => v.split(/[\s,;]+/)).filter(Boolean);
   if (!list.length || list.length > max) {
@@ -12340,7 +12653,7 @@ function registerTaskCommands(data, httpOpts) {
     const seconds = Number(wholeNumber2(options2.timeout, "timeout", 1, 3600, out.json));
     let started;
     try {
-      started = await post("/api/data/v1/on-page/page/task_post", { url: url.trim() }, { ...httpOpts, idempotencyKey: randomUUID3() });
+      started = await post("/api/data/v1/on-page/page/task_post", { url: url.trim() }, { ...httpOpts, idempotencyKey: randomUUID4() });
     } catch (error) {
       return failCli(error, 1, { json: out.json });
     }
@@ -12418,7 +12731,7 @@ function registerDataCommands(program2, httpOpts, stdin = readStdin2) {
 
 // src/commands/init.ts
 import { spawn as spawn5 } from "child_process";
-import { existsSync as existsSync6 } from "fs";
+import { existsSync as existsSync7 } from "fs";
 import { homedir as homedir9 } from "os";
 import { join as join13 } from "path";
 var SKILL_REF = "v0.3.0";
@@ -12501,7 +12814,7 @@ A token a konfigur\xE1ci\xF3s f\xE1jlba ker\xFCl; megl\xE9v\u0151 f\xE1jlr\xF3l 
       const skillDir = join13(env["CLAUDE_SKILL_DIR"] || join13(home, ".claude", "skills"), "haszno");
       const step = { target: "skill", status: "skipped", path: skillDir };
       steps.push(step);
-      if (existsSync6(skillDir)) step.status = "exists";
+      if (existsSync7(skillDir)) step.status = "exists";
       else {
         pending.push({
           step,
@@ -12696,6 +13009,7 @@ registerBlogCommands(program, client);
 registerReportCommands(program, client);
 registerResearchCommands(program, client);
 registerDataCommands(program, sharedOpts);
+registerMailerCommands(program, sharedOpts);
 registerGoogleCommands(program, sharedOpts);
 registerActionsCommands(program, client);
 registerShopCommands(program, shopClient);

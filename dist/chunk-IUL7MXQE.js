@@ -8,7 +8,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-VIGU6LT3.js";
+} from "./chunk-DGVBUQTX.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -65,6 +65,10 @@ var WORDS = {
   "rules list": "szabaly automatizalas automatikus automation",
   "connections list": "bekotes bekotott kapcsolat csatlakoztatott connected integration",
   "shop my": "hirdetes hirdeteseim aprohirdetes elado classified ads",
+  "mailer send": "level levelet email emailt kuldes kuldj hirlevel resend smtp mail letter",
+  "mailer status": "level levelkuldes email resend kvota egyenleg quota",
+  "mailer domains add": "email kuldo domain dns dkim spf hitelesites resend",
+  "mailer env": "resend sdk atallas env migrate",
   "google check": "google helyezes kereso talalat seo ranking page",
   "google guide": "google helyezes kereso seo ranking",
   "data competitors": "versenytars versenytarsak konkurencia konkurens rival competitor",
@@ -351,6 +355,8 @@ var NO_DATA_HINTS = {
 };
 function apiHint(status, code, context, message = "", retryAfterMs) {
   if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code];
+  if (status === 402 && code === "credit_limit") return "Az egyenleget itt t\xF6ltheted fel: https://haszno.com/app/api-egyenleg";
+  if (code === "idempotency_in_progress") return void 0;
   if (code && DAILY_LIMIT_CODES.includes(code)) {
     const when = retryAfterMs === void 0 ? "UTC \xE9jf\xE9lkor" : `ekkor (helyi id\u0151): ${localDateTime(new Date(Date.now() + retryAfterMs))}`;
     return `A keret ${when} \xFAjul meg, addig az ism\xE9tl\xE9s nem seg\xEDt.`;
@@ -1985,7 +1991,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-A3G5E63Q.js");
+    const { runAdsMcp } = await import("./ads-mcp-NRTAT2LD.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2056,4 +2062,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-67XQRX3V.js.map
+//# sourceMappingURL=chunk-IUL7MXQE.js.map

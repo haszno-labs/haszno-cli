@@ -117,6 +117,37 @@ termék a beolvasás óta megváltozott a boltban. A `restock` tokennel nem tart
 A hosszú listát lapokban olvassa be. Ami így sem fér bele (nagyon hosszú lista vagy beszerzés), azt a kimenet kiírja, a `--json`
 pedig `"incomplete": true` mezőt ad; a `draft --yes --json` mindig `"created": true` választ ad, ha a piszkozatok létrejöttek.
 
+## Mailer: levélküldés a saját domainedről
+
+A Resend helyett, ugyanazzal a kérésformátummal. Ahol a `resend` csomagot használod, csak két változó más:
+
+```bash
+haszno mailer env --write .env                  # beállítja a RESEND_BASE_URL sort, a többihez nem nyúl
+# RESEND_API_KEY: a Haszno API-kulcsod (Mailer terület), innen: https://haszno.com/app/api-kulcsok; a CLI sosem írja ki
+```
+
+A terminálból:
+
+```bash
+haszno mailer status                            # domainek, havi felhasználás, egyenleg
+haszno mailer domains add bolt.hu               # kiírja a beállítandó DNS-rekordokat
+haszno mailer domains verify <id>               # ellenőrzi őket most; még: list, get <id>, delete <id>
+haszno mailer send --from "Bolt <info@bolt.hu>" --to anna@pelda.hu --subject "Szia" --text @level.txt   # megmutatja a levelet, és megkérdez
+haszno mailer send … --html @level.html --attach szamla.pdf --at 2027-01-15T09:00 --yes                 # időzítve, kérdés nélkül
+haszno mailer emails list [--page 2]            # még: get <id>, cancel <id>, reschedule <id> --at <idő>
+haszno mailer webhooks add https://bolt.hu/hook --events email.delivered,email.bounced   # még: list, test <id>, delete <id>
+haszno mailer stats --days 30
+```
+
+A `--to`, `--cc`, `--bcc`, `--reply-to` és `--attach` ismételhető, a címek vesszővel is felsorolhatók. A `--html` és a `--text`
+értéke szöveg, `@fájl` vagy `-` (szabványos bemenet). Az `--at` helyi idő, hacsak nem `Z` vagy időeltolás van a végén. Egy levél a
+mellékletekkel együtt kb. 3 MB lehet. A `--dry-run` csak megmutatja a levelet. Terminál nélkül a `send` és a `delete` `--yes`
+kapcsolót kér (különben 1-es kilépési kód).
+
+Minden `send` `Idempotency-Key`-t küld, ezért a CLI elveszett válasz után biztonságosan megismétli. Ha így sem sikerül, a hiba
+megadja a kulcsot: ugyanazt a parancsot `--idempotency-key <kulcs>` kapcsolóval futtasd újra, és a levél csak egyszer megy ki.
+Ha elfogyott az egyenleg, `credit_limit` (HTTP 402) a válasz; feltöltés: https://haszno.com/app/api-egyenleg.
+
 ## Modulok be- és kikapcsolása agenttel
 
 A Haszno app menüje a bekapcsolt modulokat követi. Egy üres munkaterületen („Agenttel indulok”) az agent rakja össze:
@@ -204,7 +235,7 @@ triggerek `feed_import`, `market_price`, `manual`; mezők `stock`, `marginPct`, 
 A `GET` kéréseket hálózati hiba, időtúllépés, `5xx` és `429` után a CLI megismétli. Írást csak `429` után küld újra
 (a szerver ilyenkor elutasította; a `Retry-After` értéket legfeljebb 10 mp-ig várja ki). Ha egy írás hálózati hibával,
 időtúllépéssel vagy `5xx`-szel végződik, az eredménye bizonytalan: ismétlés előtt olvasással ellenőrizd. A `data check`
-`Idempotency-Key`-t küld, ezért biztonságosan ismételhető. Az elfogyott napi keret miatti `429`-et (`credit_limit`,
+és a `mailer send` `Idempotency-Key`-t küld, ezért biztonságosan ismételhető. Az elfogyott napi keret miatti `429`-et (`credit_limit`,
 `daily_spend_cap`) a CLI nem ismétli: kiírja, mikor újul meg (UTC éjfél, helyi időben).
 
 ## Hitelesítés — kétféle mód
@@ -453,6 +484,9 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno stores texts list\|show\|save` | bolt-token (save: write, az előnézethez is) | Termékszövegek SEO-pontszámmal; a `save` `--yes` nélkül csak előnézet |
 | `haszno restock`, `haszno restock orders` | bolt-token | Mit rendelj utána; beszerzések |
 | `haszno restock draft <id[=db]...>` | bolt-token (write) | Beszerzési piszkozat; `--yes` nélkül csak előnézet |
+| `haszno mailer status\|stats`, `haszno mailer emails\|domains\|webhooks list` | mindkét | Levélküldés: felhasználás, levelek, domainek, webhookok |
+| `haszno mailer send ...` | mindkét (write) | Levél küldése; megkérdez, a `--yes` kérdés nélkül küld |
+| `haszno mailer env [--write <fájl>]` | – | `RESEND_BASE_URL` a `resend` csomagot használó projekthez |
 | `haszno booking status` | bolt-token | Foglalási ellenőrzőlista + következő lépés |
 | `haszno booking export` | bolt-token | Teljes foglalási konfiguráció JSON-ban |
 | `haszno booking apply <fájl\|->` | bolt-token | Konfig alkalmazása (alapért. dry-run; `--yes` a mentéshez) |

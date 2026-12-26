@@ -79,6 +79,10 @@ const NO_DATA_HINTS: Record<string, string> = {
 
 function apiHint(status: number, code?: string, context?: ErrorOptions['context'], message = '', retryAfterMs?: number): string | undefined {
   if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code]
+  // The prepaid balance (Haszno Mailer); the daily allowance of the Data API answers 429.
+  if (status === 402 && code === 'credit_limit') return 'Az egyenleget itt töltheted fel: https://haszno.com/app/api-egyenleg'
+  // The caller names the key to repeat it with.
+  if (code === 'idempotency_in_progress') return undefined
   if (code && DAILY_LIMIT_CODES.includes(code)) {
     const when = retryAfterMs === undefined ? 'UTC éjfélkor' : `ekkor (helyi idő): ${localDateTime(new Date(Date.now() + retryAfterMs))}`
     return `A keret ${when} újul meg, addig az ismétlés nem segít.`
