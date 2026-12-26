@@ -94,6 +94,11 @@ const ownCode = (err: unknown): string | undefined => {
 
 function apiHint(status: number, code?: string, context?: ErrorOptions['context'], message = '', retryAfterMs?: number): string | undefined {
   if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code]
+  // The prepaid balance (Haszno Mailer); the daily allowance of the Data API answers 429.
+  if (status === 402 && code === 'credit_limit') return 'Az egyenleget itt töltheted fel: https://haszno.com/app/api-egyenleg'
+  if (code === 'sending_paused') return 'A levélküldés állapota: haszno mailer status'
+  // The caller names the key to repeat it with.
+  if (code === 'idempotency_in_progress') return undefined
   if (code && DAILY_LIMIT_CODES.includes(code)) {
     const when = retryAfterMs === undefined ? 'UTC éjfélkor' : `ekkor (helyi idő): ${localDateTime(new Date(Date.now() + retryAfterMs))}`
     return `A keret ${when} újul meg, addig az ismétlés nem segít.`
@@ -156,7 +161,10 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   const api = err instanceof HasznoApiError ? err : undefined
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
-  const hint = szamlazzhuHint(apiCode, api?.documentId) ?? (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint))
+  const ownHint = fallbackHint && redact(fallbackHint)
+  const statusHint = api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)
+  // Why it was refused now, and also how to repeat it without doing it twice.
+  const hint = szamlazzhuHint(apiCode, api?.documentId) ?? (api?.mayHaveRun && statusHint && ownHint ? `${statusHint} ${ownHint}` : statusHint ?? ownHint)
     ?? OWN_HINTS[ownCode(err) ?? code ?? '']
     ?? (err instanceof NetworkError ? 'Ellenőrizd az internetkapcsolatot és a címet (--api-url, HASZNO_API_URL): haszno account doctor' : undefined)
   const link = docsUrl(api?.docs ?? docs)

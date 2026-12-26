@@ -16,10 +16,12 @@ export class HasznoApiError extends Error {
   retryAfterMs?: number
   /** Another document the refusal is about (`documentId` in the envelope). */
   documentId?: number
+  /** An earlier attempt of the same write got no clear answer: it may have been carried out although this one was refused. */
+  mayHaveRun?: boolean
 }
 
-/** Data API 429 codes that only the next UTC day solves: waiting a few seconds is pointless. */
-export const DAILY_LIMIT_CODES = ['credit_limit', 'daily_spend_cap', 'cached_quota', 'token_daily_cap']
+/** 429 codes that only the next UTC day solves: waiting a few seconds is pointless. */
+export const DAILY_LIMIT_CODES = ['credit_limit', 'daily_spend_cap', 'cached_quota', 'token_daily_cap', 'agent_daily_cap', 'new_sender_limit']
 
 /** The envelope's `docs` value, only when it is a clean https://docs.haszno.com/ URL. */
 export function docsUrl(value: unknown): string | undefined {

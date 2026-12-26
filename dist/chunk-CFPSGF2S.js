@@ -21,8 +21,10 @@ var HasznoApiError = class extends Error {
   retryAfterMs;
   /** Another document the refusal is about (`documentId` in the envelope). */
   documentId;
+  /** An earlier attempt of the same write got no clear answer: it may have been carried out although this one was refused. */
+  mayHaveRun;
 };
-var DAILY_LIMIT_CODES = ["credit_limit", "daily_spend_cap", "cached_quota", "token_daily_cap"];
+var DAILY_LIMIT_CODES = ["credit_limit", "daily_spend_cap", "cached_quota", "token_daily_cap", "agent_daily_cap", "new_sender_limit"];
 function docsUrl(value) {
   return typeof value === "string" && value.startsWith("https://docs.haszno.com/") && !/[\s\p{Cc}\p{Cf}]/u.test(value) ? value : void 0;
 }
@@ -89,7 +91,7 @@ function assertSecureUrl(url) {
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.28.0",
+  version: "0.29.0",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -193,6 +195,7 @@ async function request(method, path, body, opts) {
   const repeatable = read || opts.idempotencyKey !== void 0;
   let lastError;
   let retryAfter;
+  let uncertain = false;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1));
     retryAfter = void 0;
@@ -209,6 +212,7 @@ async function request(method, path, body, opts) {
     } catch (err) {
       if (!repeatable) throw lostWriteError(err);
       lastError = err;
+      uncertain = !read;
       continue;
     }
     if (!response.ok) {
@@ -231,6 +235,7 @@ async function request(method, path, body, opts) {
         const asked = retryAfterMs(response);
         retryAfter = asked === void 0 ? void 0 : Math.min(asked, MAX_RETRY_AFTER_MS);
         lastError = new HasznoApiError(response.status, message, code, requestId, docs);
+        if (!read && response.status !== 429) uncertain = true;
         continue;
       }
       if (!requestId) {
@@ -241,6 +246,7 @@ async function request(method, path, body, opts) {
       const error = new HasznoApiError(response.status, message, code, requestId, docs);
       error.retryAfterMs = retryAfterMs(response);
       error.documentId = documentId;
+      if (uncertain) error.mayHaveRun = true;
       throw error;
     }
     try {
@@ -252,6 +258,7 @@ async function request(method, path, body, opts) {
       if (read && err instanceof SyntaxError) throw invalidResponse(err);
       if (!repeatable || !read && attempt >= maxRetries - 1) throw lostWriteError(err);
       lastError = err;
+      uncertain = !read;
     }
   }
   if (lastError instanceof HasznoApiError) throw lastError;
@@ -305,4 +312,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-6TV2GBPG.js.map
+//# sourceMappingURL=chunk-CFPSGF2S.js.map

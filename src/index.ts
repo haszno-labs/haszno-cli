@@ -67,6 +67,7 @@ import { registerVideoCommands } from './commands/video.js'
 import { registerFeedbackCommands } from './commands/feedback.js'
 import { registerHelpCommands } from './commands/help.js'
 import { registerDocsCommands } from './commands/docs.js'
+import { registerMailerCommands } from './commands/mailer.js'
 import { registerDataCommands } from './commands/data.js'
 import { registerInitCommand } from './commands/init.js'
 import { registerCompletionCommand } from './commands/completion.js'
@@ -128,6 +129,7 @@ registerBlogCommands(program, client)
 registerReportCommands(program, client)
 registerResearchCommands(program, client)
 registerDataCommands(program, sharedOpts)
+registerMailerCommands(program, sharedOpts)
 registerGoogleCommands(program, sharedOpts)
 registerActionsCommands(program, client)
 registerShopCommands(program, shopClient)
