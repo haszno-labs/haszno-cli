@@ -440,7 +440,7 @@ A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitá
 | Kilépési kód | Jelentés |
 |---|---|
 | 0 | Kész, előnézet, vagy a megerősítő kérdésre adott „nem” |
-| 1 | API-hiba, nincs kapcsolat (`network_error`), `--yes` nélküli írás terminál nélkül, amikor nincs kit megkérdezni (`confirmation_required`; néhány régebbi parancsnál 2), a tulajdonosra váró írás (`approval_pending`), vagy értelmezhetetlen parancssor (ismeretlen parancs vagy kapcsoló, hiányzó kötelező argumentum) |
+| 1 | API-hiba, nincs kapcsolat (`network_error`), nem JSON a válasz (`invalid_response`), nincs bejelentkezés (`unauthenticated`) vagy nem megfelelő fajtájú a kulcs (`shop_token_required`, `session_required`), `--yes` nélküli írás terminál nélkül, amikor nincs kit megkérdezni (`confirmation_required`; néhány régebbi parancsnál 2), a tulajdonosra váró írás (`approval_pending`), vagy értelmezhetetlen parancssor (ismeretlen parancs vagy kapcsoló, hiányzó kötelező argumentum) |
 | 2 | A parancs nem fogadja el a megadott értéket (`invalid_input`); semmi nem ment el |
 
 Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25000`, nem `25.000` vagy `25 000 Ft`.
