@@ -22,7 +22,7 @@ import {
   shellQuote,
   szamlazzhuHint,
   writeCliError
-} from "./chunk-UNGDOCGZ.js";
+} from "./chunk-TFUG6X6D.js";
 import {
   CLI_VERSION,
   CodedError,
@@ -47,7 +47,7 @@ import {
   retryAfterMs,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-VLSEXQNW.js";
+} from "./chunk-RGD4GO4N.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -3289,6 +3289,17 @@ var AD_REASON = {
   campaign_loss: "vesztes\xE9ges kamp\xE1ny"
 };
 var HOLD = { pickup: ", \xE1tv\xE9telre v\xE1r", return: ", visszafel\xE9 tart" };
+var EFFECT = {
+  ours: "feljebb ker\xFClt, val\xF3sz\xEDn\u0171leg a m\xF3dos\xEDt\xE1s miatt",
+  after: "a m\xF3dos\xEDt\xE1s \xF3ta javult",
+  new: "a m\xF3dos\xEDt\xE1s \xF3ta jelent meg a Google-ben",
+  wider: "t\xF6bb keres\xE9sn\xE9l l\xE1tszik",
+  shop: "az eg\xE9sz bolt javult",
+  shop_down: "az eg\xE9sz bolt h\xE1tr\xE9bb ker\xFClt",
+  same: "a m\xF3dos\xEDt\xE1s nem mozd\xEDtotta",
+  unsure: "nem egy\xE9rtelm\u0171 a hat\xE1sa",
+  worse: "a m\xF3dos\xEDt\xE1s \xF3ta romlott"
+};
 var KINDS = {
   csomag: { tells: (f) => `${clean(f.carrier)} ${clean(f.tracking)}: ${day(f.since)} \xF3ta nem mozdul${HOLD[clean(f.hold)] ?? ""}` },
   utanrendeles: {
@@ -3309,6 +3320,21 @@ var KINDS = {
   },
   google: { tells: (f) => `Google-kattint\xE1s ${num(f.clicksBefore)} \u2192 ${num(f.clicksNow)}, hely ${place2(f.placeBefore)} \u2192 ${place2(f.placeNow)}` },
   kulcsszo: { tells: (f) => Array.isArray(f.keywords) && f.keywords.length ? `${f.keywords.slice(0, 3).map((k) => `\u201E${clean(k?.keyword)}\u201D`).join(", ")}: \xEDgy keresik, de a c\xEDm\xE9b\u0151l vagy a r\xF6vid le\xEDr\xE1s\xE1b\xF3l hi\xE1nyzik (sz\xF6veg hozz\xE1: ${PAGE2})` : `egy keresett sz\xF3 hi\xE1nyzik az oldal\xE1r\xF3l (${PAGE2})` },
+  kozel: { tells: (f) => `\xE1tlagos helye a Google-ben ${place2(f.place)}, 28 nap alatt ${num(f.views)} megjelen\xE9s \xE9s ${num(f.clicks)} kattint\xE1s (\xFAj sz\xF6veg hozz\xE1: ${PAGE2})` },
+  kategoria: { tells: (f) => {
+    const missing = Array.isArray(f.missing) ? f.missing : [];
+    return `\u201E${clean(f.keyword)}\u201D: ezt keresik, de ${missing.includes("intro") ? "az oldal\xE1n nincs rendes bevezet\u0151" : missing.includes("title") ? "nincs a Google-c\xEDm\xE9ben" : "nincs a Google r\xF6vid le\xEDr\xE1s\xE1ban"}, ${num(f.products)} term\xE9k (sz\xF6veg hozz\xE1: ${PAGE2})`;
+  } },
+  hianyzo: { tells: (f) => {
+    const first = Array.isArray(f.products) ? f.products[0] : void 0;
+    return `${typeof f.high === "number" ? `havi kb. ${whole(typeof f.low === "number" ? f.low : 0)}\u2013${whole(f.high)} keres\xE9s` : "t\xF6bb bolt is \xEDgy h\xEDvja"}, a boltodban nincs ilyen${first ? `; a katal\xF3gusban: ${clean(first.name)}, a te \xE1rszab\xE1lyoddal kb. ${ft(first.profitNet)} haszon` : ""} (az importlist\xE1ra: ${PAGE2})`;
+  } },
+  bolti_kereses: { tells: (f) => {
+    const product = f.product;
+    return `${num(f.days)} nap alatt ${num(f.misses)} keres\xE9s tal\xE1lat n\xE9lk\xFCl${clean(f.webshopName) ? ` (${clean(f.webshopName)})` : ""}; ${product ? `tal\xE1n ezt kerest\xE9k: ${clean(product.title)} (be\xE1ll\xEDt\xE1s: ${PAGE2})` : `nem l\xE1tunk hozz\xE1 ill\u0151 term\xE9ket n\xE1lad (${PAGE2})`}`;
+  } },
+  eredmeny: { tells: (f) => `${f.shopChanged === true ? "nem egy\xE9rtelm\u0171, mert k\xF6zben az eg\xE9sz boltot m\xF3dos\xEDtottad" : EFFECT[clean(f.verdict)] ?? clean(f.verdict)}: ${num(f.clicksBefore)} \u2192 ${num(f.clicksAfter)} Google-kattint\xE1s${f.restore === true && f.shopChanged !== true ? ` (a r\xE9gi sz\xF6veg itt visszatehet\u0151: ${PAGE2})` : ""}` },
+  kepleiras: { tells: (f) => `${Array.isArray(f.pictures) ? f.pictures.length : 0} k\xE9p\xE9hez nincs le\xEDr\xE1s (sz\xF6veg hozz\xE1: ${PAGE2})` },
   szezon: { tells: (f) => `${day(f.day)}, ${Array.isArray(f.products) ? f.products.length : 0} hozz\xE1 ill\u0151 term\xE9k` },
   visszakuldes: { tells: (f) => `${num(f.orders)} rendel\xE9sb\u0151l ${num(f.returns)} j\xF6tt vissza` },
   kifogyott_masnal: { tells: (f) => `${num(f.shops)} boltb\xF3l ${num(f.soldOut)} helyen elfogyott, n\xE1lad ${num(f.stock)} db van` },
@@ -3381,7 +3407,7 @@ function registerWatchersCommands(program2, opts) {
     if (new Set(ids2).size < ids2.length) failCli("Egy tal\xE1lat csak egyszer szerepelhet.", 2, { json });
     if (ids2.length > MAX_IDS) failCli(`Egyszerre legfeljebb ${MAX_IDS} tal\xE1lat adhat\xF3 meg.`, 2, { json });
   };
-  const watchers = program2.command("watchers").alias("figyelok").description("Figyel\u0151k: napi \xE1tn\xE9z\xE9sek a bolt adatain (k\xE9szlet, \xE1rak, hirdet\xE9s, Google, csomagok), ki- \xE9s bekapcsol\xE1s, tal\xE1latok");
+  const watchers = program2.command("watchers").alias("figyelok").description("Figyel\u0151k: napi \xE1tn\xE9z\xE9sek a bolt adatain (k\xE9szlet, \xE1rak, hirdet\xE9s, Google, sz\xF6vegek, keres\xE9sek, csomagok), ki- \xE9s bekapcsol\xE1s, tal\xE1latok");
   watchers.command("list", { isDefault: true }).description("A figyel\u0151k \xE1llapota \xE9s a nyitott tal\xE1latok (ez fut a puszta haszno watchers parancsra is)").option("--kind <figyel\u0151>", `csak egy figyel\u0151: ${NAMES.join(", ")}`).option("--limit <n>", "legfeljebb ennyi tal\xE1lat (1\u2013100)", "20").action(async (o, cmd) => {
     const json = wantsJson(cmd);
     refuseExtraWords(cmd);
@@ -4951,7 +4977,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-GNLQIM7P.js");
+        const { post: httpPost } = await import("./http-OPXIC3XE.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -5055,12 +5081,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
-    const { isShopToken: isShopToken2 } = await import("./http-GNLQIM7P.js");
+    const { isShopToken: isShopToken2 } = await import("./http-OPXIC3XE.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-GNLQIM7P.js");
+        const { get: httpGet } = await import("./http-OPXIC3XE.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson4(me);
@@ -5238,7 +5264,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-GNLQIM7P.js");
+      const { get: httpGet } = await import("./http-OPXIC3XE.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(me);
@@ -5437,7 +5463,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-GNLQIM7P.js");
+      const { get: httpGet } = await import("./http-OPXIC3XE.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(items);
@@ -5480,7 +5506,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-GNLQIM7P.js");
+      const { del: httpDel } = await import("./http-OPXIC3XE.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson4(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -10543,8 +10569,8 @@ Le\xE1ll\xEDt\xE1s: Ctrl+C
 }
 
 // src/commands/webshop.ts
-import { readFileSync as readFileSync13 } from "fs";
-import { Option as Option2 } from "commander";
+import { readFileSync as readFileSync14 } from "fs";
+import { Option as Option3 } from "commander";
 
 // src/commands/studio.ts
 import { mkdirSync as mkdirSync6 } from "fs";
@@ -11242,6 +11268,465 @@ async function runStudio(slug, opts, callTool) {
   });
 }
 
+// src/commands/webshop-own-designs.ts
+import { writeFileSync as writeFileSync7 } from "fs";
+import { basename } from "path";
+
+// src/commands/upload.ts
+import { readFileSync as readFileSync13, statSync as statSync4 } from "fs";
+import { Option as Option2 } from "commander";
+
+// src/client/upload.ts
+var UPLOAD_PURPOSES = ["image", "mail_image"];
+var MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+var TICKET_PATH = /^\/api\/uploads\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+var SECRET = /^[\w-]{20,200}$/;
+function imageType(bytes) {
+  const text = (from, to) => bytes.toString("latin1", from, to);
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+  if (text(0, 8) === "\x89PNG\r\n\n") return "image/png";
+  if (/^GIF8[79]a$/.test(text(0, 6))) return "image/gif";
+  if (text(0, 4) === "RIFF" && text(8, 12) === "WEBP") return "image/webp";
+  if (text(0, 4) === "II*\0" || text(0, 4) === "MM\0*") return "image/tiff";
+  if (text(4, 8) === "ftyp") {
+    const brands = text(8, Math.min(bytes.readUInt32BE(0), 256)).match(/.{4}/gs) ?? [];
+    if (brands.some((brand, i) => i !== 1 && (brand === "avif" || brand === "avis"))) return "image/avif";
+  }
+  return void 0;
+}
+function uploadAddress(value, baseUrl) {
+  let url;
+  try {
+    url = new URL(String(value));
+  } catch {
+  }
+  if (!url || url.origin !== new URL(baseUrl).origin || url.href !== url.origin + url.pathname || !TICKET_PATH.test(url.pathname)) {
+    const host = url?.host ? ` (${url.host})` : "";
+    throw new CodedError(`A szerver m\xE1s c\xEDmre k\xFClden\xE9 a f\xE1jlt${host}, nem a be\xE1ll\xEDtott Haszno-szerverre. A f\xE1jlt nem k\xFCldt\xFCk el.`, "upload_address_refused");
+  }
+  assertSecureUrl(url.href);
+  return url.href;
+}
+async function uploadImage(bytes, contentType, purpose, opts) {
+  const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig);
+  const ticket = await post("/api/uploads", { purpose, contentType, size: bytes.length }, { ...opts, changesNothing: true, retry: false });
+  const url = uploadAddress(ticket?.url, baseUrl);
+  const secret = ticket.headers?.["x-upload-ticket"];
+  if (typeof secret !== "string" || !SECRET.test(secret)) throw invalidResponse();
+  const hidden = (text2) => text2.replaceAll(secret, "[kitakarva]");
+  let response;
+  let text;
+  try {
+    response = await (opts.fetch ?? fetch)(url, {
+      method: "POST",
+      headers: { "Content-Type": contentType, Accept: "application/json", "User-Agent": `haszno-cli/${CLI_VERSION}`, "x-upload-ticket": secret },
+      body: bytes,
+      redirect: "error",
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 12e4)
+    });
+    text = await response.text();
+  } catch (error) {
+    throw lostWriteError(error);
+  }
+  let answer2 = {};
+  try {
+    answer2 = JSON.parse(text) ?? {};
+  } catch {
+  }
+  if (!response.ok) {
+    const message = hidden(typeof answer2.error === "string" ? answer2.error : `HTTP ${response.status}`);
+    throw new HasznoApiError(
+      response.status,
+      response.status >= 500 ? uncertainWrite(message) : message,
+      typeof answer2.code === "string" ? hidden(answer2.code) : void 0,
+      typeof answer2.requestId === "string" ? hidden(answer2.requestId) : response.headers.get("x-request-id") ?? void 0
+    );
+  }
+  if (typeof answer2.url !== "string" || hidden(text) !== text) throw lostWriteError(invalidResponse());
+  return answer2;
+}
+
+// src/commands/upload.ts
+function readLocalFile(path2, max, tooBig, json) {
+  let bytes;
+  try {
+    const stat = statSync4(path2);
+    if (!stat.isFile()) return failCli(`Ez nem f\xE1jl: ${path2}`, 2, { json });
+    if (stat.size > max) return failCli(tooBig, 2, { json });
+    bytes = readFileSync13(path2);
+  } catch (error) {
+    const missing = error.code === "ENOENT";
+    if (!error.code?.startsWith("E")) throw error;
+    return failCli(missing ? `Nincs ilyen f\xE1jl: ${path2}` : `Nem olvashat\xF3: ${path2}`, 2, { json });
+  }
+  if (!bytes.length) failCli(`\xDCres f\xE1jl: ${path2}`, 2, { json });
+  if (bytes.length > max) failCli(tooBig, 2, { json });
+  return bytes;
+}
+function registerUploadCommand(program2, opts) {
+  program2.command("upload <f\xE1jl>").description("K\xE9p felt\xF6lt\xE9se a Haszn\xF3ba (JPEG, PNG, WebP, GIF, AVIF, TIFF, legfeljebb 4 MiB); a k\xE9p c\xEDm\xE9t \xEDrja ki").addOption(new Option2("--purpose <c\xE9l>", "image: weboldalhoz, cikkhez; mail_image: lev\xE9lhez (az Outlook nem mutatja a WebP-t)").choices(UPLOAD_PURPOSES).default("image")).addHelpText("after", "\nA k\xE9p t\xEDpus\xE1t a tartalm\xE1b\xF3l \xE1llap\xEDtja meg. Saj\xE1t HTML-diz\xE1jn felt\xF6lt\xE9se: haszno webshop own-designs upload <f\xE1jl.html>").action(async (path2, { purpose }, cmd) => {
+    const json = wantsJson(cmd);
+    const bytes = readLocalFile(path2, MAX_IMAGE_BYTES, "A k\xE9p legfeljebb 4 MiB (4096 KiB) lehet. Kicsiny\xEDtsd a felt\xF6lt\xE9s el\u0151tt.", json);
+    const type = imageType(bytes);
+    if (!type) {
+      return failCli("Ez a f\xE1jl a tartalma szerint nem felt\xF6lthet\u0151 k\xE9p. JPEG, PNG, WebP, GIF, AVIF vagy TIFF kell.", 2, {
+        json,
+        hint: /\.html?$/i.test(path2) ? "HTML-diz\xE1jn felt\xF6lt\xE9se: haszno webshop own-designs upload <f\xE1jl.html>" : void 0
+      });
+    }
+    await answer(cmd, opts, () => uploadImage(bytes, type, purpose, opts), (image) => [
+      `Felt\xF6ltve: ${clean(image.url)}`,
+      purpose === "mail_image" ? "Ezt a c\xEDmet add meg k\xE9pk\xE9nt a lev\xE9lben vagy a lev\xE9lsablonban." : "Ezt a c\xEDmet add meg k\xE9pk\xE9nt az oldalon, a sablonban vagy a cikkben."
+    ]);
+  });
+}
+
+// src/commands/webshop-own-designs.ts
+var PATH = "/api/webshop/designs";
+var MAX_BYTES2 = 512 * 1024;
+var MAX_NAME = 120;
+var TOO_BIG = "A HTML \xE9s a CSS egy\xFCtt legfeljebb 512 KiB lehet. A k\xE9peket t\xF6ltsd fel k\xFCl\xF6n: haszno upload <k\xE9p>";
+var KINDS2 = { element: "elem", attribute: "attrib\xFAtum", link: "link", image: "k\xE9p", css: "CSS" };
+var kb = (bytes) => bytes < 1024 ? `${bytes} b\xE1jt` : `${(bytes / 1024).toLocaleString("hu-HU", { maximumFractionDigits: 1 })} KiB`;
+var useOf = (u) => `${clean(u.webshop)} / ${u.page === "home" ? "f\u0151oldal" : clean(u.page)} (${u.version}. verzi\xF3, ${u.where === "published" ? "k\xF6zz\xE9t\xE9ve" : "v\xE1zlat"})`;
+function removedLines({ removed, removedMore }) {
+  if (!removed.length) return ["A tiszt\xEDt\xE1s semmit nem vett ki bel\u0151le."];
+  const has = (kind, what = /./) => removed.some((r) => r.kind === kind && what.test(r.what));
+  const notes = [
+    has("element", /^script/) && "JavaScript nem fut benne: amit az \xE9p\xEDtett fel vagy jelen\xEDtett volna meg, hi\xE1nyzik. A k\xE9sz \xE1llapotot \xEDrd a HTML-be, mozgatni CSS-sel lehet.",
+    has("element", /^link/) && "K\xFCls\u0151 st\xEDluslap \xE9s webes bet\u0171t\xEDpus nem t\xF6lt\u0151dik be: a k\xE9sz CSS-t add meg, rendszerbet\u0171kkel.",
+    has("element", /^(?:form|input|select|textarea)/) && "\u0170rlap nem m\u0171k\xF6dik benne: tedd mell\xE9 a webshop saj\xE1t \u0171rlapj\xE1t.",
+    has("image") && "Csak a haszno.com k\xE9pei \xE9s a be\xE1gyazott k\xE9pek maradnak: el\u0151bb t\xF6ltsd fel (haszno upload <k\xE9p>), \xE9s a kapott c\xEDmet \xEDrd be.",
+    has("link") && "A link http(s), /oldal, mailto: vagy tel: lehet."
+  ].filter((note) => typeof note === "string");
+  return [
+    "Ami kiker\xFCl bel\u0151le:",
+    ...removed.map((r) => `  ${KINDS2[r.kind] ?? clean(r.kind)}: ${cut(clean(r.what), 100)}${r.count > 1 ? ` (${r.count}\xD7)` : ""}`),
+    ...removedMore ? [`  \u2026 \xE9s m\xE9g ${removedMore}`] : [],
+    ...notes.map((note) => `! ${note}`)
+  ];
+}
+function registerWebshopOwnDesignsCommands(webshop, opts) {
+  const positive = (text, what, json) => {
+    const n2 = parseWhole(text);
+    if (!(n2 >= 1 && Number.isSafeInteger(n2))) failCli(`\xC9rv\xE9nytelen ${what}: "${text}". Pozit\xEDv eg\xE9sz sz\xE1mot adj meg.`, 2, { json });
+    return n2;
+  };
+  const textOf = (path2, max, json) => {
+    const bytes = readLocalFile(path2, max, TOO_BIG, json);
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      if (!text.includes("\0")) return { text, bytes: bytes.length };
+    } catch {
+    }
+    return failCli(`Nem UTF-8 k\xF3dol\xE1s\xFA sz\xF6veg: ${path2}`, 2, { json });
+  };
+  const designs = webshop.command("own-designs").alias("sajat-dizajnok").description("Saj\xE1t diz\xE1jnok: a te HTML- \xE9s CSS-f\xE1jljaid a webshopod oldalaira (a Haszno k\xE9sz diz\xE1jnjai: haszno webshop designs)");
+  designs.command("list", { isDefault: true }).description("A felt\xF6lt\xF6tt diz\xE1jnok, \xE9s hogy melyik oldalon l\xE1tszanak (ez fut a puszta haszno webshop own-designs parancsra is)").action(async (_o, cmd) => {
+    refuseExtraWords(cmd);
+    await answer(cmd, opts, () => get(PATH, opts), ({ designs: rows3, max }) => rows3.length ? [
+      ...table(["ID", "N\xE9v", "Verzi\xF3", "M\xE9ret", "M\xF3dos\xEDtva", "Hol l\xE1tszik"], rows3.map((d) => [
+        String(d.id),
+        cut(clean(d.name), 40),
+        String(d.version),
+        kb(d.bytes),
+        localTimeOf(d.updatedAt),
+        d.usedOn.map(useOf).join("; ") || "sehol"
+      ])),
+      `${rows3.length} / ${max} saj\xE1t diz\xE1jn`,
+      "",
+      `Egy diz\xE1jn: haszno webshop own-designs get ${rows3[0].id}`
+    ] : ["M\xE9g nincs saj\xE1t diz\xE1jnod. Felt\xF6lt\xE9s: haszno webshop own-designs upload <f\xE1jl.html>", "A Haszno k\xE9sz diz\xE1jnjai: haszno webshop designs"]);
+  });
+  designs.command("get <id>").description("Egy saj\xE1t diz\xE1jn: verzi\xF3i, \xE9s hol l\xE1tszik. A k\xF3dja: --html <f\xE1jl>, --css <f\xE1jl> vagy --json").option("--design-version <n>", "egy kor\xE1bbi verzi\xF3; n\xE9lk\xFCle a leg\xFAjabb").option("--html <f\xE1jl>", "a HTML ment\xE9se ebbe a f\xE1jlba").option("--css <f\xE1jl>", "a CSS ment\xE9se ebbe a f\xE1jlba").action(async (text, o, cmd) => {
+    const json = wantsJson(cmd);
+    const id = positive(text, "azonos\xEDt\xF3", json);
+    const version = o.designVersion === void 0 ? void 0 : positive(o.designVersion, "--design-version \xE9rt\xE9k", json);
+    await answer(cmd, opts, async () => {
+      const design = await get(`${PATH}/${id}${version === void 0 ? "" : `?version=${version}`}`, opts);
+      if (o.html !== void 0) writeFileSync7(o.html, design.html);
+      if (o.css !== void 0) writeFileSync7(o.css, design.css);
+      return design;
+    }, (d) => [
+      `#${d.id}  ${clean(d.name)}  (${d.version}. verzi\xF3${d.version === d.latestVersion ? "" : `, a leg\xFAjabb a ${d.latestVersion}.`}, ${kb(d.bytes)})`,
+      `Meg\u0151rz\xF6tt verzi\xF3k: ${d.versions.join(", ")}`,
+      ...d.usedOn.length ? ["Itt l\xE1tszik:", ...d.usedOn.map((u) => `  ${useOf(u)}`)] : ["Egyik oldalon sem l\xE1tszik."],
+      ...o.html === void 0 ? [] : [`HTML: ${o.html}`],
+      ...o.css === void 0 ? [] : [`CSS: ${o.css}${d.css ? "" : " (\xFCres)"}`],
+      "",
+      `\xDAj verzi\xF3: haszno webshop own-designs upload <f\xE1jl.html> --id ${d.id} --base-version ${d.latestVersion}`
+    ]);
+  });
+  designs.command("upload <f\xE1jl.html>").description("Egy HTML-f\xE1jl felt\xF6lt\xE9se saj\xE1t diz\xE1jnk\xE9nt. Alapb\xF3l csak el\u0151n\xE9zet: mit venne ki bel\u0151le a szerver; ment\xE9s: --yes").option("--css <f\xE1jl>", "k\xFCl\xF6n CSS-f\xE1jl (a HTML <style> elemei is sz\xE1m\xEDtanak)").option("--name <n\xE9v>", "a diz\xE1jn neve; n\xE9lk\xFCle a f\xE1jl neve").option("--id <id>", "ennek a diz\xE1jnnak az \xFAj verzi\xF3ja lesz").option("--base-version <n>", "a diz\xE1jn leg\xFAjabb verzi\xF3ja, amelyet l\xE1tt\xE1l; az --id mell\xE9 k\xF6telez\u0151").option("--yes", "ment\xE9s").addHelpText("after", "\nJavaScript, k\xFCls\u0151 st\xEDluslap, webes bet\u0171t\xEDpus \xE9s \u0171rlap nem marad benne. K\xE9pek: el\u0151bb haszno upload <k\xE9p>, \xE9s a kapott c\xEDm.\nMent\xE9s ut\xE1n m\xE9g egyik oldalon sincs kint: haszno webshop batch teszi a v\xE1zlatba, \xE9s a tulajdonos teszi k\xF6zz\xE9.").action(async (path2, o, cmd) => {
+    const json = wantsJson(cmd);
+    const id = o.id === void 0 ? void 0 : positive(o.id, "--id \xE9rt\xE9k", json);
+    const baseVersion = o.baseVersion === void 0 ? void 0 : positive(o.baseVersion, "--base-version \xE9rt\xE9k", json);
+    if (id !== void 0 && baseVersion === void 0) failCli("Megl\xE9v\u0151 diz\xE1jnhoz add meg azt a verzi\xF3t is, amelyet l\xE1tt\xE1l: --base-version <n>", 2, { json, hint: `A mostani: haszno webshop own-designs get ${id}` });
+    if (id === void 0 && baseVersion !== void 0) failCli("A --base-version az --id mell\xE9 val\xF3.", 2, { json });
+    if (!/\.html?$/i.test(path2)) failCli("HTML-f\xE1jlt adj meg (.html). K\xE9p felt\xF6lt\xE9se: haszno upload <k\xE9p>", 2, { json });
+    const name = o.name === void 0 ? id === void 0 ? basename(path2).replace(/\.html?$/i, "").trim() || "Saj\xE1t diz\xE1jn" : void 0 : o.name.trim();
+    if (name !== void 0 && (!name || name.length > MAX_NAME)) failCli(`A diz\xE1jn neve 1\u2013${MAX_NAME} karakter lehet (--name).`, 2, { json });
+    const html = textOf(path2, MAX_BYTES2, json);
+    const css = o.css === void 0 ? void 0 : textOf(o.css, MAX_BYTES2 - html.bytes, json);
+    const body = { ...name !== void 0 && { name }, html: html.text, ...css && { css: css.text }, ...id !== void 0 && { expectedVersion: baseVersion } };
+    const slow = { ...opts, timeoutMs: opts.timeoutMs ?? 6e4, ...!o.yes && { changesNothing: true } };
+    const send2 = (more) => id === void 0 ? post(PATH, { ...body, ...more }, slow) : put(`${PATH}/${id}`, { ...body, ...more }, slow);
+    if (!o.yes) {
+      return answer(cmd, opts, () => send2({ dryRun: true }), (r) => [
+        "EL\u0150N\xC9ZET, nem mentett\xFCnk semmit.",
+        "",
+        r.before ? `#${id} \u201E${clean(r.name)}\u201D: ${r.before.version}. verzi\xF3 (${kb(r.before.bytes)}) \u2192 ${r.before.version + 1}. verzi\xF3 (${kb(r.bytes)})` : `\xDAj diz\xE1jn: \u201E${clean(r.name)}\u201D, ${kb(r.bytes)}`,
+        ...removedLines(r),
+        "",
+        "Ment\xE9s: futtasd \xFAjra ugyanezt, \xE9s tedd hozz\xE1: --yes"
+      ]);
+    }
+    await answer(cmd, opts, async () => {
+      const got = await send2({});
+      if (!Number.isSafeInteger(got?.id) || !Number.isSafeInteger(got.version)) throw new Error("A szerver nem er\u0151s\xEDtette meg a ment\xE9st. N\xE9zd meg: haszno webshop own-designs");
+      return got;
+    }, (d) => {
+      const ops = [{ op: "add_widget", page: "home", widget: { type: "design", designId: d.id, version: d.version, title: clean(d.name), alt: "\xCDrd ide, mit mutat a blokk" } }];
+      return [
+        `Elmentve: #${d.id} \u201E${clean(d.name)}\u201D, ${d.version}. verzi\xF3 (${kb(d.bytes)}).`,
+        ...removedLines(d),
+        "",
+        ...d.usedOn?.length ? ["Ezek az oldalak tov\xE1bbra is azt a verzi\xF3t mutatj\xE1k, amelyik rajtuk van:", ...d.usedOn.map((u) => `  ${useOf(u)}`), "Cser\xE9je a v\xE1zlatban: haszno webshop batch, update_widget m\u0171velet az \xFAj version \xE9rt\xE9kkel."] : ["M\xE9g egyik oldalon sem l\xE1tszik. A v\xE1zlatba \xEDgy ker\xFCl (a page \xE9s az alt a ti\xE9d):", `  haszno webshop batch --ops ${shellQuote(JSON.stringify(ops))}`],
+        "A v\xE1s\xE1rl\xF3k akkor l\xE1tj\xE1k, ha a tulajdonos k\xF6zz\xE9teszi a v\xE1zlatot."
+      ];
+    });
+  });
+  designs.command("delete <id>").description("Egy saj\xE1t diz\xE1jn t\xF6rl\xE9se; amelyik egy oldalon l\xE1tszik, nem t\xF6r\xF6lhet\u0151. Alapb\xF3l csak el\u0151n\xE9zet; t\xF6rl\xE9s: --yes").option("--yes", "t\xF6rl\xE9s").action(async (text, o, cmd) => {
+    const id = positive(text, "azonos\xEDt\xF3", wantsJson(cmd));
+    if (o.yes) return answer(cmd, opts, () => del(`${PATH}/${id}`, opts), (gone) => [`T\xF6r\xF6lve: #${id} \u201E${clean(gone.name)}\u201D.`]);
+    await answer(cmd, opts, async () => {
+      const { name, versions, usedOn } = await get(`${PATH}/${id}`, opts);
+      return { dryRun: true, id, name, versions, usedOn };
+    }, (d) => [
+      "EL\u0150N\xC9ZET, nem t\xF6r\xF6lt\xFCnk semmit.",
+      "",
+      `#${d.id} \u201E${clean(d.name)}\u201D, ${d.versions.length} meg\u0151rz\xF6tt verzi\xF3`,
+      ...d.usedOn.length ? ["Most nem t\xF6r\xF6lhet\u0151, mert itt l\xE1tszik:", ...d.usedOn.map((u) => `  ${useOf(u)}`), "El\u0151bb vedd le ezekr\u0151l az oldalakr\xF3l."] : ["", `T\xF6rl\xE9s: haszno webshop own-designs delete ${d.id} --yes`]
+    ]);
+  });
+}
+
+// src/commands/webshop-templates.ts
+var PATH2 = "/api/webshop/templates";
+var PAGE4 = "https://haszno.com/app/kits";
+var EDITOR = "https://haszno.com/app/webshop/editor";
+var MAX_NAME2 = 80;
+var PARTS = ["pages", "home", "look"];
+var pageName = (slug) => slug === "home" ? "f\u0151oldal" : clean(slug);
+var contents = (t) => [
+  ...typeof t.homeBlocks === "number" ? ["f\u0151oldal"] : [],
+  ...t.pages.map((p) => clean(p.slug)),
+  ...t.look ? ["kin\xE9zet"] : []
+].join(", ") || "\xFCres";
+function contentOf(value, json) {
+  const object = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+  if (object(value)) {
+    const content = object(value["content"]) ? value["content"] : value;
+    const other = Object.keys(content).filter((key) => !PARTS.includes(key));
+    if (!other.length && PARTS.some((key) => key in content)) return content;
+    if (other.length) return failCli(`Ismeretlen mez\u0151 a sablon tartalm\xE1ban: ${other.slice(0, 5).map(clean).join(", ")}. Ezek lehetnek benne: ${PARTS.join(", ")}.`, 2, { json });
+  }
+  return failCli(`A(z) --content objektum legyen, ezekb\u0151l: ${PARTS.join(", ")}. Minta: haszno webshop templates get coffee --json`, 2, { json });
+}
+function registerWebshopTemplatesCommands(webshop, opts, readJsonArg2) {
+  const positive = (text, what, json) => {
+    const n2 = parseWhole(text);
+    if (!(n2 >= 1 && Number.isSafeInteger(n2))) failCli(`\xC9rv\xE9nytelen ${what}: "${text}". Pozit\xEDv eg\xE9sz sz\xE1mot adj meg.`, 2, { json });
+    return n2;
+  };
+  const sourceOf = (text, json) => {
+    if (/^[a-z][a-z-]{0,39}$/.test(text)) return { kit: text };
+    return { template: positive(text, "sablon", json) };
+  };
+  const pagesOf = (text, json) => {
+    if (text === void 0) return void 0;
+    const pages = [...new Set(text.split(",").map((page) => page.trim()).filter(Boolean))];
+    if (!pages.length) failCli("A(z) --pages vessz\u0151vel elv\xE1lasztott oldalakat v\xE1r, p\xE9ld\xE1ul: home,rolunk", 2, { json });
+    return pages;
+  };
+  const inWebshop = async (slug) => {
+    if (slug === void 0) return "";
+    const { items = [] } = await mcpJson("haszno_webshop_list", {}, opts);
+    const id = items.find((shop) => shop.slug === slug.toLowerCase())?.id;
+    if (!Number.isSafeInteger(id)) {
+      throw new CodedError(`Nincs \u201E${slug}\u201D webshop ebben a fi\xF3kban${items.length ? `; a megl\xE9v\u0151k: ${items.map((shop) => clean(shop.slug)).join(", ")}` : ""}.`, "webshop_not_found");
+    }
+    return `?webshop=${id}`;
+  };
+  const read2 = async (id, baseVersion) => {
+    const now = await get(`${PATH2}/${id}`, opts);
+    if (baseVersion !== void 0 && now.version !== baseVersion) {
+      throw new CodedError(`A sablon k\xF6zben megv\xE1ltozott: a mostani verzi\xF3ja ${now.version}, nem ${baseVersion}. Olvasd be \xFAjra: haszno webshop templates get ${id}`, "template_changed");
+    }
+    return now;
+  };
+  const slugOpt = ["--slug <slug>", "melyik webshop (ha a fi\xF3kban t\xF6bb van)"];
+  const templates = webshop.command("templates").alias("mintak").description("Saj\xE1t sablonok: elmentett oldalak \xE9s kin\xE9zet, amelyeket b\xE1rmelyik webshopod v\xE1zlat\xE1ba beteszel. Semmit nem tesz k\xF6zz\xE9");
+  templates.command("list", { isDefault: true }).description("A saj\xE1t sablonjaid \xE9s a Haszno k\xE9sz sablonjai (ez fut a puszta haszno webshop templates parancsra is)").action(async (_o, cmd) => {
+    refuseExtraWords(cmd);
+    await answer(cmd, opts, () => get(PATH2, opts), ({ templates: own, kits, limit }) => [
+      ...own.length ? table(["ID", "N\xE9v", "Mi van benne", "Verzi\xF3", "M\xF3dos\xEDtva"], own.map((t) => [
+        String(t.id),
+        cut(clean(t.name), 40),
+        cut(contents(t), 50),
+        String(t.version),
+        localTimeOf(t.updatedAt)
+      ])) : ['M\xE9g nincs saj\xE1t sablonod. A v\xE1zlatb\xF3l \xEDgy lesz: haszno webshop templates save "Ny\xE1ri f\u0151oldal" --from-draft --pages home'],
+      ...own.length ? [`${own.length} / ${limit} saj\xE1t sablon`] : [],
+      "",
+      "K\xE9sz sablonok:",
+      ...table(["Azonos\xEDt\xF3", "N\xE9v", "Le\xEDr\xE1s"], kits.map((k) => [clean(k.kit), cut(clean(k.name), 30), cut(clean(k.description), 80)])),
+      "",
+      `Mit tenne a v\xE1zlatba: haszno webshop templates apply ${own[0]?.id ?? clean(kits[0]?.kit)}`,
+      `A lap: ${PAGE4}`
+    ]);
+  });
+  templates.command("get <sablon>").description("Egy sablon oldalai \xE9s elemei: a sz\xE1ma, vagy egy k\xE9sz sablon azonos\xEDt\xF3ja. A teljes tartalom: --json").action(async (typed, _o, cmd) => {
+    const source = sourceOf(typed, wantsJson(cmd));
+    const id = "kit" in source ? source.kit : source.template;
+    await answer(cmd, opts, () => get(`${PATH2}/${id}`, opts), (t) => {
+      const blocks = (list2) => list2.map((block2) => `    ${clean(block2.type)}`);
+      const { pages = [], home, look } = t.content;
+      return [
+        `${"kit" in t ? clean(t.kit) : `#${t.id}`}  ${clean(t.name)}${"version" in t ? `  (${t.version}. verzi\xF3)` : "  (k\xE9sz sablon)"}`,
+        ...clean(t.description) ? [clean(t.description)] : [],
+        "",
+        ...home ? ["  F\u0151oldal (home)", ...blocks(home)] : [],
+        ...pages.flatMap((p) => [`  ${clean(p.title)} (${clean(p.slug)})`, ...blocks(p.sections)]),
+        ...look ? [`  Kin\xE9zet: ${Object.keys(look).map(clean).join(", ")}`] : [],
+        "",
+        `Mit tenne a v\xE1zlatba: haszno webshop templates apply ${id}`
+      ];
+    });
+  });
+  templates.command("save [n\xE9v]").description("\xDAj sablon a webshop v\xE1zlat\xE1b\xF3l vagy JSON-b\xF3l (azonnal elmenti). Megl\xE9v\u0151 m\xF3dos\xEDt\xE1sa: --id, ez --yes n\xE9lk\xFCl csak el\u0151n\xE9zet").option("--from-draft", "a tartalom a webshop mostani v\xE1zlata").option("--pages <oldalak>", "a v\xE1zlatnak csak ezek az oldalai, vessz\u0151vel: home,rolunk (a home a f\u0151oldal)").option("--look", "a v\xE1zlat sz\xEDnei, bet\u0171i \xE9s kin\xE9zete is").option("--content <json>", 'a tartalom: {"pages":[\u2026],"home":[\u2026],"look":{\u2026}}: JSON, @f\xE1jl vagy -').option("--description <sz\xF6veg>", "r\xF6vid le\xEDr\xE1s").option("--id <id>", "ezt a saj\xE1t sablont m\xF3dos\xEDtja; amit nem adsz meg, marad").option("--base-version <n>", "a sablon verzi\xF3ja, amelyet utolj\xE1ra olvast\xE1l; az --id mell\xE9 k\xF6telez\u0151").option("--yes", "a m\xF3dos\xEDt\xE1s ment\xE9se (--id mellett)").option(...slugOpt).addHelpText("after", "\nA --content a get --json v\xE1lasz\xE1t is elfogadja: haszno webshop templates get 5 --json > sablon.json").action(async (typed, o, cmd) => {
+    const json = wantsJson(cmd);
+    const name = typed?.trim();
+    const id = o.id === void 0 ? void 0 : positive(o.id, "--id \xE9rt\xE9k", json);
+    if (name === void 0 ? id === void 0 : !name || name.length > MAX_NAME2) failCli(`Add meg a sablon nev\xE9t, 1\u2013${MAX_NAME2} karakterrel.`, 2, { json });
+    if (o.fromDraft && o.content !== void 0) failCli("A --from-draft \xE9s a --content k\xF6z\xFCl csak egyet adj meg.", 2, { json });
+    if (!o.fromDraft && (o.pages !== void 0 || o.look)) failCli("A --pages \xE9s a --look a --from-draft mell\xE9 val\xF3.", 2, { json });
+    if (!o.fromDraft && o.content === void 0 && (id === void 0 || name === void 0 && o.description === void 0)) {
+      failCli("Add meg, mib\u0151l k\xE9sz\xFClj\xF6n: --from-draft (a webshop v\xE1zlata) vagy --content <json>.", 2, { json });
+    }
+    const baseVersion = o.baseVersion === void 0 ? void 0 : positive(o.baseVersion, "--base-version \xE9rt\xE9k", json);
+    if (id !== void 0 && baseVersion === void 0) {
+      failCli("Megl\xE9v\u0151 sablonhoz add meg azt a verzi\xF3t is, amelyet l\xE1tt\xE1l: --base-version <n>", 2, { json, hint: `A mostani: haszno webshop templates get ${id}` });
+    }
+    const pages = pagesOf(o.pages, json);
+    let content = {};
+    if (o.content !== void 0) {
+      let given3;
+      try {
+        given3 = readJsonArg2(o.content, "--content");
+      } catch (error) {
+        return failCli(error, 2, { json });
+      }
+      content = contentOf(given3, json);
+    }
+    const body = { ...name && { name }, ...o.description !== void 0 && { description: o.description }, ...content, ...o.fromDraft && { fromDraft: { ...pages && { pages }, ...o.look && { look: true } } } };
+    const saved = (t) => [
+      `Elmentve: #${t.id} \u201E${clean(t.name)}\u201D (${t.version}. verzi\xF3): ${contents(t)}`,
+      "A webshopod nem v\xE1ltozott.",
+      `Mit tenne a v\xE1zlatba: haszno webshop templates apply ${t.id}`,
+      `A sablonjaid: ${PAGE4}`
+    ];
+    if (id === void 0) return answer(cmd, opts, async () => post(`${PATH2}${await inWebshop(o.slug)}`, body, opts), saved);
+    if (o.yes) return answer(cmd, opts, async () => patch(`${PATH2}/${id}${await inWebshop(o.slug)}`, { ...body, baseVersion }, opts), saved);
+    await answer(cmd, opts, async () => {
+      const { content: _, ...template } = await read2(id, baseVersion);
+      return { dryRun: true, template, changes: Object.keys(body) };
+    }, ({ template }) => [
+      "EL\u0150N\xC9ZET, nem v\xE1ltozott semmi.",
+      "",
+      `#${template.id} \u201E${clean(template.name)}\u201D (${template.version}. verzi\xF3), most: ${contents(template)}`,
+      ...name ? [`  \xFAj n\xE9v: ${clean(name)}`] : [],
+      ...o.description !== void 0 ? [`  \xFAj le\xEDr\xE1s: ${clean(o.description) || "(\xFCres)"}`] : [],
+      ...o.fromDraft ? [`  \xFAj tartalom a v\xE1zlatb\xF3l: ${pages ? pages.map(pageName).join(", ") : "minden oldal"}${o.look ? ", kin\xE9zet" : ""}. Ami most benne van, elv\xE9sz.`] : [],
+      ...Array.isArray(content["pages"]) ? [`  \xFAj oldalak a mostaniak hely\xE9re: ${content["pages"].map((p) => clean(p?.slug)).join(", ") || "egy sem"}`] : [],
+      ...content["home"] ? ["  \xFAj f\u0151oldal"] : "home" in content && template.homeBlocks !== null ? ["  a f\u0151oldal kiker\xFCl bel\u0151le"] : [],
+      ...content["look"] ? ["  \xFAj kin\xE9zet"] : "look" in content && template.look ? ["  a kin\xE9zet kiker\xFCl bel\u0151le"] : [],
+      "",
+      "Ment\xE9s: futtasd \xFAjra ugyanezt, \xE9s tedd hozz\xE1: --yes"
+    ]);
+  });
+  templates.command("apply <sablon>").description("Egy sablon a webshop v\xE1zlat\xE1ba. Alapb\xF3l csak el\u0151n\xE9zet; ment\xE9s az el\u0151n\xE9zet \xE9rt\xE9keivel: --base-version <n> --plan-hash <h> --yes. Nem tesz k\xF6zz\xE9").option("--pages <oldalak>", "csak ezek az oldalai, vessz\u0151vel: home,rolunk").option("--no-look", "a webshop sz\xEDnei \xE9s kin\xE9zete maradnak").option("--copy", "ha m\xE1r van ilyen c\xEDm\u0171 oldal, mell\xE9 ker\xFCl, nem a hely\xE9re; a f\u0151oldal marad").option("--base-version <n>", "a v\xE1zlat verzi\xF3ja az el\u0151n\xE9zetb\u0151l (0: m\xE9g nem volt v\xE1zlat)").option("--plan-hash <h>", "az el\u0151n\xE9zet planHash \xE9rt\xE9ke: csak az menthet\u0151, amit az el\u0151n\xE9zet mutatott").option("--yes", "ment\xE9s a v\xE1zlatba").option(...slugOpt).action(async (typed, o, cmd) => {
+    const json = wantsJson(cmd);
+    const source = sourceOf(typed, json);
+    const pages = pagesOf(o.pages, json);
+    const request2 = { ...source, ...pages && { pages }, ...!o.look && { look: false }, ...o.copy && { existing: "copy" } };
+    const same = [
+      "haszno webshop templates apply",
+      typed,
+      ...pages ? ["--pages", shellQuote(pages.join(","))] : [],
+      ...o.look ? [] : ["--no-look"],
+      ...o.copy ? ["--copy"] : [],
+      ...o.slug === void 0 ? [] : ["--slug", shellQuote(o.slug)]
+    ].join(" ");
+    const send2 = async (more, how) => post(`${PATH2}/apply${await inWebshop(o.slug)}`, { ...request2, ...more }, how).catch((error) => {
+      if ("kit" in source && error instanceof HasznoApiError && /^kit: /.test(error.message)) throw new CodedError(`Nincs ilyen k\xE9sz sablon: ${source.kit}. A sablonok: haszno webshop templates`, "template_not_found");
+      throw error;
+    });
+    const lines = (r) => [
+      `Sablon: ${clean(r.name)}  \u2192  webshop: ${clean(r.webshop.name)} (${clean(r.webshop.slug)})`,
+      "",
+      ...r.changes.map((c) => `  ${c.page === "home" ? "F\u0151oldal" : `${clean(c.title)} (${clean(c.page)})`}: ${c.action === "add" ? `\xFAj oldal, ${c.blocks} elem` : `a hely\xE9re ker\xFCl: ${c.replacedBlocks ?? 0} elem \u2192 ${c.blocks} elem`}`),
+      ...r.look.length ? [`  Kin\xE9zet: ${r.look.map(clean).join(", ")}`] : [],
+      ...r.changes.length || r.look.length ? [] : ["  Nincs mit v\xE1ltoztatni a v\xE1zlaton."],
+      ...r.renamedForms.length ? [`  \xDAj azonos\xEDt\xF3t kap az \u0171rlap: ${r.renamedForms.map((f) => `${pageName(f.page)}: ${clean(f.from)} \u2192 ${clean(f.to)}`).join(", ")}`] : [],
+      ...r.homeSkipped ? ["  A sablon f\u0151oldala kimarad, a ti\xE9d marad (k\xE9rni a --pages home kapcsol\xF3val lehet)."] : [],
+      ""
+    ];
+    if (!o.yes) {
+      return answer(cmd, opts, () => send2({ preview: true }, { ...opts, changesNothing: true }), (r) => [
+        "EL\u0150N\xC9ZET, a v\xE1zlat nem v\xE1ltozott.",
+        "",
+        ...lines(r),
+        ...r.changes.length || r.look.length ? [`Ment\xE9s a v\xE1zlatba: ${same} --base-version ${r.baseVersion ?? 0} --plan-hash ${shellQuote(clean(r.planHash))} --yes`] : []
+      ]);
+    }
+    if (o.baseVersion === void 0 || o.planHash === void 0) {
+      failCli("Add meg az el\u0151n\xE9zet \xE9rt\xE9keit is: --base-version <n> --plan-hash <h>", 2, { json, hint: `Az el\u0151n\xE9zet: ${same}` });
+    }
+    const base = o.baseVersion.trim() === "0" ? null : positive(o.baseVersion, "--base-version \xE9rt\xE9k", json);
+    await answer(cmd, opts, async () => {
+      const got = await send2({ expectedVersion: base, planHash: o.planHash }, opts);
+      if (typeof got?.version !== "number") throw new Error("A szerver nem er\u0151s\xEDtette meg a ment\xE9st. N\xE9zd meg a v\xE1zlatot: haszno webshop pages");
+      return got;
+    }, (r) => [
+      `Elmentve a v\xE1zlatba (${r.version}. verzi\xF3). A v\xE1s\xE1rl\xF3k m\xE9g nem l\xE1tj\xE1k.`,
+      "",
+      ...lines(r),
+      `Megn\xE9zni \xE9s k\xF6zz\xE9tenni: ${EDITOR}`,
+      `Visszavon\xE1s: haszno webshop undo --base-version ${r.version}${o.slug === void 0 ? "" : ` --slug ${shellQuote(o.slug)}`}`
+    ]);
+  });
+  templates.command("delete <id>").description("Egy saj\xE1t sablon v\xE9gleges t\xF6rl\xE9se; a bel\u0151le k\xE9sz\xFClt oldalak maradnak. Alapb\xF3l csak el\u0151n\xE9zet; t\xF6rl\xE9s: --base-version <n> --yes").option("--base-version <n>", "a sablon verzi\xF3ja az el\u0151n\xE9zetb\u0151l").option("--yes", "v\xE9gleges t\xF6rl\xE9s").action(async (text, o, cmd) => {
+    const json = wantsJson(cmd);
+    const id = positive(text, "azonos\xEDt\xF3", json);
+    const baseVersion = o.baseVersion === void 0 ? void 0 : positive(o.baseVersion, "--base-version \xE9rt\xE9k", json);
+    if (!o.yes) {
+      return answer(cmd, opts, async () => {
+        const { content: _, ...template } = await read2(id, baseVersion);
+        return { dryRun: true, deletes: template };
+      }, ({ deletes: t }) => [
+        "EL\u0150N\xC9ZET, nem t\xF6r\xF6lt\xFCnk semmit.",
+        "",
+        `#${t.id} \u201E${clean(t.name)}\u201D (${t.version}. verzi\xF3): ${contents(t)}`,
+        "",
+        `V\xE9gleges t\xF6rl\xE9s: haszno webshop templates delete ${t.id} --base-version ${t.version} --yes`
+      ]);
+    }
+    if (baseVersion === void 0) failCli("Add meg az el\u0151n\xE9zetben l\xE1tott verzi\xF3t is: --base-version <n>", 2, { json, hint: `Az el\u0151n\xE9zet: haszno webshop templates delete ${id}` });
+    await answer(cmd, opts, () => del(`${PATH2}/${id}?baseVersion=${baseVersion}`, opts), () => [`T\xF6r\xF6lve: #${id}. A bel\u0151le k\xE9sz\xFClt oldalak maradtak.`]);
+  });
+}
+
 // src/commands/webshop.ts
 var DESIGN_KINDS = ["templates", "looks", "menus", "checkouts", "extras"];
 function isJsonMode11(cmd) {
@@ -11253,7 +11738,7 @@ function isJsonMode11(cmd) {
   return false;
 }
 function readJsonArg(value, label) {
-  const raw = value === "-" ? readFileSync13(0, "utf8") : value.startsWith("@") ? readFileSync13(value.slice(1), "utf8") : value;
+  const raw = value === "-" ? readFileSync14(0, "utf8") : value.startsWith("@") ? readFileSync14(value.slice(1), "utf8") : value;
   try {
     return JSON.parse(raw);
   } catch {
@@ -11282,7 +11767,7 @@ async function approval(source, json) {
   if (source === "-") code = await readSecret("J\xF3v\xE1hagy\xE1si k\xF3d: ");
   else if (source.startsWith("@")) {
     try {
-      code = readFileSync13(source.slice(1), "utf8").trim();
+      code = readFileSync14(source.slice(1), "utf8").trim();
     } catch {
       failCli(`Nem olvashat\xF3: ${source.slice(1)}`, 2, { json });
     }
@@ -11308,7 +11793,7 @@ function registerWebshopCommands(program2, opts, call) {
   webshop.command("inspect [page]").description("A teljes v\xE1zlat, vagy egy oldal a widgetjeivel (home vagy az oldal slugja)").option(...slugOpt).option("--verbose", "minden be\xE1ll\xEDt\xE1s, r\xF6vid\xEDt\xE9s n\xE9lk\xFCl").action((page, o, cmd) => page === void 0 ? run2(cmd, "haszno_webshop_inspect", () => ({ slug: o.slug, verbose: o.verbose })) : run2(cmd, "haszno_webshop_inspect_page", () => ({ slug: o.slug, page })));
   webshop.command("widgets").description("A haszn\xE1lhat\xF3 widgetek").option("--category <category>", "csak egy kateg\xF3ria").action((o, cmd) => run2(cmd, "haszno_webshop_list_widgets", () => ({ category: o.category })));
   webshop.command("widget <type>").description("Egy widget be\xE1ll\xEDt\xE1sai \xE9s p\xE9ld\xE1ja").action((type, _o, cmd) => run2(cmd, "haszno_webshop_describe_widget", () => ({ type })));
-  webshop.command("designs").description("A k\xE9sz diz\xE1jnok: oldalsablonok, st\xEDlusok, mobilmen\xFCk, p\xE9nzt\xE1rak \xE9s extr\xE1k, k\xE9ppel \xE9s mintabolttal").addOption(new Option2("--kind <kind>", "csak egy lista").choices(DESIGN_KINDS)).addHelpText("after", "\nEgy st\xEDlus (looks) be\xE1ll\xEDt\xE1sa a v\xE1zlatban: haszno webshop brand --design elegans-ios (az id \xE9s -ios: a mostani v\xE1ltozat; az id mag\xE1ban: a r\xE9gi).").action((o, cmd) => run2(cmd, "haszno_webshop_designs", () => ({ kind: o.kind })));
+  webshop.command("designs").description("A k\xE9sz diz\xE1jnok: oldalsablonok, st\xEDlusok, mobilmen\xFCk, p\xE9nzt\xE1rak \xE9s extr\xE1k, k\xE9ppel \xE9s mintabolttal").addOption(new Option3("--kind <kind>", "csak egy lista").choices(DESIGN_KINDS)).addHelpText("after", "\nEgy st\xEDlus (looks) be\xE1ll\xEDt\xE1sa a v\xE1zlatban: haszno webshop brand --design elegans-ios (az id \xE9s -ios: a mostani v\xE1ltozat; az id mag\xE1ban: a r\xE9gi).\nA saj\xE1t HTML-diz\xE1jnjaid: haszno webshop own-designs. A saj\xE1t sablonjaid: haszno webshop templates.").action((o, cmd) => run2(cmd, "haszno_webshop_designs", () => ({ kind: o.kind })));
   webshop.command("batch").description("Oldalm\u0171veletek egy ment\xE9sben (create_page, add_widget, update_widget, \u2026)").requiredOption("--ops <json>", "a m\u0171veletek t\xF6mbje: JSON, @f\xE1jl vagy - (szabv\xE1nyos bemenet)").option(...baseOpt).option("--expect <json>", 'elv\xE1rt eredm\xE9ny (pl. {"pages":{"home":{"widgets":5}}}) \u2014 JSON, @f\xE1jl').option("--dry-run", "csak ellen\u0151rz\xE9s, ment\xE9s n\xE9lk\xFCl").option(...slugOpt).action((o, cmd) => run2(cmd, "haszno_webshop_page_batch", () => {
     const ops = readJsonArg(o.ops, "--ops");
     if (!Array.isArray(ops)) throw new Error("A(z) --ops m\u0171veletek t\xF6mbje legyen.");
@@ -11372,14 +11857,16 @@ function registerWebshopCommands(program2, opts, call) {
       return args;
     });
   });
+  registerWebshopTemplatesCommands(webshop, opts, readJsonArg);
+  registerWebshopOwnDesignsCommands(webshop, opts);
   registerStudioCommand(webshop, opts, callTool);
 }
 
 // src/commands/mail-templates.ts
-import { writeFileSync as writeFileSync7 } from "fs";
-var PAGE4 = "https://haszno.com/app/mailer/sablonok";
+import { writeFileSync as writeFileSync8 } from "fs";
+var PAGE5 = "https://haszno.com/app/mailer/sablonok";
 var APPROVALS2 = "https://haszno.com/app/jovahagyas";
-var MAX_NAME = 80;
+var MAX_NAME3 = 80;
 var STARTERS = {
   welcome: "\xFCdv\xF6zl\u0151 lev\xE9l",
   "password-reset": "jelsz\xF3-vissza\xE1ll\xEDt\xE1s",
@@ -11452,7 +11939,7 @@ function registerMailTemplatesCommands(program2, opts) {
     `Visszavon\xE1s: haszno mail-templates undo ${id} --change ${saved.version}`,
     `K\xF6vetkez\u0151 szerkeszt\xE9s: --base-version ${saved.version} --client ${clean(saved.client)}${saved.group && saved.group !== saved.client ? ` --group ${clean(saved.group)}` : ""}`,
     "A kimen\u0151 levelek a k\xF6zz\xE9tett verzi\xF3t haszn\xE1lj\xE1k, azok nem v\xE1ltoztak.",
-    clean(saved.page) || `${PAGE4}/${id}`
+    clean(saved.page) || `${PAGE5}/${id}`
   ];
   const templates = program2.command("mail-templates").alias("levelsablonok").description("E-mail sablonok (lev\xE9lsablonok) a Haszno Mailben: lista, szerkeszt\xE9s, ellen\u0151rz\xE9s, v\xE1ltozatok, k\xF6zz\xE9t\xE9tel k\xE9r\xE9se");
   templates.command("list", { isDefault: true }).description("A bolt lev\xE9lsablonjai (ez fut a puszta haszno mail-templates parancsra is)").action(async (_o, cmd) => {
@@ -11468,7 +11955,7 @@ function registerMailTemplatesCommands(program2, opts) {
       ])),
       "",
       `Egy sablon: haszno mail-templates get ${rows3[0].id}`,
-      clean(page) || PAGE4
+      clean(page) || PAGE5
     ] : ["M\xE9g nincs lev\xE9lsablonod. K\xE9sz kiindul\xE1sok: haszno mail-templates starters"]);
   });
   templates.command("starters").description("K\xE9sz levelek, amelyekb\u0151l \xFAj sablon ind\xEDthat\xF3").action(async (_o, cmd) => {
@@ -11490,13 +11977,13 @@ function registerMailTemplatesCommands(program2, opts) {
       ...t.variants?.length ? ["", "Felaj\xE1nlott v\xE1ltozatok:", ...t.variants.map((s) => `  ${clean(s.title)} (${SET_STATE[s.state] ?? clean(s.state)}): ${s.variants.map((v) => `${clean(v.title)}${v.id === s.chosen ? " \u2713" : ""}`).join(" | ")}`)] : [],
       "",
       `Szerkeszt\xE9s: haszno mail-templates edit ${t.id} --base-version ${t.version} --ops @muveletek.json`,
-      clean(t.page) || `${PAGE4}/${t.id}`
+      clean(t.page) || `${PAGE5}/${t.id}`
     ]);
   });
   templates.command("create <n\xE9v>").description("\xDAj sablon v\xE1zlata: k\xE9sz lev\xE9lb\u0151l, egy m\xE1sik sablon m\xE1solatak\xE9nt vagy \xFCresen").option("--starter <azonos\xEDt\xF3>", "k\xE9sz lev\xE9l (haszno mail-templates starters)").option("--copy-of <id>", "m\xE1solat err\u0151l a sablonr\xF3l; az eredeti nem v\xE1ltozik").action(async (typed, o, cmd) => {
     const json = wantsJson(cmd);
     const name = typed.trim();
-    if (!name || name.length > MAX_NAME) failCli(`A sablon neve 1\u2013${MAX_NAME} karakter lehet.`, 2, { json });
+    if (!name || name.length > MAX_NAME3) failCli(`A sablon neve 1\u2013${MAX_NAME3} karakter lehet.`, 2, { json });
     if (o.starter !== void 0 && o.copyOf !== void 0) failCli("A --starter \xE9s a --copy-of k\xF6z\xFCl csak egyet adj meg.", 2, { json });
     const copy_of = o.copyOf === void 0 ? void 0 : positive(o.copyOf, "--copy-of \xE9rt\xE9k", json);
     await answer(cmd, opts, () => tool2("haszno_email_template_create", { name, starter: o.starter, copy_of }), (t) => [
@@ -11505,7 +11992,7 @@ function registerMailTemplatesCommands(program2, opts) {
       ...outlineLines(t.outline),
       "",
       `Szerkeszt\xE9s: haszno mail-templates edit ${t.id} --base-version ${t.version} --ops @muveletek.json`,
-      clean(t.page) || `${PAGE4}/${t.id}`
+      clean(t.page) || `${PAGE5}/${t.id}`
     ]);
   });
   const baseOpt = ["--base-version <n>", "a verzi\xF3, amelyet utolj\xE1ra olvast\xE1l (get vagy az el\u0151z\u0151 edit version mez\u0151je)"];
@@ -11530,7 +12017,7 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
       "",
       ...warningLines(id, r.findings),
       "",
-      clean(r.page) || `${PAGE4}/${id}`
+      clean(r.page) || `${PAGE5}/${id}`
     ]);
   });
   templates.command("preview <id>").description("Hogyan olvashat\xF3 a v\xE1zlat: t\xE1rgy, sz\xF6veg, figyelmeztet\xE9sek. Nem k\xFCld \xE9s nem ment semmit").option("--vars <json>", 'a v\xE1ltoz\xF3k \xE9rt\xE9kei, p\xE9ld\xE1ul {"first_name":"Anna"}: JSON, @f\xE1jl vagy -').option("--html <f\xE1jl>", "a k\xE9sz HTML ment\xE9se ebbe a f\xE1jlba, b\xF6ng\xE9sz\u0151ben megn\xE9zhet\u0151").action(async (text, o, cmd) => {
@@ -11542,7 +12029,7 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
       const { html, ...letter } = await tool2("haszno_email_template_preview", { id, variables, includeHtml: o.html === void 0 ? void 0 : true });
       if (o.html === void 0) return letter;
       if (typeof html !== "string") throw new Error("A szerver nem k\xFCld\xF6tt HTML-t, a f\xE1jl nem k\xE9sz\xFClt el.");
-      writeFileSync7(o.html, html);
+      writeFileSync8(o.html, html);
       return { ...letter, htmlFile: o.html };
     }, (letter) => [
       `T\xE1rgy: ${clean(letter.subject) || "\u2013"}`,
@@ -11552,7 +12039,7 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
       ...warningLines(id, letter.warnings),
       "",
       ...letter.htmlFile ? [`HTML: ${letter.htmlFile}`] : [],
-      clean(letter.page) || `${PAGE4}/${id}`
+      clean(letter.page) || `${PAGE5}/${id}`
     ]);
   });
   templates.command("variants <id>").description("K\xE9t-h\xE1rom v\xE1ltozat felaj\xE1nl\xE1sa (t\xE1rgy, egy blokk vagy a kin\xE9zet). A lev\xE9l nem v\xE1ltozik, a tulajdonos v\xE1laszt a szerkeszt\u0151ben").requiredOption("--title <sz\xF6veg>", "minek a v\xE1ltozatai, r\xF6viden: \u201EH\xE1rom t\xE1rgy\u201D").requiredOption("--variants <json>", '2\u20133 v\xE1ltozat: [{"title":"\u2026","ops":[\u2026]}, \u2026]: JSON, @f\xE1jl vagy -').requiredOption(...baseOpt).option(...groupOpt).addHelpText("after", "\nA m\xE1r felaj\xE1nlottakat a haszno mail-templates get <id> mutatja.").action(async (text, o, cmd) => {
@@ -11565,7 +12052,7 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
     await answer(cmd, opts, () => tool2("haszno_email_template_variants", { id, base_version, title: o.title, variants, group }), (r) => [
       `Felaj\xE1nlva: ${r.variants.map((v) => clean(v.title)).join(" | ")}`,
       "A lev\xE9l nem v\xE1ltozott. A tulajdonos itt v\xE1laszt:",
-      clean(r.page) || `${PAGE4}/${id}`
+      clean(r.page) || `${PAGE5}/${id}`
     ]);
   });
   templates.command("undo <id>").description("Egy m\xF3dos\xEDt\xE1s, vagy egy k\xE9r\xE9s \xF6sszes m\xF3dos\xEDt\xE1s\xE1nak visszavon\xE1sa a v\xE1zlatban").option("--change <verzi\xF3>", "a verzi\xF3, amelyet a visszavonand\xF3 m\xF3dos\xEDt\xE1s hozott l\xE9tre (get: Utols\xF3 m\xF3dos\xEDt\xE1sok)").option("--group <azonos\xEDt\xF3>", "egy k\xE9r\xE9s minden m\xF3dos\xEDt\xE1sa egyszerre").option(...clientOpt).action(async (text, o, cmd) => {
@@ -11615,7 +12102,7 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
 }
 
 // src/commands/api.ts
-import { readFileSync as readFileSync14, writeFileSync as writeFileSync8, mkdirSync as mkdirSync7, existsSync as existsSync4 } from "fs";
+import { readFileSync as readFileSync15, writeFileSync as writeFileSync9, mkdirSync as mkdirSync7, existsSync as existsSync4 } from "fs";
 import { homedir as homedir4 } from "os";
 import { join as join8 } from "path";
 import readline3 from "readline";
@@ -11713,7 +12200,7 @@ var CACHE_TTL_MS = 10 * 60 * 1e3;
 function readCache() {
   try {
     if (!existsSync4(CACHE_FILE)) return null;
-    const raw = readFileSync14(CACHE_FILE, "utf-8");
+    const raw = readFileSync15(CACHE_FILE, "utf-8");
     return JSON.parse(raw);
   } catch {
     return null;
@@ -11722,7 +12209,7 @@ function readCache() {
 function writeCache(entry) {
   try {
     mkdirSync7(CACHE_DIR, { recursive: true });
-    writeFileSync8(CACHE_FILE, JSON.stringify(entry), "utf-8");
+    writeFileSync9(CACHE_FILE, JSON.stringify(entry), "utf-8");
   } catch {
   }
 }
@@ -11988,7 +12475,7 @@ async function cmdApiCall(method, path2, opts) {
     let raw = opts.data;
     if (raw.startsWith("@")) {
       try {
-        raw = readFileSync14(raw.slice(1), "utf-8");
+        raw = readFileSync15(raw.slice(1), "utf-8");
       } catch (err) {
         failCli(`Nem lehet olvasni a f\xE1jlt: ${raw.slice(1)}`, 1, { json: opts.json, code: "invalid_input" });
       }
@@ -12042,7 +12529,7 @@ function registerApiCommands(program2, clientOpts) {
 import readline4 from "readline";
 
 // src/client/admin-config.ts
-import { readFileSync as readFileSync15, writeFileSync as writeFileSync9, mkdirSync as mkdirSync8, chmodSync as chmodSync4 } from "fs";
+import { readFileSync as readFileSync16, writeFileSync as writeFileSync10, mkdirSync as mkdirSync8, chmodSync as chmodSync4 } from "fs";
 import { homedir as homedir5 } from "os";
 import { join as join9, dirname as dirname5 } from "path";
 var CONFIG_PATH2 = join9(homedir5(), ".config", "haszno", "config.json");
@@ -12055,7 +12542,7 @@ function maskAdminToken(token) {
 }
 function readConfigObject2(path2 = CONFIG_PATH2, forWrite = false) {
   try {
-    const parsed = JSON.parse(readFileSync15(path2, "utf-8"));
+    const parsed = JSON.parse(readFileSync16(path2, "utf-8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return parsed;
     }
@@ -12069,7 +12556,7 @@ function readConfigObject2(path2 = CONFIG_PATH2, forWrite = false) {
 }
 function writeConfigObject(path2, obj) {
   mkdirSync8(dirname5(path2), { recursive: true, mode: 448 });
-  writeFileSync9(path2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
+  writeFileSync10(path2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
   chmodSync4(path2, 384);
 }
 function resolveAdminConnection(opts = {}) {
@@ -12542,10 +13029,10 @@ function registerAdminCommands(program2, clientOpts) {
 }
 
 // src/commands/supplier.ts
-import { Option as Option3 } from "commander";
+import { Option as Option4 } from "commander";
 function registerSupplierCommands(program2, http) {
   const supplier2 = program2.command("supplier").description("Term\xE9kfelt\xF6lt\xE9s j\xF3v\xE1hagyott besz\xE1ll\xEDt\xF3i fi\xF3kkal");
-  supplier2.command("upload").description("Baz\xE1r-hirdet\xE9s vagy saj\xE1t Medusa-webshop term\xE9ke; alapb\xF3l csak el\u0151n\xE9zet").addOption(new Option3("--target <target>", "felt\xF6lt\xE9s c\xE9lja").choices(["bazaar", "webshop"]).makeOptionMandatory()).requiredOption("--input <json|@file|->", "term\xE9k JSON, f\xE1jl vagy szabv\xE1nyos bemenet").option("--yes", "Baz\xE1r-hirdet\xE9s k\xF6zz\xE9t\xE9tele vagy Medusa-piszkozat l\xE9trehoz\xE1sa").action(async ({ target: target2, input, yes }, command) => {
+  supplier2.command("upload").description("Baz\xE1r-hirdet\xE9s vagy saj\xE1t Medusa-webshop term\xE9ke; alapb\xF3l csak el\u0151n\xE9zet").addOption(new Option4("--target <target>", "felt\xF6lt\xE9s c\xE9lja").choices(["bazaar", "webshop"]).makeOptionMandatory()).requiredOption("--input <json|@file|->", "term\xE9k JSON, f\xE1jl vagy szabv\xE1nyos bemenet").option("--yes", "Baz\xE1r-hirdet\xE9s k\xF6zz\xE9t\xE9tele vagy Medusa-piszkozat l\xE9trehoz\xE1sa").action(async ({ target: target2, input, yes }, command) => {
     const product = readJsonArg(input, "--input");
     const action = !yes ? "preview" : target2 === "bazaar" ? "publish" : "upload";
     const result = await request(
@@ -12571,7 +13058,7 @@ function registerSupplierCommands(program2, http) {
 // src/commands/update.ts
 import { execFileSync as execFileSync2 } from "child_process";
 import { createHash } from "crypto";
-import { constants, accessSync, mkdirSync as mkdirSync9, mkdtempSync, readFileSync as readFileSync16, realpathSync as realpathSync3, renameSync as renameSync2, rmSync, statSync as statSync4, writeFileSync as writeFileSync10 } from "fs";
+import { constants, accessSync, mkdirSync as mkdirSync9, mkdtempSync, readFileSync as readFileSync17, realpathSync as realpathSync3, renameSync as renameSync2, rmSync, statSync as statSync5, writeFileSync as writeFileSync11 } from "fs";
 import { homedir as homedir6, tmpdir } from "os";
 import { dirname as dirname6, isAbsolute as isAbsolute2, join as join10 } from "path";
 var packageName = "@haszno/cli";
@@ -12622,11 +13109,11 @@ function installedCli() {
   const cli = realpathSync3(process.argv[1]);
   const pkg = dirname6(dirname6(cli));
   const prefix = dirname6(dirname6(dirname6(dirname6(pkg))));
-  if (cli !== join10(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync4(prefix).uid !== uid || statSync4(pkg).uid !== uid) {
+  if (cli !== join10(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync5(prefix).uid !== uid || statSync5(pkg).uid !== uid) {
     throw new Error("A figyel\u0151 csak felhaszn\xE1l\xF3i npm-prefixbe glob\xE1lisan telep\xEDtett Haszno CLI-t friss\xEDt.");
   }
   accessSync(join10(prefix, "lib/node_modules/@haszno"), constants.W_OK);
-  const manifest = JSON.parse(readFileSync16(join10(pkg, "package.json"), "utf8"));
+  const manifest = JSON.parse(readFileSync17(join10(pkg, "package.json"), "utf8"));
   if (manifest.name !== packageName || typeof manifest.version !== "string" || !stableVersion.test(manifest.version)) {
     throw new Error("Nem t\xE1mogatott Haszno CLI telep\xEDt\xE9s vagy verzi\xF3.");
   }
@@ -12672,7 +13159,7 @@ async function checkForUpdate(version, run2, getDigest) {
   try {
     run2(["pack", packageName + "@" + latest, "--pack-destination", stage], 6e4);
     const archive = join10(stage, `haszno-cli-${latest}.tgz`);
-    const actual = createHash("sha512").update(readFileSync16(archive)).digest("hex");
+    const actual = createHash("sha512").update(readFileSync17(archive)).digest("hex");
     if (actual !== expected) throw new Error("A let\xF6lt\xF6tt csomag SHA-512 ellen\u0151rz\u0151\xF6sszege elt\xE9r a hivatalos kiad\xE1st\xF3l.");
     run2(["install", archive], 9e4);
     return latest;
@@ -12700,16 +13187,16 @@ function registerUpdateCommands(program2) {
     for (const [name, value] of Object.entries(updateUnitFiles(process.execPath, cli))) {
       const file = join10(dir, name);
       try {
-        writeFileSync10(file, value, { flag: "wx", mode: 420 });
+        writeFileSync11(file, value, { flag: "wx", mode: 420 });
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
-        const existing = readFileSync16(file, "utf8");
+        const existing = readFileSync17(file, "utf8");
         if (existing === value) continue;
         if (!existing.startsWith(managed)) throw new Error(`Nem \xEDrom fel\xFCl a megl\xE9v\u0151 systemd-f\xE1jlt: ${file}`);
         const staging = mkdtempSync(join10(dir, ".haszno-cli-update-"));
         try {
           const replacement = join10(staging, name);
-          writeFileSync10(replacement, value, { mode: 420 });
+          writeFileSync11(replacement, value, { mode: 420 });
           renameSync2(replacement, file);
         } finally {
           rmSync(staging, { recursive: true, force: true });
@@ -12734,7 +13221,7 @@ function registerUpdateCommands(program2) {
 }
 
 // src/commands/returns.ts
-import { Option as Option4 } from "commander";
+import { Option as Option5 } from "commander";
 var RETURNS_PAGE = "https://haszno.com/app/visszaruk";
 var REVIEWS_PAGE = "https://haszno.com/app/ertekelesek";
 var RETURN_STATUS = {
@@ -12753,7 +13240,7 @@ var REASON = {
   egyeb: "egy\xE9b"
 };
 var REVIEW_STATUS = { pending: "d\xF6nt\xE9sre v\xE1r", approved: "l\xE1that\xF3", rejected: "elrejtve" };
-var PAGE5 = 100;
+var PAGE6 = 100;
 var MAX_PAGES = 10;
 var day2 = (at) => clean(at).slice(0, 10) || "\u2013";
 function range(value, flag, max, json) {
@@ -12767,7 +13254,7 @@ async function loadReturns(status, limit, opts) {
   let total = null;
   let offset = 0;
   for (let page = 0; page < MAX_PAGES && offset !== void 0 && matching().length <= limit; page++) {
-    const got = await mcpJson("haszno_list_returns", { limit: PAGE5, ...offset && { offset } }, opts);
+    const got = await mcpJson("haszno_list_returns", { limit: PAGE6, ...offset && { offset } }, opts);
     for (const row of got.returns) rows3.set(row.id, row);
     total = got.total ?? total;
     offset = got.returns.length ? got.next?.arguments?.offset : void 0;
@@ -12789,7 +13276,7 @@ function returnLines({ returns, total, read: read2, incomplete }, status) {
       r.refundAmount == null ? "\u2013" : `${whole(r.refundAmount)} Ft`
     ])),
     "",
-    ...incomplete ? [`Ez nem az \xF6sszes${total === null ? "" : ` (a boltban ${total} van)`}: --limit ${PAGE5}, vagy ${RETURNS_PAGE}`] : [],
+    ...incomplete ? [`Ez nem az \xF6sszes${total === null ? "" : ` (a boltban ${total} van)`}: --limit ${PAGE6}, vagy ${RETURNS_PAGE}`] : [],
     ...returns.some((r) => r.protectedPurchase) ? ["V\xE9dett v\xE1s\xE1rl\xE1sn\xE1l az elutas\xEDt\xE1sr\xF3l \xE9s a visszat\xE9r\xEDt\xE9sr\u0151l a Haszno d\xF6nt."] : [],
     `D\xF6nt\xE9s a visszak\xFCld\xE9sekr\u0151l: ${RETURNS_PAGE}`
   ];
@@ -12810,11 +13297,11 @@ function reviewLines(r) {
   ];
 }
 function registerReturnsCommands(program2, opts) {
-  program2.command("returns").description("Visszak\xFCld\xE9si \xE9s el\xE1ll\xE1si k\xE9r\xE9sek, a leg\xFAjabb el\xF6l. D\xF6nteni a weboldalon lehet").addOption(new Option4("--status <\xE1llapot>", "csak ez az \xE1llapot").choices(Object.keys(RETURN_STATUS))).option("--limit <n>", `ennyi sor (legfeljebb ${PAGE5})`, "20").action(async (o, cmd) => {
-    const limit = range(o.limit, "--limit", PAGE5, wantsJson(cmd));
+  program2.command("returns").description("Visszak\xFCld\xE9si \xE9s el\xE1ll\xE1si k\xE9r\xE9sek, a leg\xFAjabb el\xF6l. D\xF6nteni a weboldalon lehet").addOption(new Option5("--status <\xE1llapot>", "csak ez az \xE1llapot").choices(Object.keys(RETURN_STATUS))).option("--limit <n>", `ennyi sor (legfeljebb ${PAGE6})`, "20").action(async (o, cmd) => {
+    const limit = range(o.limit, "--limit", PAGE6, wantsJson(cmd));
     await answer(cmd, opts, () => loadReturns(o.status, limit, opts), (r) => returnLines(r, o.status));
   });
-  program2.command("reviews").description("A vev\u0151id term\xE9k\xE9rt\xE9kel\xE9sei, a leg\xFAjabb el\xF6l. A megjelen\xEDt\xE9s\xFCkr\u0151l a weboldalon d\xF6nthetsz").addOption(new Option4("--status <\xE1llapot>", "pending = d\xF6nt\xE9sre v\xE1r, approved = l\xE1that\xF3, rejected = elrejtve").choices(Object.keys(REVIEW_STATUS))).option("--max-rating <csillag>", "legfeljebb ennyi csillag (1\u20135): a panaszokhoz 2").option("--limit <n>", "ennyi \xE9rt\xE9kel\xE9s (legfeljebb 100)", "20").action(async (o, cmd) => {
+  program2.command("reviews").description("A vev\u0151id term\xE9k\xE9rt\xE9kel\xE9sei, a leg\xFAjabb el\xF6l. A megjelen\xEDt\xE9s\xFCkr\u0151l a weboldalon d\xF6nthetsz").addOption(new Option5("--status <\xE1llapot>", "pending = d\xF6nt\xE9sre v\xE1r, approved = l\xE1that\xF3, rejected = elrejtve").choices(Object.keys(REVIEW_STATUS))).option("--max-rating <csillag>", "legfeljebb ennyi csillag (1\u20135): a panaszokhoz 2").option("--limit <n>", "ennyi \xE9rt\xE9kel\xE9s (legfeljebb 100)", "20").action(async (o, cmd) => {
     const json = wantsJson(cmd);
     const limit = range(o.limit, "--limit", 100, json);
     const maxRating = o.maxRating === void 0 ? void 0 : range(o.maxRating, "--max-rating", 5, json);
@@ -12912,7 +13399,7 @@ function registerTodayCommands(program2, opts) {
 // src/commands/preview.ts
 import { execFileSync as execFileSync3, spawn as spawn3 } from "child_process";
 import { createHash as createHash2 } from "crypto";
-import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync5, createWriteStream, mkdirSync as mkdirSync10, mkdtempSync as mkdtempSync2, readFileSync as readFileSync17, renameSync as renameSync3, rmSync as rmSync2 } from "fs";
+import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync5, createWriteStream, mkdirSync as mkdirSync10, mkdtempSync as mkdtempSync2, readFileSync as readFileSync18, renameSync as renameSync3, rmSync as rmSync2 } from "fs";
 import { connect } from "net";
 import { homedir as homedir7 } from "os";
 import { delimiter, join as join11 } from "path";
@@ -12980,7 +13467,7 @@ function portAnswers(host, port) {
 }
 function readPackageJson() {
   try {
-    return readFileSync17(join11(process.cwd(), "package.json"), "utf8");
+    return readFileSync18(join11(process.cwd(), "package.json"), "utf8");
   } catch {
     return void 0;
   }
@@ -13017,7 +13504,7 @@ async function downloadCloudflared(asset, target2, dir) {
     const file = join11(stage, asset);
     await pipeline(Readable.fromWeb(response.body), progress, createWriteStream(file));
     process.stderr.write(" k\xE9sz.\n");
-    if (createHash2("sha256").update(readFileSync17(file)).digest("hex") !== CLOUDFLARED_SHA256[asset]) {
+    if (createHash2("sha256").update(readFileSync18(file)).digest("hex") !== CLOUDFLARED_SHA256[asset]) {
       throw new Error("A let\xF6lt\xF6tt cloudflared ellen\u0151rz\u0151\xF6sszege nem egyezik; nem telep\xEDtettem.");
     }
     let binary = file;
@@ -13168,7 +13655,7 @@ import { spawn as spawn4 } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { Option as Option5 } from "commander";
+import { Option as Option6 } from "commander";
 var MAX_VIDEO_BYTES = 60 * 1024 * 1024;
 var VIDEO_MODELS = { seedance: "seedance_2_5", kling: "kling3_0_turbo", veo: "veo3_1" };
 var ASPECTS = ["9:16", "16:9", "1:1"];
@@ -13386,7 +13873,7 @@ function registerVideoCommands(program2, http, depsOverride) {
   const deps = () => ({ ...defaultDeps(http), ...depsOverride });
   const json = (c) => Boolean(c.optsWithGlobals().json);
   const video = program2.command("video").description("Marketingvide\xF3k (Higgsfield \u2014 a saj\xE1t fi\xF3koddal)");
-  video.command("create").description("Vide\xF3 gener\xE1l\xE1sa a helyi Higgsfield CLI-vel \xE9s felt\xF6lt\xE9se a Haszn\xF3ba").requiredOption("--image <path|url>", "kiindul\xF3 k\xE9p (f\xE1jl vagy URL)").requiredOption("--prompt <text>", "a vide\xF3 le\xEDr\xE1sa").addOption(new Option5("--model <model>", "modell").default("seedance")).option("--aspect <ratio>", "k\xE9par\xE1ny: 9:16 | 16:9 | 1:1").option("--duration <s>", "hossz m\xE1sodpercben").option("--title <title>", "c\xEDm").option("--product <id>", "term\xE9k azonos\xEDt\xF3").action(async (o, command) => {
+  video.command("create").description("Vide\xF3 gener\xE1l\xE1sa a helyi Higgsfield CLI-vel \xE9s felt\xF6lt\xE9se a Haszn\xF3ba").requiredOption("--image <path|url>", "kiindul\xF3 k\xE9p (f\xE1jl vagy URL)").requiredOption("--prompt <text>", "a vide\xF3 le\xEDr\xE1sa").addOption(new Option6("--model <model>", "modell").default("seedance")).option("--aspect <ratio>", "k\xE9par\xE1ny: 9:16 | 16:9 | 1:1").option("--duration <s>", "hossz m\xE1sodpercben").option("--title <title>", "c\xEDm").option("--product <id>", "term\xE9k azonos\xEDt\xF3").action(async (o, command) => {
     const asJson = json(command);
     try {
       const result = await createVideo(o, deps(), (m) => process.stderr.write(m + "\n"));
@@ -13426,9 +13913,9 @@ function registerVideoCommands(program2, http, depsOverride) {
 // src/commands/feedback.ts
 import { execFile } from "child_process";
 import { stripVTControlCharacters as stripVTControlCharacters4 } from "util";
-import { Option as Option6 } from "commander";
+import { Option as Option7 } from "commander";
 var REPOS = ["haszno-labs/haszno-cli", "haszno-labs/haszno-mcp", "haszno-labs/haszno-skill"];
-var KINDS2 = { hiba: "Hiba", otlet: "\xD6tlet", dicseret: "Dics\xE9ret" };
+var KINDS3 = { hiba: "Hiba", otlet: "\xD6tlet", dicseret: "Dics\xE9ret" };
 var MAX_MESSAGE = 1500;
 var runGh = (args) => new Promise((resolve3) => {
   execFile("gh", ["api", "--hostname", "github.com", ...args], { timeout: 2e4, windowsHide: true }, (error, stdout, stderr) => resolve3({ ok: !error, out: `${stdout}${error ? stderr : ""}` }));
@@ -13439,7 +13926,7 @@ var say = (text) => {
 `);
 };
 function feedbackBody({ message, kind, starred = [] }) {
-  const title = kind ? KINDS2[kind] : starred.length && !message ? "GitHub-csillag" : "Visszajelz\xE9s";
+  const title = kind ? KINDS3[kind] : starred.length && !message ? "GitHub-csillag" : "Visszajelz\xE9s";
   return [
     `[${title} a haszno parancssorb\xF3l]`,
     ...message ? [message] : [],
@@ -13484,7 +13971,7 @@ async function agreed(yes, json, question, deps) {
 var indented = (text) => text.split("\n").map((line) => `  ${line}`).join("\n");
 function registerFeedbackCommands(program2, deps = {}) {
   const { gh = runGh, confirm: _confirm, ...http } = deps;
-  program2.command("feedback <message...>").description("\xDCzenj a Haszno csapat\xE1nak: hiba, \xF6tlet vagy dics\xE9ret. K\xFCld\xE9s el\u0151tt megmutatja a sz\xF6veget").addOption(new Option6("--kind <fajta>", "mir\u0151l sz\xF3l").choices(Object.keys(KINDS2))).option("--email <c\xEDm>", "erre a c\xEDmre kapsz v\xE1laszt; n\xE9lk\xFCle nem tudunk v\xE1laszolni").option("--yes", "k\xFCld\xE9s k\xE9rd\xE9s n\xE9lk\xFCl").action(async (words2, opts, cmd) => {
+  program2.command("feedback <message...>").description("\xDCzenj a Haszno csapat\xE1nak: hiba, \xF6tlet vagy dics\xE9ret. K\xFCld\xE9s el\u0151tt megmutatja a sz\xF6veget").addOption(new Option7("--kind <fajta>", "mir\u0151l sz\xF3l").choices(Object.keys(KINDS3))).option("--email <c\xEDm>", "erre a c\xEDmre kapsz v\xE1laszt; n\xE9lk\xFCle nem tudunk v\xE1laszolni").option("--yes", "k\xFCld\xE9s k\xE9rd\xE9s n\xE9lk\xFCl").action(async (words2, opts, cmd) => {
     const json = cmd.optsWithGlobals().json === true;
     const message = readMessage(words2);
     if (!message) failCli('\xCDrd meg az \xFCzenetet, p\xE9ld\xE1ul: haszno feedback "J\xF3 lenne egy havi \xF6sszes\xEDt\u0151"', 2);
@@ -13557,6 +14044,7 @@ var examples = [
   { command: "haszno products list --json", description: "List\xE1zd a saj\xE1t bolt term\xE9keit." },
   { command: "haszno shop search ker\xE9kp\xE1r", description: "Keress a piact\xE9ri hirdet\xE9sek k\xF6z\xF6tt." },
   { command: "haszno account doctor --json", description: "Ellen\u0151rizd az API-t, a hiteles\xEDt\xE9st \xE9s az MCP-kapcsolatot." },
+  { command: "haszno upload kep.jpg", description: "T\xF6lts fel egy k\xE9pet, \xE9s kapd meg a c\xEDm\xE9t." },
   { command: "haszno mailer status", description: "Lev\xE9lk\xFCld\xE9s a saj\xE1t domainedr\u0151l, a Resend helyett." },
   { command: "haszno docs search webhook", description: "Keress a fejleszt\u0151i dokument\xE1ci\xF3ban (bejelentkez\xE9s n\xE9lk\xFCl)." },
   { command: "haszno preview", description: "K\xE9rj nyilv\xE1nos linket a helyben fut\xF3 alkalmaz\xE1sodhoz." },
@@ -13655,9 +14143,9 @@ function registerHelpCommands(program2) {
 }
 
 // src/commands/docs.ts
-import { InvalidArgumentError as InvalidArgumentError4, Option as Option7 } from "commander";
+import { InvalidArgumentError as InvalidArgumentError4, Option as Option8 } from "commander";
 import { stripVTControlCharacters as stripVTControlCharacters5 } from "util";
-import { mkdirSync as mkdirSync11, readFileSync as readFileSync19, renameSync as renameSync4, statSync as statSync5, writeFileSync as writeFileSync12 } from "fs";
+import { mkdirSync as mkdirSync11, readFileSync as readFileSync20, renameSync as renameSync4, statSync as statSync6, writeFileSync as writeFileSync13 } from "fs";
 import { homedir as homedir8 } from "os";
 import { isAbsolute as isAbsolute3, join as join13 } from "path";
 var HOST = "https://docs.haszno.com";
@@ -13683,8 +14171,8 @@ var cacheFile = (dir, path2) => join13(dir, path2.slice(1).replace(/[^a-z0-9.-]/
 function readCache2(dir, path2, valid) {
   try {
     const file = cacheFile(dir, path2);
-    if (statSync5(file).size > 3 * MAX_DOCS_BYTES) return void 0;
-    const entry = JSON.parse(readFileSync19(file, "utf8"));
+    if (statSync6(file).size > 3 * MAX_DOCS_BYTES) return void 0;
+    const entry = JSON.parse(readFileSync20(file, "utf8"));
     if (typeof entry?.body !== "string" || typeof entry.fetchedAt !== "number" || !valid(entry.body)) return void 0;
     return { fetchedAt: entry.fetchedAt, body: entry.body, etag: typeof entry.etag === "string" ? entry.etag : void 0 };
   } catch {
@@ -13695,7 +14183,7 @@ function writeCache2(dir, path2, entry) {
   try {
     mkdirSync11(dir, { recursive: true, mode: 448 });
     const file = cacheFile(dir, path2);
-    writeFileSync12(`${file}.${process.pid}`, JSON.stringify(entry), { mode: 384 });
+    writeFileSync13(`${file}.${process.pid}`, JSON.stringify(entry), { mode: 384 });
     renameSync4(`${file}.${process.pid}`, file);
   } catch {
   }
@@ -13865,7 +14353,7 @@ async function readPage(slug, anchor, lang, cache) {
     markdown: block2?.markdown ?? markdown
   };
 }
-var langOption = () => new Option7("--lang <lang>", "a dokument\xE1ci\xF3 nyelve").choices(LANGS).default("hu");
+var langOption = () => new Option8("--lang <lang>", "a dokument\xE1ci\xF3 nyelve").choices(LANGS).default("hu");
 function hasznoPageUrl(value) {
   try {
     const url = new URL(String(value));
@@ -13936,12 +14424,12 @@ function registerDocsCommands(program2, { fetch: fetchFn, cacheDir = defaultDocs
 
 // src/commands/mailer.ts
 import { randomUUID as randomUUID4 } from "crypto";
-import { existsSync as existsSync6, readFileSync as readFileSync21, writeFileSync as writeFileSync13 } from "fs";
-import { Option as Option8 } from "commander";
+import { existsSync as existsSync6, readFileSync as readFileSync22, writeFileSync as writeFileSync14 } from "fs";
+import { Option as Option9 } from "commander";
 
 // src/client/mailer.ts
-import { readFileSync as readFileSync20 } from "fs";
-import { basename } from "path";
+import { readFileSync as readFileSync21 } from "fs";
+import { basename as basename2 } from "path";
 var MAX_LETTER_BYTES = 4e6;
 function addresses(values, flag, json) {
   if (!values) return void 0;
@@ -13955,7 +14443,7 @@ function addresses(values, flag, json) {
 function attachments(files, json) {
   return files?.map((file) => {
     try {
-      return { filename: basename(file), content: readFileSync20(file).toString("base64") };
+      return { filename: basename2(file), content: readFileSync21(file).toString("base64") };
     } catch {
       return failCli(`Nem olvashat\xF3 mell\xE9klet: ${file}`, 2, { json });
     }
@@ -14238,7 +14726,7 @@ function registerMailerCommands(program2, opts) {
   registerEmails(mailer, opts);
   registerDomains(mailer, opts);
   registerWebhooks(mailer, opts);
-  mailer.command("stats").description("K\xE9zbes\xEDt\xE9s, megnyit\xE1s \xE9s visszapattan\xE1s naponta").addOption(new Option8("--days <n>", "id\u0151szak napokban").choices(["7", "30"]).default("7")).action((o, cmd) => answer(cmd, opts, () => get(`${BASE}/stats?days=${o.days}`, opts), ({ totals, series }) => table(["Nap", ...COUNTS.map(([, name]) => name)], [
+  mailer.command("stats").description("K\xE9zbes\xEDt\xE9s, megnyit\xE1s \xE9s visszapattan\xE1s naponta").addOption(new Option9("--days <n>", "id\u0151szak napokban").choices(["7", "30"]).default("7")).action((o, cmd) => answer(cmd, opts, () => get(`${BASE}/stats?days=${o.days}`, opts), ({ totals, series }) => table(["Nap", ...COUNTS.map(([, name]) => name)], [
     ...series.map((day3) => [clean(day3.date), ...COUNTS.map(([key]) => whole(day3[key]))]),
     ["\xD6sszesen", ...COUNTS.map(([key]) => whole(totals[key]))]
   ])));
@@ -14248,7 +14736,7 @@ function registerMailerCommands(program2, opts) {
     assertSecureUrl(url);
     if (o.write !== void 0) {
       try {
-        writeFileSync13(o.write, withBaseUrl(existsSync6(o.write) ? readFileSync21(o.write, "utf8") : "", url), { mode: 384 });
+        writeFileSync14(o.write, withBaseUrl(existsSync6(o.write) ? readFileSync22(o.write, "utf8") : "", url), { mode: 384 });
       } catch {
         failCli(`Nem \xEDrhat\xF3: ${o.write}`, 1, { json });
       }
@@ -14886,6 +15374,7 @@ registerOneletrajzCommands(program, sharedOpts);
 registerVaszonCommands(program, sharedOpts, package_default.version);
 registerWebshopCommands(program, sharedOpts);
 registerMailTemplatesCommands(program, sharedOpts);
+registerUploadCommand(program, sharedOpts);
 registerApiCommands(program, sharedOpts);
 registerAdminCommands(program, sharedOpts);
 registerSupplierCommands(program, sharedOpts);

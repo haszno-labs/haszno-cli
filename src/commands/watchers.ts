@@ -50,6 +50,13 @@ const AD_REASON: Record<string, string> = {
 }
 const HOLD: Record<string, string> = { pickup: ', átvételre vár', return: ', visszafelé tart' }
 
+/** What a new product text brought; „because of the change” only where the server says `ours`. */
+const EFFECT: Record<string, string> = {
+  ours: 'feljebb került, valószínűleg a módosítás miatt', after: 'a módosítás óta javult', new: 'a módosítás óta jelent meg a Google-ben', wider: 'több keresésnél látszik',
+  shop: 'az egész bolt javult', shop_down: 'az egész bolt hátrébb került', same: 'a módosítás nem mozdította', unsure: 'nem egyértelmű a hatása', worse: 'a módosítás óta romlott',
+}
+interface Missing { name?: unknown; profitNet?: unknown }
+
 /** `value`: what follows the id at `act`. `tells`: what a finding says in one line. The server leaves out what is null. */
 const KINDS: Record<string, { act?: { value?: 'price' | 'quantity'; percent?: true; what: string }; tells: (f: Finding) => string }> = {
   csomag: { tells: (f) => `${clean(f.carrier)} ${clean(f.tracking)}: ${day(f.since)} óta nem mozdul${HOLD[clean(f.hold)] ?? ''}` },
@@ -72,6 +79,23 @@ const KINDS: Record<string, { act?: { value?: 'price' | 'quantity'; percent?: tr
   google: { tells: (f) => `Google-kattintás ${num(f.clicksBefore)} → ${num(f.clicksNow)}, hely ${place(f.placeBefore)} → ${place(f.placeNow)}` },
   kulcsszo: { tells: (f) => (Array.isArray(f.keywords) && f.keywords.length
     ? `${f.keywords.slice(0, 3).map((k: { keyword?: unknown }) => `„${clean(k?.keyword)}”`).join(', ')}: így keresik, de a címéből vagy a rövid leírásából hiányzik (szöveg hozzá: ${PAGE})` : `egy keresett szó hiányzik az oldaláról (${PAGE})`) },
+  kozel: { tells: (f) => `átlagos helye a Google-ben ${place(f.place)}, 28 nap alatt ${num(f.views)} megjelenés és ${num(f.clicks)} kattintás (új szöveg hozzá: ${PAGE})` },
+  kategoria: { tells: (f) => {
+    const missing = Array.isArray(f.missing) ? f.missing : []
+    return `„${clean(f.keyword)}”: ezt keresik, de ${missing.includes('intro') ? 'az oldalán nincs rendes bevezető' : missing.includes('title') ? 'nincs a Google-címében' : 'nincs a Google rövid leírásában'}, ${num(f.products)} termék (szöveg hozzá: ${PAGE})`
+  } },
+  hianyzo: { tells: (f) => {
+    const first = (Array.isArray(f.products) ? f.products[0] : undefined) as Missing | undefined
+    return `${typeof f.high === 'number' ? `havi kb. ${whole(typeof f.low === 'number' ? f.low : 0)}–${whole(f.high)} keresés` : 'több bolt is így hívja'}, a boltodban nincs ilyen`
+      + `${first ? `; a katalógusban: ${clean(first.name)}, a te árszabályoddal kb. ${ft(first.profitNet)} haszon` : ''} (az importlistára: ${PAGE})`
+  } },
+  bolti_kereses: { tells: (f) => {
+    const product = f.product as { title?: unknown } | undefined
+    return `${num(f.days)} nap alatt ${num(f.misses)} keresés találat nélkül${clean(f.webshopName) ? ` (${clean(f.webshopName)})` : ''}; ${product ? `talán ezt keresték: ${clean(product.title)} (beállítás: ${PAGE})` : `nem látunk hozzá illő terméket nálad (${PAGE})`}`
+  } },
+  eredmeny: { tells: (f) => `${f.shopChanged === true ? 'nem egyértelmű, mert közben az egész boltot módosítottad' : EFFECT[clean(f.verdict)] ?? clean(f.verdict)}: ${num(f.clicksBefore)} → ${num(f.clicksAfter)} Google-kattintás`
+    + `${f.restore === true && f.shopChanged !== true ? ` (a régi szöveg itt visszatehető: ${PAGE})` : ''}` },
+  kepleiras: { tells: (f) => `${Array.isArray(f.pictures) ? f.pictures.length : 0} képéhez nincs leírás (szöveg hozzá: ${PAGE})` },
   szezon: { tells: (f) => `${day(f.day)}, ${Array.isArray(f.products) ? f.products.length : 0} hozzá illő termék` },
   visszakuldes: { tells: (f) => `${num(f.orders)} rendelésből ${num(f.returns)} jött vissza` },
   kifogyott_masnal: { tells: (f) => `${num(f.shops)} boltból ${num(f.soldOut)} helyen elfogyott, nálad ${num(f.stock)} db van` },
@@ -149,7 +173,7 @@ export function registerWatchersCommands(program: Command, opts: HttpOptions): v
   }
 
   const watchers = program.command('watchers').alias('figyelok')
-    .description('Figyelők: napi átnézések a bolt adatain (készlet, árak, hirdetés, Google, csomagok), ki- és bekapcsolás, találatok')
+    .description('Figyelők: napi átnézések a bolt adatain (készlet, árak, hirdetés, Google, szövegek, keresések, csomagok), ki- és bekapcsolás, találatok')
 
   watchers.command('list', { isDefault: true })
     .description('A figyelők állapota és a nyitott találatok (ez fut a puszta haszno watchers parancsra is)')
