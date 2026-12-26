@@ -9,8 +9,11 @@
  * The message opens a conversation in the team's support inbox (POST /api/support/conversations).
  */
 import { execFile } from 'node:child_process'
+import { stripVTControlCharacters } from 'node:util'
 import { Option, type Command } from 'commander'
 import { declined, exitCli, failCli, redactSecrets } from '../client/cli-error.js'
+import { shellQuote } from '../client/did-you-mean.js'
+import { HasznoApiError } from '../client/error.js'
 import { post, type HttpOptions } from '../client/http.js'
 import { CLI_VERSION } from '../client/version.js'
 import { askConfirm, isTTY } from './api.js'
@@ -28,7 +31,8 @@ export interface FeedbackDeps extends HttpOptions {
 }
 
 const runGh: NonNullable<FeedbackDeps['gh']> = (args) => new Promise((resolve) => {
-  execFile('gh', args, { timeout: 20_000, windowsHide: true }, (error, stdout, stderr) =>
+  // Another host in GH_HOST has other accounts and none of these repositories.
+  execFile('gh', ['api', '--hostname', 'github.com', ...args], { timeout: 20_000, windowsHide: true }, (error, stdout, stderr) =>
     resolve({ ok: !error, out: `${stdout}${error ? stderr : ''}` }))
 })
 
@@ -47,13 +51,20 @@ export function feedbackBody({ message, kind, starred = [] }: { message?: string
 }
 
 function readMessage(words: string[]): string {
-  const message = redactSecrets(words.join(' ')).trim()
+  // What the terminal would swallow must not be sent either: the preview has to show everything.
+  const plain = stripVTControlCharacters(words.join(' ')).replace(/\r\n?/g, '\n').replace(/[^\P{C}\n]/gu, ' ')
+  const message = redactSecrets(plain).trim()
   if (message.length > MAX_MESSAGE) failCli(`Az üzenet legfeljebb ${MAX_MESSAGE} karakter lehet (most ${message.length}).`, 2)
   return message
 }
 
+/** Without the key: the preview does not name the account, and a limited or demo key would be refused here. */
 const send = (body: string, email: string | undefined, opts: HttpOptions) =>
-  post<{ id: string }>('/api/support/conversations', { body, topic: 'egyeb', locale: 'hu', ...(email ? { email } : {}) }, opts)
+  post<{ id: string }>('/api/support/conversations', { body, topic: 'egyeb', locale: 'hu', ...(email ? { email } : {}) }, { ...opts, anonymous: true })
+
+/** A 4xx is a clear no. After anything else the message may have arrived, and nobody can look that up. */
+const refused = (err: unknown): err is HasznoApiError => err instanceof HasznoApiError && err.status < 500
+const UNCERTAIN = 'Nem tudjuk biztosan, hogy a visszajelzés megérkezett-e. Ne küldd el újra, mert lehet, hogy megvan.'
 
 async function agreed(yes: boolean | undefined, json: boolean, question: string, deps: FeedbackDeps): Promise<boolean> {
   if (yes) return true
@@ -77,12 +88,17 @@ export function registerFeedbackCommands(program: Command, deps: FeedbackDeps = 
       const json = cmd.optsWithGlobals().json === true
       const message = readMessage(words)
       if (!message) failCli('Írd meg az üzenetet, például: haszno feedback "Jó lenne egy havi összesítő"', 2)
+      if (opts.email !== undefined && !/^[^\s@\p{C}]+@[^\s@\p{C}]+\.[^\s@\p{C}]+$/u.test(opts.email)) failCli('A --email után egy e-mail-címet adj meg.', 2)
       const body = feedbackBody({ message, kind: opts.kind })
       say(`Ezt küldjük a Haszno csapatának:\n${indented(body)}${opts.email ? `\n  Válaszcím: ${opts.email}` : ''}`)
       if (!await agreed(opts.yes, json, 'Mehet?', deps)) return
       try {
         await send(body, opts.email, http)
-      } catch (err) { failCli(err) }
+      } catch (err) {
+        // The server's own words: the usual hints are about keys, and none was sent.
+        if (refused(err)) failCli(err.message, 1, { json, code: err.code })
+        failCli(UNCERTAIN, 1, { json, code: 'uncertain' })
+      }
       console.log(json ? JSON.stringify({ sent: true }) : 'Köszönjük, megkaptuk.')
     })
 
@@ -94,49 +110,54 @@ export function registerFeedbackCommands(program: Command, deps: FeedbackDeps = 
       const message = readMessage(words)
       const links = REPOS.map((repo) => `https://github.com/${repo}`)
 
-      const account = await gh(['api', 'user', '--jq', '.login'])
+      const account = await gh(['user', '--jq', '.login'])
       if (!account.ok) {
         if (json) console.log(JSON.stringify({ starred: [], already: [], failed: [], links, feedback: { sent: false }, reason: 'github_cli_unavailable' }))
         else {
           console.log(`A GitHub parancssora (gh) nem elérhető vagy nincs bejelentkezve. Csillagot itt adhatsz:\n${indented(links.join('\n'))}`)
-          console.log('Üzenni így tudsz: haszno feedback "<üzenet>"')
+          console.log(message ? `Az üzeneted nem ment el. Így küldheted el: haszno feedback ${shellQuote(message)}` : 'Üzenni így tudsz: haszno feedback "<üzenet>"')
         }
-        exitCli(json ? 1 : 0)
+        exitCli(json || message ? 1 : 0)
         return
       }
 
-      // 204: starred, 404: not yet.
-      const states = await Promise.all(REPOS.map(async (repo) => ({ repo, has: (await gh(['api', `user/starred/${repo}`])).ok })))
-      const already = states.filter((s) => s.has).map((s) => s.repo)
-      const missing = states.filter((s) => !s.has).map((s) => s.repo)
-      if (!missing.length && !message) {
+      // 204: starred, 404: not yet. Anything else is unknown, and an old star must not be reported as a new one.
+      const states = await Promise.all(REPOS.map(async (repo) => ({ repo, ...await gh([`user/starred/${repo}`]) })))
+      const already = states.filter((s) => s.ok).map((s) => s.repo)
+      const missing = states.filter((s) => !s.ok && s.out.includes('HTTP 404')).map((s) => s.repo)
+      const unknown = states.filter((s) => !s.ok && !s.out.includes('HTTP 404')).map((s) => s.repo)
+      if (already.length === REPOS.length && !message) {
         console.log(json ? JSON.stringify({ starred: [], already, failed: [], feedback: { sent: false } }) : 'Már mindegyiknek adtál csillagot. Köszönjük!')
         return
       }
 
       if (missing.length) say(`Csillagot adunk a GitHub-fiókodból (${account.out.trim()}):\n${indented(missing.join('\n'))}`)
-      say(`Ezt küldjük a Haszno csapatának (a GitHub-neved nélkül):\n${indented(feedbackBody({ message, starred: missing }))}`)
-      if (!await agreed(opts.yes, json, 'Mehet?', deps)) return
+      if (missing.length || message) {
+        say(`Ezt küldjük a Haszno csapatának (a GitHub-neved nélkül):\n${indented(feedbackBody({ message, starred: missing }))}`)
+        if (!await agreed(opts.yes, json, 'Mehet?', deps)) return
+      }
 
-      const results = await Promise.all(missing.map(async (repo) => ({ repo, ok: (await gh(['api', '-X', 'PUT', `user/starred/${repo}`])).ok })))
+      const results = await Promise.all(missing.map(async (repo) => ({ repo, ok: (await gh(['-X', 'PUT', `user/starred/${repo}`])).ok })))
       const starred = results.filter((r) => r.ok).map((r) => r.repo)
-      const failed = results.filter((r) => !r.ok).map((r) => r.repo)
+      const failed = [...unknown, ...results.filter((r) => !r.ok).map((r) => r.repo)]
 
       // Report only what really happened. A lost report must not look like a lost star.
-      let sent = false
+      let feedback: { sent: boolean | null; error?: string } = { sent: false }
       if (starred.length || message) {
         try {
           await send(feedbackBody({ message, starred }), undefined, http)
-          sent = true
-        } catch { /* named below */ }
+          feedback = { sent: true }
+        } catch (err) {
+          feedback = refused(err) ? { sent: false, error: redactSecrets(err.message) } : { sent: null, error: UNCERTAIN }
+        }
       }
 
-      if (json) console.log(JSON.stringify({ starred, already, failed, feedback: { sent } }))
+      if (json) console.log(JSON.stringify({ starred, already, failed, feedback }))
       else {
         if (starred.length) console.log(`Köszönjük a csillagot: ${starred.map(short).join(', ')}`)
         if (failed.length) console.log(`Nem sikerült: ${failed.map((repo) => `https://github.com/${repo}`).join(', ')}`)
-        if (starred.length || message) console.log(sent ? 'A visszajelzésed megérkezett.' : 'A visszajelzést nem sikerült elküldeni. Később: haszno feedback "<üzenet>"')
+        if (starred.length || message) console.log(feedback.sent ? 'A visszajelzésed megérkezett.' : feedback.sent === null ? UNCERTAIN : `A visszajelzést nem sikerült elküldeni: ${feedback.error}`)
       }
-      if (failed.length || (message && !sent)) exitCli(1)
+      if (failed.length || (message && !feedback.sent)) exitCli(1)
     })
 }

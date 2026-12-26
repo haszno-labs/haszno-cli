@@ -71,7 +71,7 @@ haszno star                        # stars the three public repositories, then s
 ```
 
 Both print exactly what is sent and wait for a yes (`--yes` for an agent that already has it). The note holds your message, the
-starred repositories, the CLI and Node version and the operating system, not your GitHub name. Add `--email` to `feedback` to get
+starred repositories, the CLI and Node version and the operating system, not your GitHub name; your Haszno key is not sent along. Add `--email` to `feedback` to get
 an answer. `star` needs GitHub's `gh`, signed in; without it you get the links. Nothing is given in return for a star.
 After the tenth successful command the CLI mentions this once; `HASZNO_NO_STAR_NOTICE=1` turns that off.
 

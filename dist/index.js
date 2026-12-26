@@ -19,7 +19,7 @@ import {
   searchCommands,
   shellQuote,
   writeCliError
-} from "./chunk-FNO3QCMB.js";
+} from "./chunk-UOUEVITH.js";
 import {
   CLI_VERSION,
   CodedError,
@@ -43,7 +43,7 @@ import {
   retryAfterMs,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-7J7VTC2Z.js";
+} from "./chunk-IIIHTNMI.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -2575,12 +2575,12 @@ function previewLines(batch, store) {
   ];
 }
 function resultLines(batch, store) {
-  const { total, saved = 0, refused = 0, left = 0 } = batch;
+  const { total, saved = 0, refused: refused2 = 0, left = 0 } = batch;
   const id = clean(batch.operationId);
   const open = batch.items.filter((item) => item.status !== "saved");
   const waiting = open.filter((item) => item.status === "waiting").map((item) => item.productId);
   return [
-    `\xC1llapot: ${BATCH[batch.status] ?? clean(batch.status)}. Mentve: ${saved}/${total}${refused ? `, elutas\xEDtva: ${refused}` : ""}${left ? `, h\xE1travan: ${left}` : ""}`,
+    `\xC1llapot: ${BATCH[batch.status] ?? clean(batch.status)}. Mentve: ${saved}/${total}${refused2 ? `, elutas\xEDtva: ${refused2}` : ""}${left ? `, h\xE1travan: ${left}` : ""}`,
     ...open.filter((item) => item.status !== "waiting").map((item) => `  #${item.productId}  ${clean(item.title)}: ${STATUS[item.status] ?? clean(item.status)}, ${reason(item)}`),
     ...waiting.length ? [`  M\xE9g v\xE1r: ${ids(waiting)}`] : [],
     ...batch.stopped ? [STOPPED[batch.stopped.code] ?? clean(batch.stopped.message)] : [],
@@ -4683,7 +4683,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-B7OGBDLO.js");
+        const { post: httpPost } = await import("./http-GMYJGICG.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -4787,12 +4787,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
-    const { isShopToken: isShopToken2 } = await import("./http-B7OGBDLO.js");
+    const { isShopToken: isShopToken2 } = await import("./http-GMYJGICG.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-B7OGBDLO.js");
+        const { get: httpGet } = await import("./http-GMYJGICG.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson4(me);
@@ -4970,7 +4970,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-B7OGBDLO.js");
+      const { get: httpGet } = await import("./http-GMYJGICG.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(me);
@@ -5169,7 +5169,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-B7OGBDLO.js");
+      const { get: httpGet } = await import("./http-GMYJGICG.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(items);
@@ -5212,7 +5212,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-B7OGBDLO.js");
+      const { del: httpDel } = await import("./http-GMYJGICG.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson4(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -12418,12 +12418,13 @@ function registerVideoCommands(program2, http, depsOverride) {
 
 // src/commands/feedback.ts
 import { execFile } from "child_process";
+import { stripVTControlCharacters as stripVTControlCharacters4 } from "util";
 import { Option as Option5 } from "commander";
 var REPOS = ["haszno-labs/haszno-cli", "haszno-labs/haszno-mcp", "haszno-labs/haszno-skill"];
 var KINDS = { hiba: "Hiba", otlet: "\xD6tlet", dicseret: "Dics\xE9ret" };
 var MAX_MESSAGE = 1500;
 var runGh = (args) => new Promise((resolve2) => {
-  execFile("gh", args, { timeout: 2e4, windowsHide: true }, (error, stdout, stderr) => resolve2({ ok: !error, out: `${stdout}${error ? stderr : ""}` }));
+  execFile("gh", ["api", "--hostname", "github.com", ...args], { timeout: 2e4, windowsHide: true }, (error, stdout, stderr) => resolve2({ ok: !error, out: `${stdout}${error ? stderr : ""}` }));
 });
 var short = (repo) => repo.split("/")[1];
 var say = (text) => {
@@ -12440,11 +12441,14 @@ function feedbackBody({ message, kind, starred = [] }) {
   ].join("\n");
 }
 function readMessage(words2) {
-  const message = redactSecrets(words2.join(" ")).trim();
+  const plain = stripVTControlCharacters4(words2.join(" ")).replace(/\r\n?/g, "\n").replace(/[^\P{C}\n]/gu, " ");
+  const message = redactSecrets(plain).trim();
   if (message.length > MAX_MESSAGE) failCli(`Az \xFCzenet legfeljebb ${MAX_MESSAGE} karakter lehet (most ${message.length}).`, 2);
   return message;
 }
-var send = (body, email, opts) => post("/api/support/conversations", { body, topic: "egyeb", locale: "hu", ...email ? { email } : {} }, opts);
+var send = (body, email, opts) => post("/api/support/conversations", { body, topic: "egyeb", locale: "hu", ...email ? { email } : {} }, { ...opts, anonymous: true });
+var refused = (err) => err instanceof HasznoApiError && err.status < 500;
+var UNCERTAIN = "Nem tudjuk biztosan, hogy a visszajelz\xE9s meg\xE9rkezett-e. Ne k\xFCldd el \xFAjra, mert lehet, hogy megvan.";
 async function agreed(yes, json, question, deps) {
   if (yes) return true;
   if (!deps.confirm && !isTTY()) {
@@ -12462,6 +12466,7 @@ function registerFeedbackCommands(program2, deps = {}) {
     const json = cmd.optsWithGlobals().json === true;
     const message = readMessage(words2);
     if (!message) failCli('\xCDrd meg az \xFCzenetet, p\xE9ld\xE1ul: haszno feedback "J\xF3 lenne egy havi \xF6sszes\xEDt\u0151"', 2);
+    if (opts.email !== void 0 && !/^[^\s@\p{C}]+@[^\s@\p{C}]+\.[^\s@\p{C}]+$/u.test(opts.email)) failCli("A --email ut\xE1n egy e-mail-c\xEDmet adj meg.", 2);
     const body = feedbackBody({ message, kind: opts.kind });
     say(`Ezt k\xFCldj\xFCk a Haszno csapat\xE1nak:
 ${indented(body)}${opts.email ? `
@@ -12470,7 +12475,8 @@ ${indented(body)}${opts.email ? `
     try {
       await send(body, opts.email, http);
     } catch (err) {
-      failCli(err);
+      if (refused(err)) failCli(err.message, 1, { json, code: err.code });
+      failCli(UNCERTAIN, 1, { json, code: "uncertain" });
     }
     console.log(json ? JSON.stringify({ sent: true }) : "K\xF6sz\xF6nj\xFCk, megkaptuk.");
   });
@@ -12478,47 +12484,51 @@ ${indented(body)}${opts.email ? `
     const json = cmd.optsWithGlobals().json === true;
     const message = readMessage(words2);
     const links = REPOS.map((repo) => `https://github.com/${repo}`);
-    const account = await gh(["api", "user", "--jq", ".login"]);
+    const account = await gh(["user", "--jq", ".login"]);
     if (!account.ok) {
       if (json) console.log(JSON.stringify({ starred: [], already: [], failed: [], links, feedback: { sent: false }, reason: "github_cli_unavailable" }));
       else {
         console.log(`A GitHub parancssora (gh) nem el\xE9rhet\u0151 vagy nincs bejelentkezve. Csillagot itt adhatsz:
 ${indented(links.join("\n"))}`);
-        console.log('\xDCzenni \xEDgy tudsz: haszno feedback "<\xFCzenet>"');
+        console.log(message ? `Az \xFCzeneted nem ment el. \xCDgy k\xFCldheted el: haszno feedback ${shellQuote(message)}` : '\xDCzenni \xEDgy tudsz: haszno feedback "<\xFCzenet>"');
       }
-      exitCli(json ? 1 : 0);
+      exitCli(json || message ? 1 : 0);
       return;
     }
-    const states = await Promise.all(REPOS.map(async (repo) => ({ repo, has: (await gh(["api", `user/starred/${repo}`])).ok })));
-    const already = states.filter((s) => s.has).map((s) => s.repo);
-    const missing = states.filter((s) => !s.has).map((s) => s.repo);
-    if (!missing.length && !message) {
+    const states = await Promise.all(REPOS.map(async (repo) => ({ repo, ...await gh([`user/starred/${repo}`]) })));
+    const already = states.filter((s) => s.ok).map((s) => s.repo);
+    const missing = states.filter((s) => !s.ok && s.out.includes("HTTP 404")).map((s) => s.repo);
+    const unknown = states.filter((s) => !s.ok && !s.out.includes("HTTP 404")).map((s) => s.repo);
+    if (already.length === REPOS.length && !message) {
       console.log(json ? JSON.stringify({ starred: [], already, failed: [], feedback: { sent: false } }) : "M\xE1r mindegyiknek adt\xE1l csillagot. K\xF6sz\xF6nj\xFCk!");
       return;
     }
     if (missing.length) say(`Csillagot adunk a GitHub-fi\xF3kodb\xF3l (${account.out.trim()}):
 ${indented(missing.join("\n"))}`);
-    say(`Ezt k\xFCldj\xFCk a Haszno csapat\xE1nak (a GitHub-neved n\xE9lk\xFCl):
+    if (missing.length || message) {
+      say(`Ezt k\xFCldj\xFCk a Haszno csapat\xE1nak (a GitHub-neved n\xE9lk\xFCl):
 ${indented(feedbackBody({ message, starred: missing }))}`);
-    if (!await agreed(opts.yes, json, "Mehet?", deps)) return;
-    const results = await Promise.all(missing.map(async (repo) => ({ repo, ok: (await gh(["api", "-X", "PUT", `user/starred/${repo}`])).ok })));
+      if (!await agreed(opts.yes, json, "Mehet?", deps)) return;
+    }
+    const results = await Promise.all(missing.map(async (repo) => ({ repo, ok: (await gh(["-X", "PUT", `user/starred/${repo}`])).ok })));
     const starred = results.filter((r) => r.ok).map((r) => r.repo);
-    const failed = results.filter((r) => !r.ok).map((r) => r.repo);
-    let sent = false;
+    const failed = [...unknown, ...results.filter((r) => !r.ok).map((r) => r.repo)];
+    let feedback = { sent: false };
     if (starred.length || message) {
       try {
         await send(feedbackBody({ message, starred }), void 0, http);
-        sent = true;
-      } catch {
+        feedback = { sent: true };
+      } catch (err) {
+        feedback = refused(err) ? { sent: false, error: redactSecrets(err.message) } : { sent: null, error: UNCERTAIN };
       }
     }
-    if (json) console.log(JSON.stringify({ starred, already, failed, feedback: { sent } }));
+    if (json) console.log(JSON.stringify({ starred, already, failed, feedback }));
     else {
       if (starred.length) console.log(`K\xF6sz\xF6nj\xFCk a csillagot: ${starred.map(short).join(", ")}`);
       if (failed.length) console.log(`Nem siker\xFClt: ${failed.map((repo) => `https://github.com/${repo}`).join(", ")}`);
-      if (starred.length || message) console.log(sent ? "A visszajelz\xE9sed meg\xE9rkezett." : 'A visszajelz\xE9st nem siker\xFClt elk\xFCldeni. K\xE9s\u0151bb: haszno feedback "<\xFCzenet>"');
+      if (starred.length || message) console.log(feedback.sent ? "A visszajelz\xE9sed meg\xE9rkezett." : feedback.sent === null ? UNCERTAIN : `A visszajelz\xE9st nem siker\xFClt elk\xFCldeni: ${feedback.error}`);
     }
-    if (failed.length || message && !sent) exitCli(1);
+    if (failed.length || message && !feedback.sent) exitCli(1);
   });
 }
 
@@ -12630,7 +12640,7 @@ function registerHelpCommands(program2) {
 
 // src/commands/docs.ts
 import { InvalidArgumentError as InvalidArgumentError4, Option as Option6 } from "commander";
-import { stripVTControlCharacters as stripVTControlCharacters4 } from "util";
+import { stripVTControlCharacters as stripVTControlCharacters5 } from "util";
 import { mkdirSync as mkdirSync11, readFileSync as readFileSync18, renameSync as renameSync4, statSync as statSync5, writeFileSync as writeFileSync10 } from "fs";
 import { homedir as homedir8 } from "os";
 import { isAbsolute as isAbsolute3, join as join13 } from "path";
@@ -12646,7 +12656,7 @@ var DocsError = class extends Error {
   }
   invalid;
 };
-var clean2 = (value) => stripVTControlCharacters4(value).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
+var clean2 = (value) => stripVTControlCharacters5(value).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
 var oneLine = (value) => clean2(String(value ?? "")).replace(/\s+/g, " ");
 var FRESH_MS = 60 * 6e4;
 function defaultDocsCacheDir(env = process.env) {

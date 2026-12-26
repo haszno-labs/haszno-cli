@@ -190,7 +190,7 @@ haszno star                        # csillag a három nyilvános kódtárra, maj
 ```
 
 Mindkettő pontosan kiírja, mi megy el, és megvárja az igent (`--yes` annak az ügynöknek, amelyik ezt már megkapta). Az üzenetben
-a szöveged, a csillagozott kódtárak, a CLI és a Node verziója és az operációs rendszer van, a GitHub-neved nincs. Választ a
+a szöveged, a csillagozott kódtárak, a CLI és a Node verziója és az operációs rendszer van, a GitHub-neved nincs, és a Haszno-kulcsodat sem küldjük el. Választ a
 `feedback --email` címére kapsz. A `star` a GitHub `gh` programját használja, bejelentkezve; nélküle a linkeket írja ki. A csillagért
 nem jár semmi. A tizedik sikeres parancs után a CLI egyszer szól erről; kikapcsolás: `HASZNO_NO_STAR_NOTICE=1`.
 

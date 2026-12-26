@@ -178,12 +178,12 @@ async function request(method, path, body, opts) {
   const maxRetries = opts.retry === false ? 1 : opts.maxRetries ?? 3;
   const retryDelayMs = opts.retryDelayMs ?? 500;
   const timeoutMs = opts.timeoutMs ?? 3e4;
-  const toolName = currentToolName();
+  const toolName = opts.anonymous ? void 0 : currentToolName();
   const headers = {
     "Content-Type": "application/json",
     "Accept": "application/json",
     "User-Agent": `haszno-cli/${CLI_VERSION}`,
-    ...buildAuthHeader(conn),
+    ...opts.anonymous ? {} : buildAuthHeader(conn),
     ...toolName ? { "X-Haszno-Tool": toolName } : {},
     ...opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}
   };
@@ -295,4 +295,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-7J7VTC2Z.js.map
+//# sourceMappingURL=chunk-IIIHTNMI.js.map

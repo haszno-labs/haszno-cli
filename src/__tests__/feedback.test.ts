@@ -16,20 +16,21 @@ beforeEach(() => {
 })
 afterEach(() => { vi.restoreAllMocks() })
 
-function setup({ starred = [] as string[], signedIn = true, refuse = '', status = 201, answer = true } = {}) {
+function setup({ starred = [] as string[], signedIn = true, refuse = '', unknown = '', status = 201, answer = true, lost = false } = {}) {
   const calls: string[][] = []
-  const sent: Array<{ url: string; body: Record<string, unknown> }> = []
+  const sent: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = []
   const confirm = vi.fn(async () => answer)
   const deps: FeedbackDeps = {
-    baseUrl: 'https://haszno.test', readConfig: () => ({}), confirm,
+    baseUrl: 'https://haszno.test', readConfig: () => ({ apiKey: 'haszno_live_configuredkey123' }), confirm,
     gh: async (args) => {
       calls.push(args)
-      if (args[1] === 'user') return { ok: signedIn, out: signedIn ? 'octo\n' : 'not logged in' }
+      if (args[0] === 'user') return { ok: signedIn, out: signedIn ? 'octo\n' : 'not logged in' }
       const repo = args.at(-1)!.replace('user/starred/', '')
-      return { ok: args.includes('PUT') ? repo !== refuse : starred.includes(repo), out: '' }
+      return { ok: args.includes('PUT') ? repo !== refuse : starred.includes(repo), out: repo === unknown ? 'gh: HTTP 502' : 'gh: Not Found (HTTP 404)' }
     },
     fetch: (async (url: string, init: RequestInit) => {
-      sent.push({ url, body: JSON.parse(String(init.body)) })
+      sent.push({ url, headers: new Headers(init.headers), body: JSON.parse(String(init.body)) })
+      if (lost) throw new TypeError('fetch failed')
       return new Response(JSON.stringify(status < 300 ? { id: 'x', token: 'conversation-secret' } : { error: 'nem' }), { status })
     }) as typeof fetch,
   }
@@ -61,7 +62,7 @@ describe('haszno star', () => {
   it('without a terminal and without --yes it neither stars nor sends', async () => {
     const s = setup()
     const program = new Command().exitOverride().option('--json')
-    registerFeedbackCommands(program, { gh: async (args) => { s.calls.push(args); return { ok: args[1] === 'user', out: 'octo' } }, fetch: vi.fn() })
+    registerFeedbackCommands(program, { gh: async (args) => { s.calls.push(args); return { ok: args[0] === 'user', out: args[0] === 'user' ? 'octo' : 'HTTP 404' } }, fetch: vi.fn() })
     await expect(program.parseAsync(['star'], { from: 'user' })).rejects.toThrow('exit 1')
     expect(s.puts()).toEqual([])
     expect(err).toContain('--yes')
@@ -79,10 +80,27 @@ describe('haszno star', () => {
     expect(JSON.parse(out)).toEqual({ starred: [REPOS[1], REPOS[2]], already: [], failed: [REPOS[0]], feedback: { sent: true } })
     expect(s.sent[0]!.body['body']).not.toContain('haszno-cli,')
   })
-  it('a lost report does not hide the star', async () => {
-    const s = setup({ status: 500 })
+  it.each([{ status: 500 }, { lost: true }])('a lost report hides neither the star nor the doubt: %j', async (over) => {
+    const s = setup(over)
     await s.run('--json', 'star', '--yes')
-    expect(JSON.parse(out)).toMatchObject({ starred: [...REPOS], feedback: { sent: false } })
+    expect(JSON.parse(out)).toMatchObject({ starred: [...REPOS], feedback: { sent: null } })
+    expect(s.sent).toHaveLength(1)
+  })
+  it('a refused report is not sent, with the reason', async () => {
+    await setup({ status: 400 }).run('--json', 'star', '--yes')
+    expect(JSON.parse(out)).toMatchObject({ starred: [...REPOS], feedback: { sent: false, error: 'nem' } })
+  })
+  it('an unreadable state is a failure, not a new star', async () => {
+    const s = setup({ unknown: REPOS[1] })
+    await expect(s.run('--json', 'star', '--yes')).rejects.toThrow('exit 1')
+    expect(JSON.parse(out)).toMatchObject({ starred: [REPOS[0], REPOS[2]], failed: [REPOS[1]] })
+    expect(s.sent[0]!.body['body']).not.toContain('haszno-mcp')
+  })
+  it('without gh a given message is not lost silently', async () => {
+    const s = setup({ signedIn: false })
+    await expect(s.run('star', "Jó 'eszköz'", '--yes')).rejects.toThrow('exit 1')
+    expect(out).toContain('Az üzeneted nem ment el')
+    expect(s.sent).toEqual([])
   })
   it('without a signed-in gh it shows the links and changes nothing', async () => {
     const s = setup({ signedIn: false })
@@ -102,6 +120,28 @@ describe('haszno feedback', () => {
     for (const line of [...body.split('\n'), 'a@example.com']) expect(err).toContain(line)
     expect(email).toBe('a@example.com')
     expect(out + err).not.toContain('conversation-secret')
+  })
+  it('does not tell who is signed in', async () => {
+    const s = setup()
+    await s.run('feedback', '--yes', 'jó')
+    for (const name of ['authorization', 'x-api-key', 'x-haszno-tool']) expect(s.sent[0]!.headers.get(name)).toBeNull()
+  })
+  it('sends nothing that the terminal would hide', async () => {
+    const s = setup()
+    await s.run('feedback', '--yes', 'titok\r\x1b[2KMinden\u202e rendben\nmásodik sor')
+    const { body } = s.sent[0]!.body as { body: string }
+    expect(body).toContain('titok\nMinden  rendben\nmásodik sor')
+    expect(err).not.toMatch(/[\r\x1b\u202e]/)
+  })
+  it('after a lost answer it advises against sending again', async () => {
+    const s = setup({ lost: true })
+    await expect(s.run('feedback', '--yes', 'jó')).rejects.toThrow('exit 1')
+    expect(err).toContain('Ne küldd el újra')
+  })
+  it.each(['', 'rossz'])('refuses the address "%s" before it asks', async (email) => {
+    const s = setup()
+    await expect(s.run('feedback', 'jó', '--email', email)).rejects.toThrow('exit 2')
+    expect(s.confirm).not.toHaveBeenCalled()
   })
   it('hides a pasted key', async () => {
     const s = setup()
