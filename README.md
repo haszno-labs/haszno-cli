@@ -63,6 +63,18 @@ token, which is written into the agent's own config file after a `*.haszno-backu
 is never overwritten by `init`; `doctor --fix` replaces one only if it is wrong. The skill step runs the shared
 installer (`curl … install.sh | bash`). `doctor --fix` only prints the update command for an outdated CLI.
 
+## Feedback and stars
+
+```bash
+haszno feedback "The late orders list should show the supplier" --kind otlet   # hiba, otlet or dicseret
+haszno star                        # stars the three public repositories, then sends a short note to the team
+```
+
+Both print exactly what is sent and wait for a yes (`--yes` for an agent that already has it). The note holds your message, the
+starred repositories, the CLI and Node version and the operating system, not your GitHub name. Add `--email` to `feedback` to get
+an answer. `star` needs GitHub's `gh`, signed in; without it you get the links. Nothing is given in return for a star.
+After the tenth successful command the CLI mentions this once; `HASZNO_NO_STAR_NOTICE=1` turns that off.
+
 ## Help for people and agents
 
 - `haszno help` — quick start; `haszno --help` — all commands.
@@ -502,6 +514,8 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno feeds import-supplier ...` | legacy | Import supplier feed |
 | `haszno ideas list` | legacy | AI product ideas |
 | `haszno orders list` | both | List orders |
+| `haszno feedback <message...>` | none | Tell the Haszno team about a bug or an idea; shows the text and asks first |
+| `haszno star [message...]` | none | Star the Haszno repositories with your own `gh` sign-in and send a short note; asks first |
 | `haszno today`, `haszno approvals` | shop token | What to do today; what waits for the owner |
 | `haszno returns`, `haszno reviews` | shop token | Return requests; product reviews (read only) |
 | `haszno google topic <domain>` | shop token (write) | Where a site stands in its own topic |

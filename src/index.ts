@@ -25,6 +25,7 @@ import { invocationResult, reportCliInvocation } from './client/invocation-diagn
 import { setCurrentCommandPath } from './client/tool-context.js'
 import { filterStdout, parseFields } from './client/fields.js'
 import { startUpdateNotice } from './client/update-notice.js'
+import { starNotice } from './client/star-notice.js'
 
 import { registerCatalogCommands } from './commands/catalog.js'
 import { registerProductsCommands } from './commands/products.js'
@@ -62,6 +63,7 @@ import { registerTodayCommands } from './commands/today.js'
 import { registerPreviewCommands } from './commands/preview.js'
 import { registerAdsCommands } from './commands/ads.js'
 import { registerVideoCommands } from './commands/video.js'
+import { registerFeedbackCommands } from './commands/feedback.js'
 import { registerHelpCommands } from './commands/help.js'
 import { registerDocsCommands } from './commands/docs.js'
 import { registerDataCommands } from './commands/data.js'
@@ -140,6 +142,7 @@ registerApiCommands(program, sharedOpts)
 registerAdminCommands(program, sharedOpts)
 registerSupplierCommands(program, sharedOpts)
 registerUpdateCommands(program)
+registerFeedbackCommands(program, sharedOpts)
 registerPreviewCommands(program)
 registerAdsCommands(program, client, manifest.version)
 registerVideoCommands(program, sharedOpts)
@@ -213,6 +216,7 @@ async function run() {
   const name = target ?? parserTarget
   if (name && name !== 'help') await reportCliInvocation(diagnostics, connection, name, result)
   await updateNotice()
+  if (result.outcome === 'ok') starNotice(target)
   // The original action or parser requested a hard exit. Defer it just long
   // enough to report, rather than letting unrelated handles hold the CLI open.
   if (forcedExit !== undefined) process.exit(forcedExit)

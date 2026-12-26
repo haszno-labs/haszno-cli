@@ -182,6 +182,18 @@ bolt-token kell; ez az agent saját konfigurációs fájljába kerül, `*.haszno
 bejegyzést az `init` nem ír felül; a `doctor --fix` csak a hibásat cseréli. A skill lépés a közös telepítőt futtatja
 (`curl … install.sh | bash`). Elavult CLI esetén a `doctor --fix` csak a frissítő parancsot írja ki.
 
+## Visszajelzés és csillag
+
+```bash
+haszno feedback "A késő rendeléseknél látszódjon a beszállító" --kind otlet   # hiba, otlet vagy dicseret
+haszno star                        # csillag a három nyilvános kódtárra, majd rövid visszajelzés a csapatnak
+```
+
+Mindkettő pontosan kiírja, mi megy el, és megvárja az igent (`--yes` annak az ügynöknek, amelyik ezt már megkapta). Az üzenetben
+a szöveged, a csillagozott kódtárak, a CLI és a Node verziója és az operációs rendszer van, a GitHub-neved nincs. Választ a
+`feedback --email` címére kapsz. A `star` a GitHub `gh` programját használja, bejelentkezve; nélküle a linkeket írja ki. A csillagért
+nem jár semmi. A tizedik sikeres parancs után a CLI egyszer szól erről; kikapcsolás: `HASZNO_NO_STAR_NOTICE=1`.
+
 ## Súgó felhasználóknak és agenteknek
 
 - `haszno help` — gyors kezdés; `haszno --help` — az összes parancs.
@@ -471,6 +483,8 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno feeds import-supplier ...` | hagyományos | Szállítói feed import |
 | `haszno ideas list` | hagyományos | AI termékötletek |
 | `haszno orders list` | mindkét | Rendelések |
+| `haszno feedback <üzenet...>` | nem kell | Hiba vagy ötlet a Haszno csapatának; előbb megmutatja a szöveget és kérdez |
+| `haszno star [üzenet...]` | nem kell | Csillag a Haszno kódtáraira a saját `gh` belépéseddel, és rövid visszajelzés; előbb kérdez |
 | `haszno today`, `haszno approvals` | bolt-token | Mai teendők; mi vár a tulajdonos döntésére |
 | `haszno returns`, `haszno reviews` | bolt-token | Visszaküldések; termékértékelések (csak olvasás) |
 | `haszno google topic <domain>` | bolt-token (write) | Hol áll egy oldal a saját témájában |
