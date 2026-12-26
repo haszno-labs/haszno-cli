@@ -40,6 +40,8 @@ export const WORDS: Record<string, string> = {
   'data offers': 'versenytars konkurencia piaci ar arak osszehasonlitas market price',
   'data keyword': 'kulcsszo kereses keresett mennyien volumen keyword volume',
   report: 'napi jelentes osszefoglalo daily summary',
+  feedback: 'visszajelzes hibajelentes bejelentes otlet javaslat panasz uzenet csapat dicseret bug idea suggestion',
+  star: 'csillag github tetszik koszonet like',
   login: 'belepes bejelentkezes jelszo fiok signin',
   doctor: 'hiba nem mukodik nem megy ellenorzes problema error broken debug',
   'webshop pages': 'weboldal oldal szerkesztes honlap site page',

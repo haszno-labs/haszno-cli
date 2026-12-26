@@ -42,6 +42,8 @@ export interface HttpOptions {
   retry?: false
   /** Sent as Idempotency-Key: the server answers a repeated write without carrying it out again. */
   idempotencyKey?: string
+  /** Leaves out the key and the command name: for public routes that must not know who is asking. */
+  anonymous?: boolean
   /** request timeout ms */
   timeoutMs?: number
   /** The answer is a file: resolves to a Buffer instead of parsed JSON. */
@@ -95,12 +97,12 @@ export async function request<T>(
   const retryDelayMs = opts.retryDelayMs ?? 500
   const timeoutMs = opts.timeoutMs ?? 30_000
 
-  const toolName = currentToolName()
+  const toolName = opts.anonymous ? undefined : currentToolName()
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Accept': opts.bytes ? '*/*' : 'application/json',
     'User-Agent': `haszno-cli/${CLI_VERSION}`,
-    ...buildAuthHeader(conn),
+    ...(opts.anonymous ? {} : buildAuthHeader(conn)),
     ...(toolName ? { 'X-Haszno-Tool': toolName } : {}),
     ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
   }
@@ -135,14 +137,16 @@ export async function request<T>(
       let code: string | undefined
       let requestId: string | undefined
       let docs: string | undefined
+      let documentId: number | undefined
       try {
         // Read once: the code decides about a retry and the same body gives the error message.
-        const json = (await response.json()) as { error?: string; message?: string; code?: string; requestId?: string; docs?: unknown }
+        const json = (await response.json()) as { error?: string; message?: string; code?: string; requestId?: string; docs?: unknown; documentId?: unknown }
         docs = docsUrl(json.docs)
         // The Data API (/api/data/v1) answers with `message`, every other route with `error`.
         message = json.error || json.message || message
         if (json.code) code = json.code
         if (json.requestId) requestId = json.requestId
+        if (Number.isSafeInteger(json.documentId)) documentId = json.documentId as number
       } catch {
         // ignore parse errors — keep generic message
       }
@@ -164,6 +168,7 @@ export async function request<T>(
       if (!read && response.status >= 500) message = uncertainWrite(message)
       const error = new HasznoApiError(response.status, message, code, requestId, docs)
       error.retryAfterMs = retryAfterMs(response)
+      error.documentId = documentId
       throw error
     }
 

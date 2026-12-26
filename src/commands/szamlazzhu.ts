@@ -20,9 +20,9 @@ import { failCli } from '../client/cli-error.js'
 import { HasznoApiError } from '../client/error.js'
 import { get, getFile, type HttpOptions, request } from '../client/http.js'
 import { parseWhole } from '../client/numbers.js'
-import { amountOf, documentOf, receiptGross, SZAMLAZZHU_API as API, SZAMLAZZHU_PAGE, type DocumentFlags, type SzAmounts, type SzDocument, type SzFeedItem, type SzOverview, type SzPaid, type SzRemote } from '../client/szamlazzhu.js'
-import { SZAMLAZZHU_HINTS } from '../client/szamlazzhu-hints.js'
-import { amountLines, documentLines, FEED, feedLines, isUnclear, KIND, kindName, listLines, money, othersLine, overviewLines, remoteLines } from '../client/szamlazzhu-text.js'
+import { amountOf, documentOf, receiptGross, SZAMLAZZHU_API as API, SZAMLAZZHU_PAGE, type DocumentFlags, type SzAmounts, type SzDocument, type SzFeedItem, type SzFeedPaid, type SzOverview, type SzPaid, type SzRemote } from '../client/szamlazzhu.js'
+import { szamlazzhuHint } from '../client/szamlazzhu-hints.js'
+import { amountLines, documentLines, FEED, feedLines, feedPaidLines, isUnclear, KIND, kindName, listLines, money, othersLine, overviewLines, remoteLines } from '../client/szamlazzhu-text.js'
 import { answer, clean, printJson, printLines, requireLogin, wantsJson } from '../client/text.js'
 
 const TYPES = ['invoice', 'proforma', 'delivery_note', 'prepayment', 'final', 'corrective']
@@ -184,33 +184,39 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
       choice(o.kind, '--kind', Object.keys(FEED), cmd)
       await read(cmd, () => get<{ items: SzFeedItem[]; nextCursor: number | null }>(`${API}/feed${query({ kind: o.kind, cursor: o.cursor })}`, opts), (list) => feedLines(list, 'ugyanez a parancs'))
     })
-  type FeedDetail = SzFeedItem & { data: Partial<SzRemote> & { seller?: { taxNumber?: string | null } | null } }
+  type FeedDetail = SzFeedItem & { data: Partial<SzRemote> & { seller?: { taxNumber?: string | null } | null }; paid?: SzFeedPaid | null }
   const feedIds = 'haszno szamlazzhu feed --kind incoming'
 
   feed.command('show <id>').description('Egy érkezett tétel; minden adata: --json')
     .action(async (value: string, _o: object, cmd: Command) => {
       const id = idOf(value, cmd, feedIds)
-      await read(cmd, () => get<FeedDetail>(`${API}/feed/${id}`, opts), (item) => [...feedLines({ items: [item], nextCursor: null }, ''), '', 'Minden adata: --json'])
+      await read(cmd, () => get<FeedDetail>(`${API}/feed/${id}`, opts), (item) => [...feedLines({ items: [item], nextCursor: null }, ''), '', ...feedPaidLines(item.paid, item.currency), 'Minden adata: --json'])
     })
 
-  paymentFlags(feed.command('pay <id>').description('Kifizettél egy bejövő számlát: a befizetés rögzítése a Számlázz.hu-ban (pénzt nem mozgat). Alapból csak előnézet; rögzítés: --yes'))
-    .action(async (value: string, o: PaymentFlags, cmd: Command) => {
+  paymentFlags(feed.command('pay <id>').description('Kifizettél egy bejövő számlát: a befizetés rögzítése a Számlázz.hu-n (pénzt nem mozgat). Alapból csak előnézet; rögzítés: --yes'))
+    .option('--allow-overpay', 'akkor is rögzíti, ha több, mint amennyi a számlából hátravan')
+    .action(async (value: string, o: PaymentFlags & { allowOverpay?: boolean }, cmd: Command) => {
       const json = wantsJson(cmd)
       const id = idOf(value, cmd, feedIds)
-      const body = paymentOf(o)
+      const body = { ...paymentOf(o), ...(o.allowOverpay && { allowOverpay: true }) }
       requireLogin(opts, json)
       if (o.yes) {
         // Haszno cannot look here: refresh works on the shop's own documents only.
-        const unclear = 'Ne rögzítsd újra vakon, mert kétszer számítana. Előbb nézd meg ezt a számlát a Számlázz.hu-ban.'
+        const unclear = 'Ne rögzítsd újra vakon, mert kétszer számítana. Előbb nézd meg ezt a számlát a Számlázz.hu-n.'
         const done = await send<SzPaid>('POST', `/feed/${id}/payments`, body).catch((error: unknown) => failCli(error, 1, { json, hint: isLost(error) ? unclear : undefined }))
         return json ? printJson(done) : printLines(['Rögzítve.', `Végösszeg: ${done.gross ?? 'nincs adat'}, még fizetendő: ${done.receivable ?? 'nincs adat'}`])
       }
       const item = await get<FeedDetail>(`${API}/feed/${id}`, opts).catch((error: unknown) => failCli(error, 1, { json }))
       if (item.feed !== 'incoming' || !item.number || !item.data?.seller?.taxNumber) failCli('Befizetést csak olyan bejövő számlához lehet rögzíteni, amelyen ott van a kibocsátó adószáma.', 2, { json, code: 'szamlazzhu_feed_cannot_pay' })
-      const { number, partner, date, gross, currency } = item
-      preview(cmd, { action: 'feed-payments', invoice: { id, number, partner, date, gross, currency }, ...body }, [
-        `Befizetés: ${money(body.payments[0]!.amount, currency)}, ${clean(o.method)}, ${clean(o.date)}`, `Bejövő számla: ${clean(number)}, ${clean(partner) || 'ismeretlen kibocsátó'}, ${money(gross, currency)}`,
-        ...(o.replace ? [REPLACES] : []),
+      const { number, partner, date, gross, currency, paid } = item
+      const amount = body.payments[0]!.amount
+      const unclearSum = (paid?.recorded ?? []).reduce((sum, p) => sum + (p.unclear ? p.amount : 0), 0)
+      const left = o.replace ? gross : paid?.receivable ?? null
+      const tooMuch = !o.allowOverpay && left !== null && amount > 0 && amount > left - unclearSum + 0.005
+      preview(cmd, { action: 'feed-payments', invoice: { id, number, partner, date, gross, currency }, paid: paid ?? null, ...body, ...(tooMuch && { willBeRefused: 'szamlazzhu_overpaid' }) }, [
+        `Befizetés: ${money(amount, currency)}, ${clean(o.method)}, ${clean(o.date)}`, `Bejövő számla: ${clean(number)}, ${clean(partner) || 'ismeretlen kibocsátó'}, ${money(gross, currency)}`,
+        ...feedPaidLines(paid, currency), ...(o.replace ? [REPLACES] : []),
+        ...(tooMuch ? ['', 'FIGYELEM: ez több, mint amennyi hátravan, ezért így nem rögzítjük. Nézd meg, nincs-e már rögzítve. Ha biztosan további befizetés: --allow-overpay'] : []),
       ], withYes)
     })
 
@@ -235,7 +241,7 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
   async function connected(json: boolean): Promise<SzOverview> {
     requireLogin(opts, json)
     const overview = await get<SzOverview>(API, opts).catch((error: unknown) => failCli(error, 1, { json }))
-    if (!overview.connected) failCli('A Számlázz.hu nincs bekötve.', 1, { json, code: 'szamlazzhu_no_key', hint: SZAMLAZZHU_HINTS.szamlazzhu_no_key })
+    if (!overview.connected) failCli('A Számlázz.hu nincs bekötve.', 1, { json, code: 'szamlazzhu_no_key', hint: szamlazzhuHint('szamlazzhu_no_key') })
     return overview
   }
   const amountsOf = (document: Record<string, unknown>) => request<SzAmounts>('POST', `${API}/documents/amounts`, document, once)
@@ -249,7 +255,7 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
     })
 
   keyed(documentFlags(root.command('issue').description('Számla, díjbekérő, szállítólevél, előleg-, vég- vagy helyesbítő számla. Alapból csak előnézet; kiállítás: --yes')))
-    .option('--yes', 'tényleg kiállítja a Számlázz.hu-ban (a számla nem törölhető, csak sztornózható)')
+    .option('--yes', 'tényleg kiállítja a Számlázz.hu-n (a számla nem törölhető, csak sztornózható)')
     .addHelpText('after', '\nPélda: haszno szamlazzhu issue --name "Kiss Anna" --zip 1011 --city Budapest --street "Fő utca 1." --line "Póló;2;4990;27" --gross --payment átutalás')
     .action(async (flags: DocumentFlags & { yes?: boolean }, cmd: Command) => {
       const json = wantsJson(cmd)

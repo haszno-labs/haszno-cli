@@ -192,12 +192,22 @@ describe('incoming invoices', () => {
     expect(done.out).toContain('még fizetendő: 0')
   })
 
+  it('says what is left, and records more only with --allow-overpay', async () => {
+    const paid = { recorded: [{ date: '2026-12-20', method: 'átutalás', amount: 5400, note: null, unclear: true }], receivable: 25400 }
+    expect((await run(['feed', 'show', '3'], { 'GET /feed/3': { ...item, paid } })).out).toMatch(/BIZONYTALAN[^]*Még fizetendő: 25.400 Ft/)
+    expect((await run(pay, { 'GET /feed/3': { ...item, paid } })).out).toContain('--allow-overpay')
+    expect(JSON.parse((await run([...pay, '--allow-overpay', '--json'], { 'GET /feed/3': { ...item, paid } })).out)).not.toHaveProperty('willBeRefused')
+    const refused = await run([...pay, '--yes'], { 'POST /feed/3/payments': Response.json({ error: 'x', code: 'szamlazzhu_overpaid', receivable: 0 }, { status: 409 }) })
+    expect(refused).toMatchObject({ exit: 1, err: expect.stringContaining('feed show') })
+    expect((await run([...pay, '--allow-overpay', '--yes'], { 'POST /feed/3/payments': { gross: 1, receivable: 0 } })).writes[0]!.body).toMatchObject({ allowOverpay: true })
+  })
+
   it('refuses what cannot be paid, and sends an unclear one only once', async () => {
     expect(await run(pay, { 'GET /feed/3': { ...item, feed: 'outgoing' } })).toMatchObject({ exit: 2, writes: [] })
     const { writes, err, exit } = await run([...pay, '--yes'], { 'POST /feed/3/payments': Response.json({ error: 'x', code: 'szamlazzhu_payment_unclear' }, { status: 503 }) })
     expect(writes).toHaveLength(1)
     expect(exit).toBe(1)
-    expect(err).toContain('nézd meg ezt a számlát a Számlázz.hu-ban')
+    expect(err).toContain('nézd meg ezt a számlát a Számlázz.hu-n')
   })
 })
 
@@ -218,6 +228,21 @@ describe('steps on a document', () => {
   it('refuses a step that the kind or the state does not allow', async () => {
     expect((await run(['delete-proforma', '7'])).err).toContain('Csak díjbekérő')
     expect((await run(['storno', '7'], { 'GET /documents/7': { ...doc, status: 'uncertain' } })).err).toContain('refresh 7')
+  })
+
+  it('points to the document that a refusal names', async () => {
+    const answer = (code: string, documentId: number) => Response.json({ error: 'x', code, documentId }, { status: 409 })
+    const storno = await run(['storno', '7', '--key', KEY, '--yes'], { 'POST /documents/7/storno': answer('szamlazzhu_busy', 8) })
+    expect(storno.err).toContain('refresh 8')
+    expect((await run([...ISSUE, '--order-id', '5', '--key', KEY, '--yes'], { 'POST /documents': answer('szamlazzhu_proforma_unclear', 9) })).err).toMatch(/Ne hagyd el a rendelést.*azonosítója: 9/)
+    expect((await run([...ISSUE, '--key', KEY, '--yes'], { 'POST /documents': answer('szamlazzhu_too_many_attempts', 9) })).err).toContain('ne állíts ki újat')
+    expect(JSON.parse((await run(['storno', '7', '--key', KEY, '--yes', '--json'], { 'POST /documents/7/storno': answer('szamlazzhu_busy', 8) })).err)).toMatchObject({ code: 'szamlazzhu_busy', documentId: 8 })
+  })
+
+  it('shows the state of the related documents and from when the owner can settle an unclear one', async () => {
+    const { out } = await run(['show', '7'], { 'GET /documents/7': { ...doc, related: [{ id: 8, number: null, kind: 'storno', status: 'uncertain' }] } })
+    expect(out).toContain('Kapcsolódó: #8 sztornó számla (nincs száma), bizonytalan')
+    expect((await run(['show', '7'], { 'GET /documents/7': { ...doc, status: 'uncertain', notMadeFrom: '2026-12-26T10:05:00Z' } })).out).toMatch(/2026-12-26 \d\d:05 után/)
   })
 
   it('warns against recording a payment twice after a lost answer', async () => {

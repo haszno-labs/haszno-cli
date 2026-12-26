@@ -12,6 +12,9 @@ export interface SzDocument {
   error: { code: string | null; message: string } | null; refreshedAt: string | null
   /** The --key it was made with; null when it was made elsewhere. */
   idempotencyKey?: string | null
+  related?: { id: number; number: string | null; kind: string; status: string }[]
+  /** From when the owner can say that this unclear document was not made. */
+  notMadeFrom?: string | null
   remote?: SzRemote | null
 }
 export interface SzLine { name: string; qty: number; unit: string; unitNet: number; vat: string; net: number; vatAmount: number; gross: number }
@@ -29,6 +32,8 @@ export interface SzOverview {
   counts: { documents: number; uncertain: number }
 }
 export interface SzFeedItem { id: number; feed: string; number: string | null; partner: string | null; date: string | null; currency: string | null; gross: number | null }
+/** What was paid of an incoming invoice; `receivable` leaves out the unclear ones. */
+export interface SzFeedPaid { recorded: { date: string; method: string; amount: number; unclear: boolean }[]; receivable: number | null }
 /** What an incoming invoice still costs after a payment; null: they did not say. */
 export interface SzPaid { gross: number | null; receivable: number | null }
 

@@ -1,7 +1,8 @@
 /** How Számlázz.hu documents look in the terminal. */
-import type { SzAmounts, SzDocument, SzFeedItem, SzOverview, SzRemote } from './szamlazzhu.js'
+import type { SzAmounts, SzDocument, SzFeedItem, SzFeedPaid, SzOverview, SzRemote } from './szamlazzhu.js'
 import { SZAMLAZZHU_PAGE } from './szamlazzhu.js'
 import { clean, cut, table } from './text.js'
+import { localDateTime } from './time.js'
 
 export const KIND: Record<string, string> = {
   invoice: 'számla', proforma: 'díjbekérő', delivery_note: 'szállítólevél', prepayment: 'előlegszámla', final: 'végszámla', corrective: 'helyesbítő számla',
@@ -76,13 +77,19 @@ export function documentLines(d: SzDocument): string[] {
   const lines = [`#${d.id}  ${kindName(d.kind)}  ${clean(d.number) || '(nincs száma)'}  ${STATUS[d.status] ?? clean(d.status)}${d.isTest ? '  TESZT' : ''}`]
   if (d.error) lines.push(`Hiba: ${clean(d.error.message)}${d.error.code ? ` (${clean(d.error.code)})` : ''}`)
   if (isUnclear(d)) return [...lines, 'NEM BIZTOS, hogy elkészült: a Számlázz.hu nem adott egyértelmű választ. Ne állítsd ki újra és ne kérj új kulcsot, ezt futtasd:', `  haszno szamlazzhu refresh ${d.id}`,
-    `Ha így is bizonytalan marad, a tulajdonos nézi meg a Számlázz.hu-ban, és itt jelöli, ha nem készült el: ${SZAMLAZZHU_PAGE}`]
+    `Ha így is bizonytalan marad, a tulajdonos nézi meg a Számlázz.hu-n, és itt jelöli, ha nem készült el${d.notMadeFrom ? ` (${localDateTime(new Date(d.notMadeFrom))} után)` : ''}: ${SZAMLAZZHU_PAGE}`]
+  for (const r of d.related ?? []) lines.push(`Kapcsolódó: #${r.id} ${kindName(r.kind)} ${clean(r.number) || '(nincs száma)'}, ${STATUS[r.status] ?? clean(r.status)}`)
   if (d.status === 'refused') return [...lines, 'Biztosan nem készült el. Javítsd, amit a hiba mond, és a javítotthoz kérj új kulcsot az előnézettel.']
   if (d.remote) lines.push('', ...remoteLines(d.remote))
   else lines.push(`Vevő: ${clean(d.buyerName) || '–'}, bruttó: ${money(d.gross, d.currency)}, befizetve: ${paid(d)}, kelt: ${clean(d.issueDate) || '–'}`)
   if (d.idempotencyKey) lines.push(`Kulcs (--key): ${clean(d.idempotencyKey)}`)
   return [...lines, ...(d.number && d.status !== 'deleted' ? ['', `PDF: haszno szamlazzhu pdf ${d.id}`] : [])]
 }
+
+export const feedPaidLines = (paid: SzFeedPaid | null | undefined, currency: string | null): string[] => (paid ? [
+  ...paid.recorded.map((p) => `Innen rögzítve: ${clean(p.date)}, ${clean(p.method)}, ${money(p.amount, currency)}${p.unclear ? ' (BIZONYTALAN, nézd meg a Számlázz.hu-n)' : ''}`),
+  `Még fizetendő: ${paid.receivable === null ? 'nincs adat' : money(paid.receivable, currency)}`,
+] : [])
 
 export function feedLines({ items, nextCursor }: { items: SzFeedItem[]; nextCursor: number | null }, more: string): string[] {
   if (!items.length) return ['Nem érkezett ilyen adat.', `A pénzügyi adatkapcsolatot a tulajdonos kapcsolja be: ${SZAMLAZZHU_PAGE}`]

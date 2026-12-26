@@ -14,6 +14,8 @@ export class HasznoApiError extends Error {
   }
   /** The server's Retry-After in milliseconds, uncapped. */
   retryAfterMs?: number
+  /** Another document the refusal is about (`documentId` in the envelope). */
+  documentId?: number
 }
 
 /** Data API 429 codes that only the next UTC day solves: waiting a few seconds is pointless. */

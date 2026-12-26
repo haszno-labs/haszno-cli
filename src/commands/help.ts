@@ -15,6 +15,7 @@ const examples = [
   { command: 'haszno docs search webhook', description: 'Keress a fejlesztői dokumentációban (bejelentkezés nélkül).' },
   { command: 'haszno preview', description: 'Kérj nyilvános linket a helyben futó alkalmazásodhoz.' },
   { command: 'haszno ads --help', description: 'Google Ads kampányok beállítása és kezelése (helyi hitelesítéssel).' },
+  { command: 'haszno feedback "<üzenet>"', description: 'Üzenj a Haszno csapatának: hiba, ötlet vagy dicséret.' },
   { command: 'haszno update status',description: 'Nézd meg a helyi háttérfrissítő állapotát.' },
 ]
 

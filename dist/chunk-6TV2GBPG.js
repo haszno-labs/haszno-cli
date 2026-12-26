@@ -19,6 +19,8 @@ var HasznoApiError = class extends Error {
   docs;
   /** The server's Retry-After in milliseconds, uncapped. */
   retryAfterMs;
+  /** Another document the refusal is about (`documentId` in the envelope). */
+  documentId;
 };
 var DAILY_LIMIT_CODES = ["credit_limit", "daily_spend_cap", "cached_quota", "token_daily_cap"];
 function docsUrl(value) {
@@ -87,7 +89,7 @@ function assertSecureUrl(url) {
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.27.0",
+  version: "0.28.0",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -178,12 +180,12 @@ async function request(method, path, body, opts) {
   const maxRetries = opts.retry === false ? 1 : opts.maxRetries ?? 3;
   const retryDelayMs = opts.retryDelayMs ?? 500;
   const timeoutMs = opts.timeoutMs ?? 3e4;
-  const toolName = currentToolName();
+  const toolName = opts.anonymous ? void 0 : currentToolName();
   const headers = {
     "Content-Type": "application/json",
     "Accept": opts.bytes ? "*/*" : "application/json",
     "User-Agent": `haszno-cli/${CLI_VERSION}`,
-    ...buildAuthHeader(conn),
+    ...opts.anonymous ? {} : buildAuthHeader(conn),
     ...toolName ? { "X-Haszno-Tool": toolName } : {},
     ...opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}
   };
@@ -214,12 +216,14 @@ async function request(method, path, body, opts) {
       let code;
       let requestId;
       let docs;
+      let documentId;
       try {
         const json = await response.json();
         docs = docsUrl(json.docs);
         message = json.error || json.message || message;
         if (json.code) code = json.code;
         if (json.requestId) requestId = json.requestId;
+        if (Number.isSafeInteger(json.documentId)) documentId = json.documentId;
       } catch {
       }
       const again = response.status === 429 ? !DAILY_LIMIT_CODES.includes(code ?? "") : repeatable && response.status >= 500 || code === "idempotency_in_progress";
@@ -236,6 +240,7 @@ async function request(method, path, body, opts) {
       if (!read && response.status >= 500) message = uncertainWrite(message);
       const error = new HasznoApiError(response.status, message, code, requestId, docs);
       error.retryAfterMs = retryAfterMs(response);
+      error.documentId = documentId;
       throw error;
     }
     try {
@@ -300,4 +305,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-RA4D7Z3J.js.map
+//# sourceMappingURL=chunk-6TV2GBPG.js.map

@@ -2,7 +2,7 @@ import type { Command } from 'commander'
 import { explainParseError } from './did-you-mean.js'
 import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError, NetworkError } from './error.js'
 import { invocationResult } from './invocation-diagnostics.js'
-import { SZAMLAZZHU_HINTS } from './szamlazzhu-hints.js'
+import { szamlazzhuHint } from './szamlazzhu-hints.js'
 import { localDateTime } from './time.js'
 
 let jsonMode = () => false
@@ -94,7 +94,6 @@ const ownCode = (err: unknown): string | undefined => {
 
 function apiHint(status: number, code?: string, context?: ErrorOptions['context'], message = '', retryAfterMs?: number): string | undefined {
   if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code]
-  if (code && Object.hasOwn(SZAMLAZZHU_HINTS, code)) return SZAMLAZZHU_HINTS[code]
   if (code && DAILY_LIMIT_CODES.includes(code)) {
     const when = retryAfterMs === undefined ? 'UTC éjfélkor' : `ekkor (helyi idő): ${localDateTime(new Date(Date.now() + retryAfterMs))}`
     return `A keret ${when} újul meg, addig az ismétlés nem segít.`
@@ -157,14 +156,14 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   const api = err instanceof HasznoApiError ? err : undefined
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
-  const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint))
+  const hint = szamlazzhuHint(apiCode, api?.documentId) ?? (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint))
     ?? OWN_HINTS[ownCode(err) ?? code ?? '']
     ?? (err instanceof NetworkError ? 'Ellenőrizd az internetkapcsolatot és a címet (--api-url, HASZNO_API_URL): haszno account doctor' : undefined)
   const link = docsUrl(api?.docs ?? docs)
   const docsLink = link && redact(link)
   if (json) {
     process.stderr.write(JSON.stringify({
-      error: message, code: apiCode || code || (ownCode(err) ?? 'command_failed'), status: api?.status, requestId, hint, docs: docsLink,
+      error: message, code: apiCode || code || (ownCode(err) ?? 'command_failed'), status: api?.status, requestId, documentId: api?.documentId, hint, docs: docsLink,
     }) + '\n')
     return
   }
