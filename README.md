@@ -611,11 +611,12 @@ haszno szamlazzhu send-receipt 9 --email anna@example.com
 
 - `issue`, `receipt`, `storno`, `pay`, `delete-proforma` and `send-receipt` **only preview without `--yes`** (`--json`: `"dryRun": true`).
 - **One key, one document.** `issue`, `receipt` and `storno` need the `--key` of their preview together with `--yes`. After a lost
-  answer run the same command with the same key: no second document is made. A new key could make one. The CLI never repeats a write itself.
+  answer look at `list` and `refresh <id>` first; if it is not there, run the same command with the same key. A new key could make a second document. The CLI never repeats a write itself.
 - The buyer gets an e-mail only with `--send-email` (`issue`) or `--email` (`storno`).
 - `--type`: `invoice` (default), `proforma`, `delivery_note`, `prepayment`, `final`, `corrective`. `--line` is `name;quantity;unit price;VAT[;unit]`
   with a rate (`27`) or a code (`AAM`). Fields of the JSON file: `POST /api/shop/szamlazzhu/documents` (`haszno api describe`).
-- Exit code 1 also when the document was refused or its state is uncertain; it is still printed. Uncertain: `refresh <id>`, do not issue again.
+- Exit code 1 also when the document was refused or its state is uncertain; it is still printed. Uncertain is not a success (`--json`: `"certain": false` and `next`):
+  run `refresh <id>`, do not issue again. After an unclear `pay` also `refresh` first: a payment sent twice counts twice.
 
 ## Restaurant site
 

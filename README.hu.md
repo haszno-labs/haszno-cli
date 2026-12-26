@@ -596,12 +596,13 @@ haszno szamlazzhu send-receipt 9 --email anna@example.com
 
 - Az `issue`, a `receipt`, a `storno`, a `pay`, a `delete-proforma` és a `send-receipt` **`--yes` nélkül csak előnézetet ad** (`--json`: `"dryRun": true`).
 - **Egy kulcs, egy bizonylat.** Az `issue`, a `receipt` és a `storno` a `--yes` mellé az előnézet `--key` értékét is kéri. Ha elveszett a válasz,
-  futtasd ugyanazt ugyanazzal a kulccsal: nem készül második bizonylat. Új kulccsal készülhetne. A CLI magától semmit nem küld újra.
+  előbb nézd meg: `list`, majd `refresh <id>`. Ha nincs ott, futtasd ugyanazt ugyanazzal a kulccsal. Új kulccsal második bizonylat készülhetne. A CLI magától semmit nem küld újra.
 - A vevő csak akkor kap levelet, ha kéred: `--send-email` (`issue`) vagy `--email` (`storno`).
 - `--type`: `invoice` (alapértelmezett), `proforma` (díjbekérő), `delivery_note` (szállítólevél), `prepayment` (előlegszámla), `final` (végszámla),
   `corrective` (helyesbítő). A `--line` alakja `megnevezés;mennyiség;egységár;áfa[;egység]`, az áfa kulcs (`27`) vagy kód (`AAM`).
 - A kilépési kód akkor is 1, ha a bizonylatot elutasították, vagy bizonytalan az állapota; a bizonylat ilyenkor is megjelenik.
-  Bizonytalan állapotnál `refresh <id>` kell, nem új kiállítás.
+  A bizonytalan nem siker (`--json`: `"certain": false` és `next`): `refresh <id>` kell,
+  nem új kiállítás. Bizonytalan `pay` után is előbb `refresh`: a kétszer elküldött befizetés kétszer számít.
 
 ## Étteremoldal
 

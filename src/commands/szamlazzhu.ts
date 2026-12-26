@@ -71,11 +71,11 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
       const lost = error instanceof HasznoApiError ? error.status >= 500 : error instanceof Error && error.cause !== undefined
       return failCli(error, 1, { json, hint: hintOf(error) ?? (lost ? lostHint : undefined) })
     })
-    if (json) printJson(made)
+    if (json) printJson(isUnclear(made) ? { ...made, certain: false, next: `haszno szamlazzhu refresh ${made.id}` } : made)
     else printLines([...(said && !isUnclear(made) && made.status !== 'refused' ? [said(made)] : []), ...documentLines(made)])
     if (isUnclear(made) || made.status === 'refused') process.exitCode = 1
   }
-  const sameKey = 'Futtasd újra ugyanezt a parancsot ugyanezzel a --key értékkel: így nem készül második bizonylat. Új kulccsal készülhetne. Ötnél többször ne próbáld.'
+  const sameKey = 'Lehet, hogy a bizonylat elkészült. Keresd meg: haszno szamlazzhu list, majd haszno szamlazzhu refresh <id>. Ha nincs a listán, futtasd újra ugyanezt a parancsot ugyanezzel a --key értékkel. Új kulccsal második bizonylat készülhetne.'
 
   function preview(cmd: Command, data: Record<string, unknown>, lines: string[], again: string): void {
     if (wantsJson(cmd)) printJson({ dryRun: true, ...data })

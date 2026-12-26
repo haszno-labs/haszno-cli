@@ -8621,7 +8621,7 @@ function remoteLines(r) {
 function documentLines(d) {
   const lines = [`#${d.id}  ${kindName(d.kind)}  ${clean(d.number) || "(nincs sz\xE1ma)"}  ${STATUS2[d.status] ?? clean(d.status)}${d.isTest ? "  TESZT" : ""}`];
   if (d.error) lines.push(`Hiba: ${clean(d.error.message)}${d.error.code ? ` (${clean(d.error.code)})` : ""}`);
-  if (isUnclear(d)) return [...lines, "Nem tudjuk m\xE9g, elk\xE9sz\xFClt-e. Ne \xE1ll\xEDtsd ki \xFAjra, ezt futtasd:", `  haszno szamlazzhu refresh ${d.id}`];
+  if (isUnclear(d)) return [...lines, "NEM BIZTOS, hogy elk\xE9sz\xFClt: a Sz\xE1ml\xE1zz.hu nem adott egy\xE9rtelm\u0171 v\xE1laszt. Ne \xE1ll\xEDtsd ki \xFAjra \xE9s ne k\xE9rj \xFAj kulcsot, ezt futtasd:", `  haszno szamlazzhu refresh ${d.id}`];
   if (d.status === "refused") return [...lines, "Biztosan nem k\xE9sz\xFClt el. Jav\xEDtsd, amit a hiba mond, \xE9s a jav\xEDtotthoz k\xE9rj \xFAj kulcsot az el\u0151n\xE9zettel."];
   if (d.remote) lines.push("", ...remoteLines(d.remote));
   else lines.push(`Vev\u0151: ${clean(d.buyerName) || "\u2013"}, brutt\xF3: ${money2(d.gross, d.currency)}, befizetve: ${paid(d)}, kelt: ${clean(d.issueDate) || "\u2013"}`);
@@ -8682,11 +8682,11 @@ function registerSzamlazzhuCommands(program2, opts) {
       const lost = error instanceof HasznoApiError ? error.status >= 500 : error instanceof Error && error.cause !== void 0;
       return failCli(error, 1, { json, hint: hintOf(error) ?? (lost ? lostHint : void 0) });
     });
-    if (json) printJson3(made);
+    if (json) printJson3(isUnclear(made) ? { ...made, certain: false, next: `haszno szamlazzhu refresh ${made.id}` } : made);
     else printLines([...said && !isUnclear(made) && made.status !== "refused" ? [said(made)] : [], ...documentLines(made)]);
     if (isUnclear(made) || made.status === "refused") process.exitCode = 1;
   }
-  const sameKey = "Futtasd \xFAjra ugyanezt a parancsot ugyanezzel a --key \xE9rt\xE9kkel: \xEDgy nem k\xE9sz\xFCl m\xE1sodik bizonylat. \xDAj kulccsal k\xE9sz\xFClhetne. \xD6tn\xE9l t\xF6bbsz\xF6r ne pr\xF3b\xE1ld.";
+  const sameKey = "Lehet, hogy a bizonylat elk\xE9sz\xFClt. Keresd meg: haszno szamlazzhu list, majd haszno szamlazzhu refresh <id>. Ha nincs a list\xE1n, futtasd \xFAjra ugyanezt a parancsot ugyanezzel a --key \xE9rt\xE9kkel. \xDAj kulccsal m\xE1sodik bizonylat k\xE9sz\xFClhetne.";
   function preview(cmd, data, lines, again) {
     if (wantsJson(cmd)) printJson3({ dryRun: true, ...data });
     else printLines(["EL\u0150N\xC9ZET, nem t\xF6rt\xE9nt semmi.", "", ...lines, "", again]);

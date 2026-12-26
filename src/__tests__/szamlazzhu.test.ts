@@ -128,6 +128,12 @@ describe('issuing', () => {
     expect(out).toContain(text)
   })
 
+  it('marks an unclear document in JSON', async () => {
+    const { out, exit } = await run([...ISSUE, '--key', KEY, '--yes', '--json'], { 'POST /documents': Response.json({ ...doc, status: 'pending', number: null }, { status: 202 }) })
+    expect(exit).toBe(1)
+    expect(JSON.parse(out)).toMatchObject({ status: 'pending', certain: false, next: 'haszno szamlazzhu refresh 7' })
+  })
+
   it('takes a file with its own key, and flags go on top', async () => {
     const file = join(dir, 'x.json')
     writeFileSync(file, JSON.stringify({ type: 'proforma', buyer: { name: 'A', zip: '1', city: 'B', street: 'C' }, lines: [{ name: 'x', qty: 1, unitPrice: 1, vat: 'AAM' }], pricesAre: 'net', paymentMethod: 'átutalás', idempotencyKey: KEY }))

@@ -68,7 +68,7 @@ export function remoteLines(r: SzRemote): string[] {
 export function documentLines(d: SzDocument): string[] {
   const lines = [`#${d.id}  ${kindName(d.kind)}  ${clean(d.number) || '(nincs száma)'}  ${STATUS[d.status] ?? clean(d.status)}${d.isTest ? '  TESZT' : ''}`]
   if (d.error) lines.push(`Hiba: ${clean(d.error.message)}${d.error.code ? ` (${clean(d.error.code)})` : ''}`)
-  if (isUnclear(d)) return [...lines, 'Nem tudjuk még, elkészült-e. Ne állítsd ki újra, ezt futtasd:', `  haszno szamlazzhu refresh ${d.id}`]
+  if (isUnclear(d)) return [...lines, 'NEM BIZTOS, hogy elkészült: a Számlázz.hu nem adott egyértelmű választ. Ne állítsd ki újra és ne kérj új kulcsot, ezt futtasd:', `  haszno szamlazzhu refresh ${d.id}`]
   if (d.status === 'refused') return [...lines, 'Biztosan nem készült el. Javítsd, amit a hiba mond, és a javítotthoz kérj új kulcsot az előnézettel.']
   if (d.remote) lines.push('', ...remoteLines(d.remote))
   else lines.push(`Vevő: ${clean(d.buyerName) || '–'}, bruttó: ${money(d.gross, d.currency)}, befizetve: ${paid(d)}, kelt: ${clean(d.issueDate) || '–'}`)
