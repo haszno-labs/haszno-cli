@@ -19,7 +19,7 @@ import {
   searchCommands,
   shellQuote,
   writeCliError
-} from "./chunk-4ULR6JOQ.js";
+} from "./chunk-CWXU6527.js";
 import {
   CLI_VERSION,
   CodedError,
@@ -143,6 +143,7 @@ async function callMcpBlocks(name, args, opts = {}) {
 }
 async function callOnce(name, args, opts, read2) {
   const conn = resolveConnection(opts, process.env, opts.readConfig);
+  if (!conn.apiKey && !conn.basicAuth) throw new CodedError("Ehhez be kell jelentkezni.", "unauthenticated");
   if (!isShopToken(conn.apiKey)) {
     throw new CodedError("Ehhez bolt-kulcs (haszno_\u2026) kell: `haszno configure --api-key <kulcs>` vagy HASZNO_API_TOKEN.", "shop_token_required");
   }
@@ -308,22 +309,21 @@ var ShopTokenNotSupportedError = class extends Error {
 };
 var LegacyKeyNotSupportedError = class extends Error {
   isLegacyKeyNotSupported = true;
-  code = "shop_token_required";
+  code;
   operation;
-  constructor(operation) {
+  /** `signedOut`: there is no key at all, so a sign-in is what is missing. */
+  constructor(operation, signedOut = false) {
     super(
-      `"${operation}" csak bolt API-tokennel (haszno_\u2026) \xE9rhet\u0151 el \u2014 a Napi jelent\xE9s \xE9s agent-parancsok nem m\u0171k\xF6dnek sima API-kulccsal. Hozzon l\xE9tre bolt API-tokent itt: /app/api-kulcsok (Haszno webalkalmaz\xE1s). Shop token required: create one at /app/api-kulcsok in the Haszno web app.`
+      signedOut ? "Ehhez be kell jelentkezni." : `"${operation}" csak bolt API-tokennel (haszno_\u2026) \xE9rhet\u0151 el \u2014 a Napi jelent\xE9s \xE9s agent-parancsok nem m\u0171k\xF6dnek sima API-kulccsal. Hozzon l\xE9tre bolt API-tokent itt: /app/api-kulcsok (Haszno webalkalmaz\xE1s). Shop token required: create one at /app/api-kulcsok in the Haszno web app.`
     );
     this.name = "LegacyKeyNotSupportedError";
+    this.code = signedOut ? "unauthenticated" : "shop_token_required";
     this.operation = operation;
   }
 };
 async function checkHealth(opts) {
   const invalidResponse2 = "\xC9rv\xE9nytelen v\xE1lasz az \xE1llapotellen\u0151rz\xE9sre. Ellen\u0151rizd a Haszno API c\xEDm\xE9t (--api-url).";
-  const response = await get("/api/health", opts).catch((err) => {
-    if (err instanceof SyntaxError) throw new Error(invalidResponse2);
-    throw err;
-  });
+  const response = await get("/api/health", opts);
   if (!response || typeof response !== "object" || !("ok" in response) || typeof response.ok !== "boolean") {
     throw new Error(invalidResponse2);
   }
@@ -334,11 +334,11 @@ function notSupported(op) {
     return Promise.reject(new ShopTokenNotSupportedError(op));
   };
 }
-function notSupportedLegacy(op) {
+var legacyRefusal = (signedOut) => (op) => {
   return (..._args) => {
-    return Promise.reject(new LegacyKeyNotSupportedError(op));
+    return Promise.reject(new LegacyKeyNotSupportedError(op, signedOut));
   };
-}
+};
 async function readTool(name, args, opts) {
   return mcpJson(name, args, opts);
 }
@@ -371,7 +371,7 @@ function createClient(opts = {}) {
   if (isShopToken(conn.apiKey)) {
     return createShopTokenClient(opts);
   }
-  return createLegacyClient(opts);
+  return createLegacyClient(opts, !conn.apiKey && !conn.basicAuth);
 }
 function createShopTokenClient(opts) {
   const o = opts;
@@ -567,7 +567,8 @@ function createShopTokenClient(opts) {
     }
   };
 }
-function createLegacyClient(opts) {
+function createLegacyClient(opts, signedOut) {
+  const notSupportedLegacy = legacyRefusal(signedOut);
   const o = opts;
   return {
     health: {
@@ -3489,7 +3490,7 @@ var FEED_NAMES = {
 };
 async function shopFeedUrls(opts) {
   const { apiKey: apiKey2, basicAuth: basicAuth2 } = resolveConnection(opts, process.env, opts.readConfig);
-  if (!apiKey2 && !basicAuth2) throw new Error("A saj\xE1t feed-linkekhez be kell jelentkezni: haszno login");
+  if (!apiKey2 && !basicAuth2) throw new CodedError("A saj\xE1t feed-linkekhez be kell jelentkezni.", "unauthenticated");
   let answer2;
   try {
     answer2 = await get("/api/feeds/token", opts);

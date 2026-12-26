@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Command } from 'commander'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createClient } from '../client/index.js'
+import { callMcpTool } from '../client/mcp.js'
 import { registerGoogleCommands } from '../commands/google.js'
 import { registerReturnsCommands } from '../commands/returns.js'
 import { registerStoresCommands } from '../commands/stores.js'
@@ -256,4 +258,16 @@ describe('haszno stores texts bulk', () => {
     const { err, exit } = await run(['stores', 'texts', 'bulk', 'preview', '3', file(items)], { haszno_store_preview_text_batch: [new Error('This operation requires a write-scope token.')] })
     expect([exit, err]).toEqual([1, expect.stringContaining('írási (write) jogú kulcs')])
   })
+})
+
+it('tells a missing sign-in from a key of the wrong kind', async () => {
+  for (const name of ['HASZNO_API_TOKEN', 'HASZNO_API_KEY', 'HASZNO_BASIC', 'ARFUTAR_API_KEY', 'ARFUTAR_BASIC']) vi.stubEnv(name, '')
+  const fetch = vi.fn<typeof globalThis.fetch>()
+  for (const [apiKey, code] of [[undefined, 'unauthenticated'], ['old-key', 'shop_token_required']] as const) {
+    const opts = { baseUrl: 'https://haszno.example', apiKey, fetch, readConfig: () => ({}) }
+    await expect(createClient(opts).booking.getSetup()).rejects.toMatchObject({ code })
+    await expect(callMcpTool('haszno_today', {}, opts)).rejects.toMatchObject({ code })
+  }
+  expect(fetch).not.toHaveBeenCalled()
+  vi.unstubAllEnvs()
 })

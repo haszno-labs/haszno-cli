@@ -79,6 +79,7 @@ const NO_DATA_HINTS: Record<string, string> = {
 
 /** Hints for our own error codes, when the command gives none. */
 const OWN_HINTS: Record<string, string> = {
+  unauthenticated: 'Futtasd: haszno login',
   shop_token_required: 'Futtasd: haszno login (bolt-kulcsot ment el), vagy add meg a HASZNO_API_TOKEN változót.',
   invalid_response: 'Ellenőrizd a szerver címét (--api-url, HASZNO_API_URL): haszno account doctor',
 }
@@ -152,7 +153,7 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
   const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint))
-    ?? OWN_HINTS[code ?? ownCode(err) ?? '']
+    ?? OWN_HINTS[ownCode(err) ?? code ?? '']
     ?? (err instanceof NetworkError ? 'Ellenőrizd az internetkapcsolatot és a címet (--api-url, HASZNO_API_URL): haszno account doctor' : undefined)
   const link = docsUrl(api?.docs ?? docs)
   const docsLink = link && redact(link)

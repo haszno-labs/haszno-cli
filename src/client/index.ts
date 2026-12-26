@@ -164,17 +164,19 @@ export class ShopTokenNotSupportedError extends Error {
  */
 export class LegacyKeyNotSupportedError extends Error {
   readonly isLegacyKeyNotSupported = true
-  readonly code = 'shop_token_required'
+  readonly code: string
   readonly operation: string
 
-  constructor(operation: string) {
-    super(
+  /** `signedOut`: there is no key at all, so a sign-in is what is missing. */
+  constructor(operation: string, signedOut = false) {
+    super(signedOut ? 'Ehhez be kell jelentkezni.' :
       `"${operation}" csak bolt API-tokennel (haszno_…) érhető el — ` +
         'a Napi jelentés és agent-parancsok nem működnek sima API-kulccsal. ' +
         'Hozzon létre bolt API-tokent itt: /app/api-kulcsok (Haszno webalkalmazás). ' +
         'Shop token required: create one at /app/api-kulcsok in the Haszno web app.',
     )
     this.name = 'LegacyKeyNotSupportedError'
+    this.code = signedOut ? 'unauthenticated' : 'shop_token_required'
     this.operation = operation
   }
 }
@@ -390,10 +392,7 @@ export interface HasznoClient {
 
 async function checkHealth(opts: HttpOptions): Promise<{ ok: boolean }> {
   const invalidResponse = 'Érvénytelen válasz az állapotellenőrzésre. Ellenőrizd a Haszno API címét (--api-url).'
-  const response = await get<unknown>('/api/health', opts).catch((err: unknown) => {
-    if (err instanceof SyntaxError) throw new Error(invalidResponse)
-    throw err
-  })
+  const response = await get<unknown>('/api/health', opts)
   if (!response || typeof response !== 'object' || !('ok' in response) || typeof response.ok !== 'boolean') {
     throw new Error(invalidResponse)
   }
@@ -407,10 +406,10 @@ function notSupported(op: string): (..._args: unknown[]) => Promise<never> {
   }
 }
 
-/** Returns a function that rejects — legacy key cannot call manager endpoints. */
-function notSupportedLegacy(op: string): (..._args: unknown[]) => Promise<never> {
+/** Makes functions that reject — a legacy key cannot call manager endpoints, and nobody can when signed out. */
+const legacyRefusal = (signedOut: boolean) => (op: string): (..._args: unknown[]) => Promise<never> => {
   return (..._args: unknown[]): Promise<never> => {
-    return Promise.reject(new LegacyKeyNotSupportedError(op))
+    return Promise.reject(new LegacyKeyNotSupportedError(op, signedOut))
   }
 }
 
@@ -455,7 +454,7 @@ export function createClient(opts: HttpOptions = {}): HasznoClient {
   if (isShopToken(conn.apiKey)) {
     return createShopTokenClient(opts)
   }
-  return createLegacyClient(opts)
+  return createLegacyClient(opts, !conn.apiKey && !conn.basicAuth)
 }
 
 /**
@@ -690,7 +689,8 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
  * Legacy client: behaviour byte-for-byte identical to the original createClient().
  * Non-prefixed API key → x-api-key; Basic → Authorization: Basic.
  */
-function createLegacyClient(opts: HttpOptions): HasznoClient {
+function createLegacyClient(opts: HttpOptions, signedOut: boolean): HasznoClient {
+  const notSupportedLegacy = legacyRefusal(signedOut)
   const o = opts
 
   return {

@@ -696,7 +696,7 @@ Every API error is written to **stderr** and exits with a non-zero code:
 | Exit code | Meaning |
 |---|---|
 | 0 | Done, a preview, or a "no" typed at a confirmation prompt |
-| 1 | API error (401, 403, 404, 409, 422, 429, 5xx), no connection (`network_error`), a write without `--yes` without a terminal, where nobody can be asked (`confirmation_required`; a few older commands use 2), a write waiting for the owner (`approval_pending`), or a command line that cannot be parsed (unknown command or flag, missing required argument) |
+| 1 | API error (401, 403, 404, 409, 422, 429, 5xx), no connection (`network_error`), an answer that is no JSON (`invalid_response`), no sign-in (`unauthenticated`) or a key of the wrong kind (`shop_token_required`, `session_required`), a write without `--yes` without a terminal, where nobody can be asked (`confirmation_required`; a few older commands use 2), a write waiting for the owner (`approval_pending`), or a command line that cannot be parsed (unknown command or flag, missing required argument) |
 | 2 | A value the command refuses (`invalid_input`), before anything is sent |
 
 Prices, quantities and ids are whole numbers without separators: `25000`, not `25.000` or `25 000 Ft`.

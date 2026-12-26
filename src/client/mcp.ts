@@ -82,6 +82,7 @@ export async function callMcpBlocks(name: string, args: Record<string, unknown>,
 
 async function callOnce(name: string, args: Record<string, unknown>, opts: HttpOptions, read: boolean): Promise<string[]> {
   const conn = resolveConnection(opts, process.env, opts.readConfig)
+  if (!conn.apiKey && !conn.basicAuth) throw new CodedError('Ehhez be kell jelentkezni.', 'unauthenticated')
   if (!isShopToken(conn.apiKey)) {
     throw new CodedError('Ehhez bolt-kulcs (haszno_…) kell: `haszno configure --api-key <kulcs>` vagy HASZNO_API_TOKEN.', 'shop_token_required')
   }
