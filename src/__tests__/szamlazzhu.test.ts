@@ -217,6 +217,18 @@ describe('issuing', () => {
     expect((await run(pay, paid('invoice'))).out).not.toContain(warning)
   })
 
+  it('says before the yes that a payment on a pro forma can make a real invoice', async () => {
+    const pay = ['pay', '7', '--amount', '1', '--method', 'x', '--date', '2026-12-26']
+    const kind = (name: string) => ({ 'GET /documents/7': { ...detail, kind: name } })
+    const warning = 'magától valódi számlát készíthet a díjbekérőből'
+    const seen = await run(pay, kind('proforma'))
+    expect(seen.writes).toEqual([])
+    expect(seen.out).toContain(`FIGYELEM: Ha ezt rögzíted, a Számlázz.hu ${warning}`)
+    expect(JSON.parse((await run([...pay, '--json'], kind('proforma'))).out)).toMatchObject({ dryRun: true, warning: expect.stringContaining(warning) })
+    expect((await run(pay, kind('invoice'))).out).not.toContain(warning)
+    expect(JSON.parse((await run([...pay, '--json'], kind('invoice'))).out)).not.toHaveProperty('warning')
+  })
+
   it('names the owner where only a person can settle it', async () => {
     const { err } = await run([...ISSUE, '--order-id', '5', '--key', KEY, '--yes'], { 'POST /documents': Response.json({ error: 'x', code: 'szamlazzhu_proforma_unclear' }, { status: 409 }) })
     expect(err).toMatch(/Ne hagyd el a rendelést[^]*app\/fejlesztoknek\/szamlazzhu/)

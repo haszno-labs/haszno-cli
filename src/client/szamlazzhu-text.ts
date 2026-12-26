@@ -37,6 +37,8 @@ export function overviewLines(o: SzOverview): string[] {
 
 /** Számlázz.hu does this by a setting of the account, on by default. */
 export const PROFORMA_WARNING = 'A kifizetett díjbekérőből a Számlázz.hu magától is készíthet számlát. Mielőtt számlát állítasz ki belőle, nézd meg a Számlázz.hu-n, nincs-e már.'
+/** Before a payment is recorded on a pro forma. */
+export const PROFORMA_PAY_WARNING = 'Ha ezt rögzíted, a Számlázz.hu magától valódi számlát készíthet a díjbekérőből.'
 
 export function listLines({ items, nextCursor }: { items: SzDocument[]; nextCursor: number | null }, more: string): string[] {
   if (!items.length) return ['Nincs ilyen bizonylat.', 'Ha máshol készült: haszno szamlazzhu lookup --number <szám>']

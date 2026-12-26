@@ -9130,6 +9130,7 @@ function overviewLines2(o) {
   ];
 }
 var PROFORMA_WARNING = "A kifizetett d\xEDjbek\xE9r\u0151b\u0151l a Sz\xE1ml\xE1zz.hu mag\xE1t\xF3l is k\xE9sz\xEDthet sz\xE1ml\xE1t. Miel\u0151tt sz\xE1ml\xE1t \xE1ll\xEDtasz ki bel\u0151le, n\xE9zd meg a Sz\xE1ml\xE1zz.hu-n, nincs-e m\xE1r.";
+var PROFORMA_PAY_WARNING = "Ha ezt r\xF6gz\xEDted, a Sz\xE1ml\xE1zz.hu mag\xE1t\xF3l val\xF3di sz\xE1ml\xE1t k\xE9sz\xEDthet a d\xEDjbek\xE9r\u0151b\u0151l.";
 function listLines2({ items, nextCursor }, more) {
   if (!items.length) return ["Nincs ilyen bizonylat.", "Ha m\xE1shol k\xE9sz\xFClt: haszno szamlazzhu lookup --number <sz\xE1m>"];
   return [
@@ -9454,11 +9455,13 @@ function registerSzamlazzhuCommands(program2, opts) {
       return write(cmd, () => send2("POST", `/documents/${id}/payments`, body), `Ne r\xF6gz\xEDtsd \xFAjra vakon, mert k\xE9tszer sz\xE1m\xEDtana. El\u0151bb: haszno szamlazzhu refresh ${id}`, { said: () => "R\xF6gz\xEDtve." });
     }
     const found = await target2(value, cmd, PAYABLE, "Befizet\xE9st sz\xE1ml\xE1n \xE9s d\xEDjbek\xE9r\u0151n lehet r\xF6gz\xEDteni.");
-    preview(cmd, { action: "payments", document: brief(found), ...body }, [
+    const warning = found.kind === "proforma" ? PROFORMA_PAY_WARNING : void 0;
+    preview(cmd, { action: "payments", document: brief(found), ...body, ...warning && { warning } }, [
       `Befizet\xE9s: ${money2(body.payments[0].amount, found.currency)}, ${clean(o.method)}, ${clean(o.date)}`,
       `Bizonylat: ${briefLine(found)}`,
       `Eddig r\xF6gz\xEDtve: ${found.paidAmount == null ? "nincs adat" : money2(found.paidAmount, found.currency)}`,
-      ...o.replace ? [REPLACES] : []
+      ...o.replace ? [REPLACES] : [],
+      ...warning ? ["", `FIGYELEM: ${warning}`] : []
     ], withYes);
   });
   root.command("delete-proforma <id>").description("D\xEDjbek\xE9r\u0151 t\xF6rl\xE9se. Alapb\xF3l csak el\u0151n\xE9zet; t\xF6rl\xE9s: --yes").option("--yes", "t\xE9nyleg t\xF6rli").action(async (value, o, cmd) => {

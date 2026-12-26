@@ -23,7 +23,7 @@ import { get, getFile, type HttpOptions, request } from '../client/http.js'
 import { parseWhole } from '../client/numbers.js'
 import { amountOf, documentOf, receiptGross, SZAMLAZZHU_API as API, SZAMLAZZHU_PAGE, type DocumentFlags, type SzAmounts, type SzDocument, type SzFeedItem, type SzFeedPaid, type SzOverview, type SzPaid, type SzRemote } from '../client/szamlazzhu.js'
 import { szamlazzhuHint } from '../client/szamlazzhu-hints.js'
-import { amountLines, documentLines, FEED, feedLines, feedPaidLines, isUnclear, KIND, kindName, lineExtras, listLines, money, othersLine, overviewLines, PROFORMA_WARNING, remoteLines } from '../client/szamlazzhu-text.js'
+import { amountLines, documentLines, FEED, feedLines, feedPaidLines, isUnclear, KIND, kindName, lineExtras, listLines, money, othersLine, overviewLines, PROFORMA_PAY_WARNING, PROFORMA_WARNING, remoteLines } from '../client/szamlazzhu-text.js'
 import { answer, clean, printJson, printLines, requireLogin, wantsJson } from '../client/text.js'
 
 const TYPES = ['invoice', 'proforma', 'delivery_note', 'prepayment', 'final', 'corrective']
@@ -335,10 +335,12 @@ export function registerSzamlazzhuCommands(program: Command, opts: HttpOptions):
         return write(cmd, () => send('POST', `/documents/${id}/payments`, body), `Ne rögzítsd újra vakon, mert kétszer számítana. Előbb: haszno szamlazzhu refresh ${id}`, { said: () => 'Rögzítve.' })
       }
       const found = await target(value, cmd, PAYABLE, 'Befizetést számlán és díjbekérőn lehet rögzíteni.')
-      preview(cmd, { action: 'payments', document: brief(found), ...body }, [
+      const warning = found.kind === 'proforma' ? PROFORMA_PAY_WARNING : undefined
+      preview(cmd, { action: 'payments', document: brief(found), ...body, ...(warning && { warning }) }, [
         `Befizetés: ${money(body.payments[0]!.amount, found.currency)}, ${clean(o.method)}, ${clean(o.date)}`, `Bizonylat: ${briefLine(found)}`,
         `Eddig rögzítve: ${found.paidAmount == null ? 'nincs adat' : money(found.paidAmount, found.currency)}`,
         ...(o.replace ? [REPLACES] : []),
+        ...(warning ? ['', `FIGYELEM: ${warning}`] : []),
       ], withYes)
     })
 
