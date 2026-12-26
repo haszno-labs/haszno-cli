@@ -19,7 +19,7 @@ function toolAnswer(value: unknown, wrapped: boolean) {
 }
 
 /** `routes`: answers by "METHOD path" (through haszno_api_call) or by tool name; a Response is sent as it is. */
-async function run(args: string[], routes: Record<string, unknown>) {
+async function run(args: string[], routes: Record<string, unknown>, client: unknown = {}) {
   const calls: { method?: string; path: string; body?: unknown; query?: Record<string, string>; idempotencyKey?: string }[] = []
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     // The gate in front of the API refuses these routes to a key, so everything has to go through the MCP server.
@@ -44,7 +44,7 @@ async function run(args: string[], routes: Record<string, unknown>) {
     const program = new Command('haszno').option('--json').exitOverride()
     const httpOpts = { baseUrl: 'https://haszno.example', apiKey: 'haszno_test_fixture', fetch, retryDelayMs: 0 }
     registerRestockCommands(program, httpOpts)
-    registerOrdersCommands(program, {} as HasznoClient, { httpOpts })
+    registerOrdersCommands(program, client as HasznoClient, { httpOpts })
     await program.parseAsync(args, { from: 'user' }).catch((error: Error) => { if (exit === undefined) throw error })
   } finally {
     for (const spy of spies) spy.mockRestore()
@@ -249,5 +249,36 @@ describe('haszno orders late', () => {
     const { out, calls } = await run(['orders', 'late', '--all', '--json'], { haszno_list_dispatch_delay_alerts: [alert] })
     expect(calls[0]!.body).toEqual({ status: 'all' })
     expect(JSON.parse(out)).toEqual([alert])
+  })
+
+  it('reads every page: the paging comes in a second block after the rows', async () => {
+    const page = (rows: unknown[], next?: number) => Response.json({ result: { content: [
+      { type: 'text', text: JSON.stringify(rows) },
+      { type: 'text', text: JSON.stringify({ total: 2, shown: 1, ...(next && { next: { tool: 'haszno_list_dispatch_delay_alerts', arguments: { offset: next } } }) }) },
+    ] } })
+    const { out, calls } = await run(['orders', 'late', '--json'], {
+      haszno_list_dispatch_delay_alerts: ({ offset }: { offset?: number }) => (offset ? page([{ ...alert, id: 2 }]) : page([alert], 1)),
+    })
+    expect(JSON.parse(out).map((a: { id: number }) => a.id)).toEqual([1, 2])
+    expect(calls.map((c) => c.body)).toEqual([{ status: 'open' }, { status: 'open', offset: 1 }])
+  })
+})
+
+describe('haszno orders show', () => {
+  const client = { orders: { list: async () => [] } }
+
+  it('finds an order that is older than the list', async () => {
+    const found = { id: 7, externalId: 'EXT-7', customerName: 'Teszt Vevő', address: '', status: 'shipped', trackingNumber: null, totalGross: 5000, events: [], createdAt: '2026-01-02T10:00:00Z', items: [{ productName: 'Ásó', productSku: 'A1', qty: 2, priceGross: 2500 }] }
+    const { out, calls } = await run(['orders', 'show', '7', '--json'], { haszno_get_order: { order: found } }, client)
+    expect(calls).toEqual([{ path: 'haszno_get_order', body: { orderId: 7 } }])
+    expect(JSON.parse(out)).toMatchObject({ id: 7, status: 'shipped', items: [{ name: 'Ásó', sku: 'A1', qty: 2 }] })
+  })
+
+  it('says not_found only when the server knows no such order', async () => {
+    const missing = Response.json({ result: { isError: true, content: [{ type: 'text', text: 'Error (404): Rendelés nem található' }] } })
+    const { exit, err } = await run(['orders', 'show', '7'], { haszno_get_order: missing }, client)
+    expect([exit, err]).toEqual([1, expect.stringContaining('nincs #7 rendelés')])
+    const refused = Response.json({ result: { isError: true, content: [{ type: 'text', text: 'Error (403): Nincs jogod hozzá.' }] } })
+    expect((await run(['orders', 'show', '7'], { haszno_get_order: refused }, client)).err).toContain('Nincs jogod hozzá.')
   })
 })

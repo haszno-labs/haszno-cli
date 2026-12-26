@@ -17,7 +17,6 @@ import { exitCli, failCli } from '../client/cli-error.js'
 import { randomUUID } from 'node:crypto'
 import { Command } from 'commander'
 import type { HasznoClient, Proposal, ProposalStatus, ApproveResult, RollbackResult, AgentProposalResult } from '../client/index.js'
-import { ShopTokenNotSupportedError } from '../client/index.js'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -177,7 +176,7 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
         die(err)
       }
 
-      if (!row) die(`Nem található javaslat ID=${id}`, 1)
+      if (!row) failCli(`Nem található javaslat ID=${id}`, 1, { code: 'not_found', hint: 'A javaslataid: haszno proposals list' })
 
       if (isJsonMode(cmd)) {
         printJson(row)
@@ -229,7 +228,6 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
       try {
         result = await client.proposals.approve(ids ? { ids } : {})
       } catch (err) {
-        if (err instanceof ShopTokenNotSupportedError) die(err.message, 1)
         die(err)
       }
 
@@ -270,7 +268,6 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
       try {
         result = await client.proposals.reject({ ids })
       } catch (err) {
-        if (err instanceof ShopTokenNotSupportedError) die(err.message, 1)
         die(err)
       }
 
@@ -300,7 +297,6 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
       try {
         result = await client.proposals.rollback({ batchId: opts.batch })
       } catch (err) {
-        if (err instanceof ShopTokenNotSupportedError) die(err.message, 1)
         die(err)
       }
 
@@ -342,7 +338,6 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
           nonce,
         })
       } catch (err) {
-        if (err instanceof ShopTokenNotSupportedError) die(err.message, 1)
         die(err)
       }
 

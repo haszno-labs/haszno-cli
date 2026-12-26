@@ -65,7 +65,7 @@ export interface Order {
   externalId: string
   customerName: string
   address: string
-  status: 'received' | 'forwarded' | 'shipped' | 'error'
+  status: 'received' | 'pending_approval' | 'forwarding' | 'forwarded' | 'shipped' | 'completed' | 'cancelled' | 'rejected' | 'error'
   supplierOrderId: string | null
   trackingNumber: string | null
   totalGross: number
