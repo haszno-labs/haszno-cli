@@ -103,6 +103,25 @@ describe('haszno mailer send', () => {
     }
   })
 
+  it.each([[429, 'rate_limit', 'várj egy percet'], [402, 'credit_limit', 'api-egyenleg']])('names the key when a lost answer is followed by a refusal (%i)', async (status, code, why) => {
+    for (const lost of [() => { throw new TypeError('fetch failed') }, () => Response.json({ error: 'x' }, { status: 503 }), () => new Response('{"id":')]) {
+      let n = 0
+      const { exit, err, calls } = await run([...SEND, '--yes', '--json'], { [EMAILS]: () => (n++ ? Response.json({ error: 'Nem', code }, { status, headers: { 'retry-after': '0' } }) : lost()) })
+      expect(exit).toBe(1)
+      expect(JSON.parse(err).hint).toContain(why)
+      expect(JSON.parse(err).hint).toContain(`--idempotency-key ${calls[0]!.key}`)
+    }
+    // Refused from the first try on: nothing went out, so no key.
+    const refused = await run([...SEND, '--yes', '--json'], { [EMAILS]: () => Response.json({ error: 'Nem', code }, { status, headers: { 'retry-after': '0' } }) })
+    expect(JSON.parse(refused.err).hint).not.toContain('--idempotency-key')
+  })
+
+  it('does not repeat a letter over the daily limit of a new sender', async () => {
+    const { err, calls } = await run([...SEND, '--yes', '--json'], { [EMAILS]: () => Response.json({ error: 'Elérted a napi keretet.', code: 'new_sender_limit' }, { status: 429 }) })
+    expect(calls).toHaveLength(1)
+    expect(JSON.parse(err).hint).toContain('addig az ismétlés nem segít')
+  })
+
   it('names the balance page when there is no credit, and does not try again', async () => {
     const answer = () => Response.json({ error: 'Elfogyott az egyenleged.', code: 'credit_limit', name: 'credit_limit', message: 'x', statusCode: 402 }, { status: 402 })
     const { exit, err, calls } = await run([...SEND, '--yes', '--json'], { [EMAILS]: answer })
@@ -202,7 +221,11 @@ describe('haszno mailer webhooks', () => {
 
   it('lists and tests webhooks', async () => {
     expect((await run(['webhooks', 'list'], { 'GET /api/mailer/webhooks': { data: [webhook] } })).out).toMatch(/bekapcsolva\s+\| –\s+\| 2\s+\| wh_1/)
-    expect((await run(['webhooks', 'test', 'wh_1'], { 'POST /api/mailer/webhooks/wh_1/test': {} })).out).toContain('haszno api get /api/mailer/webhooks/wh_1/calls')
+    expect((await run(['webhooks', 'test', 'wh_1'], { 'POST /api/mailer/webhooks/wh_1/test': {} })).out).toContain('haszno mailer webhooks calls wh_1')
+    const call = { id: 'c_1', type: 'webhook.test', status: 'FAILED', attempt: 2, response_status: 500, created_at: '2026-12-24T10:00:00Z' }
+    const route = 'GET /api/mailer/webhooks/wh_1/calls'
+    expect((await run(['webhooks', 'calls', 'wh_1'], { [route]: { data: [call, { ...call, response_status: null }] } })).out).toMatch(/webhook\.test\s+\| FAILED\s+\| 2\s+\| 500[\s\S]+\| –/)
+    expect((await run(['webhooks', 'calls', 'wh_1'], { [route]: { data: [] } })).out).toContain('Még nem hívtuk')
   })
 })
 
@@ -217,6 +240,13 @@ describe('haszno mailer status, stats, env', () => {
     expect((await run(['status'], routes)).out).toContain('Egyenleg:   12 000 kredit')
     expect(JSON.parse((await run(['status', '--json'], routes)).out)).toEqual(overview)
     expect((await run(['status'], { 'GET /api/mailer/overview': { ...overview, ready: false } })).out).toContain('nem érhető el')
+  })
+
+  it('says that sending is stopped, and the daily limit of a new sender', async () => {
+    const { out } = await run(['status'], { 'GET /api/mailer/overview': { ...overview, sending: 'paused', sending_message: 'Túl sok levél pattant vissza.', new_sender_per_day: 200 } })
+    expect(out).toContain('ÁLL, egyetlen levél sem megy ki. Túl sok levél pattant vissza.')
+    expect(out).toContain('legfeljebb 200 címzettnek')
+    expect((await run(['status'], { 'GET /api/mailer/overview': { ...overview, sending: 'ok', sending_message: null, new_sender_per_day: null } })).out).not.toMatch(/ÁLL|Új feladó/)
   })
 
   it('shows the days and the total', async () => {

@@ -146,7 +146,7 @@ A Resend helyett, ugyanazzal a kérésformátummal. Ahol a `resend` csomagot has
 
 ```bash
 haszno mailer env --write .env                  # beállítja a RESEND_BASE_URL sort, a többihez nem nyúl
-# RESEND_API_KEY: a Haszno API-kulcsod (Mailer terület), innen: https://haszno.com/app/api-kulcsok; a CLI sosem írja ki
+# RESEND_API_KEY: a Haszno API-kulcsod (Haszno Mail terület), innen: https://haszno.com/app/api-kulcsok; a CLI sosem írja ki
 ```
 
 A terminálból:
@@ -154,11 +154,11 @@ A terminálból:
 ```bash
 haszno mailer status                            # domainek, havi felhasználás, egyenleg
 haszno mailer domains add bolt.hu               # kiírja a beállítandó DNS-rekordokat
-haszno mailer domains verify <id>               # ellenőrzi őket most; még: list, get <id>, delete <id>
+haszno mailer domains verify <id>               # elindítja az ellenőrzést, kb. egy perc; még: list, get <id>, delete <id>
 haszno mailer send --from "Bolt <info@bolt.hu>" --to anna@pelda.hu --subject "Szia" --text @level.txt   # megmutatja a levelet, és megkérdez
 haszno mailer send … --html @level.html --attach szamla.pdf --at 2027-01-15T09:00 --yes                 # időzítve, kérdés nélkül
 haszno mailer emails list [--page 2]            # még: get <id>, cancel <id>, reschedule <id> --at <idő>
-haszno mailer webhooks add https://bolt.hu/hook --events email.delivered,email.bounced   # még: list, test <id>, delete <id>
+haszno mailer webhooks add https://bolt.hu/hook --events email.delivered,email.bounced   # még: list, test <id>, calls <id>, delete <id>
 haszno mailer stats --days 30
 ```
 

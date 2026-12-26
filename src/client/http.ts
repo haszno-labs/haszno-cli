@@ -109,6 +109,8 @@ export async function request<T>(
   const repeatable = read || opts.idempotencyKey !== undefined
   let lastError: unknown
   let retryAfter: number | undefined
+  /** An attempt of this write whose outcome nobody knows. */
+  let uncertain = false
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1))
     retryAfter = undefined
@@ -126,6 +128,7 @@ export async function request<T>(
     } catch (err) {
       if (!repeatable) throw lostWriteError(err)
       lastError = err
+      uncertain = !read
       // Network errors (not HTTP errors) are retried
       continue
     }
@@ -154,6 +157,7 @@ export async function request<T>(
         const asked = retryAfterMs(response)
         retryAfter = asked === undefined ? undefined : Math.min(asked, MAX_RETRY_AFTER_MS)
         lastError = new HasznoApiError(response.status, message, code, requestId, docs)
+        if (!read && response.status !== 429) uncertain = true
         continue
       }
       // Fall back to X-Request-Id response header if not in body
@@ -164,6 +168,7 @@ export async function request<T>(
       if (!read && response.status >= 500) message = uncertainWrite(message)
       const error = new HasznoApiError(response.status, message, code, requestId, docs)
       error.retryAfterMs = retryAfterMs(response)
+      if (uncertain) error.mayHaveRun = true
       throw error
     }
 
@@ -176,6 +181,7 @@ export async function request<T>(
       if (read && err instanceof SyntaxError) throw invalidResponse(err)
       if (!repeatable || (!read && attempt >= maxRetries - 1)) throw lostWriteError(err)
       lastError = err
+      uncertain = !read
     }
   }
 

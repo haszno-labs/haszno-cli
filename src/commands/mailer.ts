@@ -5,7 +5,7 @@
  *   haszno mailer send --from … --to … --subject … --text …   sends a letter; asks first, or --yes
  *   haszno mailer emails list|get|cancel|reschedule
  *   haszno mailer domains list|add|get|verify|delete
- *   haszno mailer webhooks list|add|test|delete
+ *   haszno mailer webhooks list|add|test|calls|delete
  *   haszno mailer stats [--days 7|30]
  *   haszno mailer env [--write <file>]                    RESEND_BASE_URL for a project that uses the resend package
  *
@@ -23,7 +23,7 @@ import { HasznoApiError } from '../client/error.js'
 import { del, get, patch, post, type HttpOptions } from '../client/http.js'
 import {
   addresses, attachments, checkSize, sendTime, withBaseUrl, type DnsRecord, type EmailDetail, type Letter, type MailerDomain, type MailerEmail,
-  type MailerOverview, type MailerStats, type MailerWebhook, type StatCounts,
+  type MailerOverview, type MailerStats, type MailerWebhook, type StatCounts, type WebhookCall,
 } from '../client/mailer.js'
 import { parseWhole } from '../client/numbers.js'
 import { assertSecureUrl } from '../client/secure-url.js'
@@ -70,9 +70,11 @@ function statusLines(o: MailerOverview): string[] {
   if (!o.ready) return ['A Haszno Mailer most nem érhető el. Próbáld később.']
   return [
     `Haszno Mailer: ${o.active ? 'bekapcsolva' : 'még nem használod, az első domainnel bekapcsol'}`,
+    ...(o.sending && o.sending !== 'ok' ? [`A levélküldés most ÁLL, egyetlen levél sem megy ki.${o.sending_message ? ` ${clean(o.sending_message)}` : ''}`] : []),
     `Domainek:   ${d.total}, ebből küldésre kész: ${d.verified}`,
     `E hónapban: ${whole(u.month_recipients)} címzett, az ingyenes ${whole(u.free_per_month)} címzettből maradt ${whole(u.free_left)}`,
     `Ma:         ${whole(u.today_recipients)} címzett (naponta legfeljebb ${whole(u.free_per_day)} ingyenes)`,
+    ...(o.new_sender_per_day == null ? [] : [`Új feladó:  egyelőre naponta legfeljebb ${whole(o.new_sender_per_day)} címzettnek küldhetsz; ez a keret az első két hétben nő`]),
     `Egyenleg:   ${whole(o.balance_credits)} kredit; e hónapban a Mailer ${whole(u.credits_this_month)} kreditet használt (az ingyenes felett ${whole(o.credits_per_recipient)} kredit címzettenként)`,
     ...(d.total ? [] : ['', 'Első lépés: haszno mailer domains add <domain>']),
   ]
@@ -175,8 +177,8 @@ function registerSend(mailer: Command, opts: HttpOptions): void {
         `Azonosító: ${clean(id)}`,
         `Mi lett vele: haszno mailer emails get ${clean(id)}`,
       ], (error) => {
-        // Refused for sure: nothing went out.
-        if (error instanceof HasznoApiError && error.status < 500 && error.code !== 'idempotency_in_progress') return undefined
+        // Refused at the first try: nothing went out.
+        if (error instanceof HasznoApiError && !error.mayHaveRun && error.status < 500 && error.code !== 'idempotency_in_progress') return undefined
         return `Hogy biztosan ne menjen ki kétszer, 24 órán belül futtasd újra ugyanezt ezzel: --idempotency-key ${idempotencyKey}`
       })
     })
@@ -204,6 +206,7 @@ function registerEmails(mailer: Command, opts: HttpOptions): void {
       return answer(cmd, opts, () => get<EmailDetail>(path, opts), (e) => [
         `Állapot:    ${word(EVENTS, e.last_event)}`, `Feladó:     ${clean(e.from)}`, `Címzett:    ${e.to.map(clean).join(', ')}`,
         `Tárgy:      ${clean(e.subject)}`, `Létrehozva: ${when(e.created_at)}`,
+        ...(e.scheduled_at ? [`Kiküldés:   ${when(e.scheduled_at)} (helyi idő)`] : []),
         ...(e.events?.length ? ['', 'Történet:', ...e.events.map((v) => `  ${when(v.at)}  ${word(EVENTS, v.status)}${v.reason ? `: ${clean(v.reason)}` : ''}`)] : []),
         ...(e.text ? ['', 'Szöveg:', ...block(e.text)] : []),
         ...(e.html ? ['', `HTML: ${whole(e.html.length)} karakter, a teljes tartalom: --json`] : []),
@@ -243,13 +246,13 @@ function registerDomains(mailer: Command, opts: HttpOptions): void {
       return answer(cmd, opts, () => get<MailerDomain>(path, opts), domainLines)
     })
 
-  domains.command('verify <id>').description('A DNS-rekordok ellenőrzése most')
+  domains.command('verify <id>').description('A DNS-rekordok ellenőrzésének indítása')
     .action((id: string, _o: object, cmd: Command) => {
       const path = idPath('domains', id, cmd)
       return answer(cmd, opts, async () => {
         await post<unknown>(`${path}/verify`, {}, opts)
         return get<MailerDomain>(path, opts)
-      }, domainLines)
+      }, (d) => [...domainLines(d), ...(d.status === 'verified' ? [] : ['', `Az ellenőrzés a háttérben fut. Nézd meg egy perc múlva: haszno mailer domains get ${clean(d.id)}`])])
     })
 
   domains.command('delete <id>').description('Domain törlése; megkérdez, kérdés nélkül: --yes').option('--yes', 'törlés kérdés nélkül')
@@ -288,7 +291,16 @@ function registerWebhooks(mailer: Command, opts: HttpOptions): void {
   webhooks.command('test <id>').description('Próbahívás a webhook címére')
     .action((id: string, _o: object, cmd: Command) => {
       const path = idPath('webhooks', id, cmd)
-      return answer(cmd, opts, () => post<unknown>(`${path}/test`, {}, opts), () => ['A próbahívás elindult.', `Az eredménye: haszno api get ${path}/calls`])
+      return answer(cmd, opts, () => post<unknown>(`${path}/test`, {}, opts), () => ['A próbahívás elindult.', `Az eredménye: haszno mailer webhooks calls ${id}`])
+    })
+
+  webhooks.command('calls <id>').description('A webhook utolsó hívásai és a szervered válaszai')
+    .action((id: string, _o: object, cmd: Command) => {
+      const path = idPath('webhooks', id, cmd, '/calls')
+      return answer(cmd, opts, () => get<{ data: WebhookCall[] }>(path, opts), ({ data }) => (data.length
+        ? table(['Idő', 'Esemény', 'Állapot', 'Próbálkozás', 'HTTP-válasz'], data.map((call) => [
+          when(call.created_at), clean(call.type), clean(call.status), String(call.attempt), call.response_status == null ? '–' : String(call.response_status),
+        ])) : ['Még nem hívtuk ezt a webhookot.']))
     })
 
   webhooks.command('delete <id>').description('Webhook törlése; megkérdez, kérdés nélkül: --yes').option('--yes', 'törlés kérdés nélkül')
@@ -332,7 +344,7 @@ export function registerMailerCommands(program: Command, opts: HttpOptions): voi
         }
       }
       if (json) return printJson({ RESEND_BASE_URL: url, written: o.write ?? null, api_key: { variable: 'RESEND_API_KEY', where: KEYS_PAGE } })
-      const key = `RESEND_API_KEY: a Haszno API-kulcsod (nem a Resend kulcsa). Itt készíts egyet a Mailer területhez: ${KEYS_PAGE}`
+      const key = `RESEND_API_KEY: a Haszno API-kulcsod (nem a Resend kulcsa). Itt készíts egyet a Haszno Mail területhez: ${KEYS_PAGE}`
       // The printed form is itself a valid .env fragment.
       printLines(o.write === undefined ? [`RESEND_BASE_URL=${url}`, `# ${key}`] : [`Beírva ide: ${o.write}`, `RESEND_BASE_URL=${url}`, key])
     })

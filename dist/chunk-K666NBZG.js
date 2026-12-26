@@ -7,7 +7,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-HZ55EMGF.js";
+} from "./chunk-6NUYXOCO.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -375,6 +375,7 @@ var ownCode = (err) => {
 function apiHint(status, code, context, message = "", retryAfterMs) {
   if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code];
   if (status === 402 && code === "credit_limit") return "Az egyenleget itt t\xF6ltheted fel: https://haszno.com/app/api-egyenleg";
+  if (code === "sending_paused") return "A lev\xE9lk\xFCld\xE9s \xE1llapota: haszno mailer status";
   if (code === "idempotency_in_progress") return void 0;
   if (code && DAILY_LIMIT_CODES.includes(code)) {
     const when = retryAfterMs === void 0 ? "UTC \xE9jf\xE9lkor" : `ekkor (helyi id\u0151): ${localDateTime(new Date(Date.now() + retryAfterMs))}`;
@@ -434,7 +435,9 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
   const api = err instanceof HasznoApiError ? err : void 0;
   const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
   const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
-  const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint)) ?? OWN_HINTS[ownCode(err) ?? code ?? ""] ?? (err instanceof NetworkError ? "Ellen\u0151rizd az internetkapcsolatot \xE9s a c\xEDmet (--api-url, HASZNO_API_URL): haszno account doctor" : void 0);
+  const ownHint = fallbackHint && redact(fallbackHint);
+  const statusHint = api && apiHint(api.status, apiCode, context, message, api.retryAfterMs);
+  const hint = (api?.mayHaveRun && statusHint && ownHint ? `${statusHint} ${ownHint}` : statusHint ?? ownHint) ?? OWN_HINTS[ownCode(err) ?? code ?? ""] ?? (err instanceof NetworkError ? "Ellen\u0151rizd az internetkapcsolatot \xE9s a c\xEDmet (--api-url, HASZNO_API_URL): haszno account doctor" : void 0);
   const link = docsUrl(api?.docs ?? docs);
   const docsLink = link && redact(link);
   if (json) {
@@ -2013,7 +2016,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-UJLEBXJS.js");
+    const { runAdsMcp } = await import("./ads-mcp-ZG45NEGW.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2084,4 +2087,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-BMGUBIKR.js.map
+//# sourceMappingURL=chunk-K666NBZG.js.map

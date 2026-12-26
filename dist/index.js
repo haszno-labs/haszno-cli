@@ -19,7 +19,7 @@ import {
   searchCommands,
   shellQuote,
   writeCliError
-} from "./chunk-BMGUBIKR.js";
+} from "./chunk-K666NBZG.js";
 import {
   CLI_VERSION,
   CodedError,
@@ -43,7 +43,7 @@ import {
   retryAfterMs,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-HZ55EMGF.js";
+} from "./chunk-6NUYXOCO.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -4683,7 +4683,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-RAGND33R.js");
+        const { post: httpPost } = await import("./http-IZMJ5GXJ.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -4787,12 +4787,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
-    const { isShopToken: isShopToken2 } = await import("./http-RAGND33R.js");
+    const { isShopToken: isShopToken2 } = await import("./http-IZMJ5GXJ.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-RAGND33R.js");
+        const { get: httpGet } = await import("./http-IZMJ5GXJ.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson4(me);
@@ -4970,7 +4970,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-RAGND33R.js");
+      const { get: httpGet } = await import("./http-IZMJ5GXJ.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(me);
@@ -5169,7 +5169,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-RAGND33R.js");
+      const { get: httpGet } = await import("./http-IZMJ5GXJ.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(items);
@@ -5212,7 +5212,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-RAGND33R.js");
+      const { del: httpDel } = await import("./http-IZMJ5GXJ.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson4(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -13020,9 +13020,11 @@ function statusLines(o) {
   if (!o.ready) return ["A Haszno Mailer most nem \xE9rhet\u0151 el. Pr\xF3b\xE1ld k\xE9s\u0151bb."];
   return [
     `Haszno Mailer: ${o.active ? "bekapcsolva" : "m\xE9g nem haszn\xE1lod, az els\u0151 domainnel bekapcsol"}`,
+    ...o.sending && o.sending !== "ok" ? [`A lev\xE9lk\xFCld\xE9s most \xC1LL, egyetlen lev\xE9l sem megy ki.${o.sending_message ? ` ${clean(o.sending_message)}` : ""}`] : [],
     `Domainek:   ${d.total}, ebb\u0151l k\xFCld\xE9sre k\xE9sz: ${d.verified}`,
     `E h\xF3napban: ${whole(u.month_recipients)} c\xEDmzett, az ingyenes ${whole(u.free_per_month)} c\xEDmzettb\u0151l maradt ${whole(u.free_left)}`,
     `Ma:         ${whole(u.today_recipients)} c\xEDmzett (naponta legfeljebb ${whole(u.free_per_day)} ingyenes)`,
+    ...o.new_sender_per_day == null ? [] : [`\xDAj felad\xF3:  egyel\u0151re naponta legfeljebb ${whole(o.new_sender_per_day)} c\xEDmzettnek k\xFCldhetsz; ez a keret az els\u0151 k\xE9t h\xE9tben n\u0151`],
     `Egyenleg:   ${whole(o.balance_credits)} kredit; e h\xF3napban a Mailer ${whole(u.credits_this_month)} kreditet haszn\xE1lt (az ingyenes felett ${whole(o.credits_per_recipient)} kredit c\xEDmzettenk\xE9nt)`,
     ...d.total ? [] : ["", "Els\u0151 l\xE9p\xE9s: haszno mailer domains add <domain>"]
   ];
@@ -13109,7 +13111,7 @@ Elk\xFCld\xF6d?`, json)) return;
       `Azonos\xEDt\xF3: ${clean(id)}`,
       `Mi lett vele: haszno mailer emails get ${clean(id)}`
     ], (error) => {
-      if (error instanceof HasznoApiError && error.status < 500 && error.code !== "idempotency_in_progress") return void 0;
+      if (error instanceof HasznoApiError && !error.mayHaveRun && error.status < 500 && error.code !== "idempotency_in_progress") return void 0;
       return `Hogy biztosan ne menjen ki k\xE9tszer, 24 \xF3r\xE1n bel\xFCl futtasd \xFAjra ugyanezt ezzel: --idempotency-key ${idempotencyKey}`;
     });
   });
@@ -13139,6 +13141,7 @@ function registerEmails(mailer, opts) {
       `C\xEDmzett:    ${e.to.map(clean).join(", ")}`,
       `T\xE1rgy:      ${clean(e.subject)}`,
       `L\xE9trehozva: ${when(e.created_at)}`,
+      ...e.scheduled_at ? [`Kik\xFCld\xE9s:   ${when(e.scheduled_at)} (helyi id\u0151)`] : [],
       ...e.events?.length ? ["", "T\xF6rt\xE9net:", ...e.events.map((v) => `  ${when(v.at)}  ${word(EVENTS, v.status)}${v.reason ? `: ${clean(v.reason)}` : ""}`)] : [],
       ...e.text ? ["", "Sz\xF6veg:", ...block(e.text)] : [],
       ...e.html ? ["", `HTML: ${whole(e.html.length)} karakter, a teljes tartalom: --json`] : []
@@ -13162,12 +13165,12 @@ function registerDomains(mailer, opts) {
     const path2 = idPath("domains", id, cmd);
     return answer(cmd, opts, () => get(path2, opts), domainLines);
   });
-  domains.command("verify <id>").description("A DNS-rekordok ellen\u0151rz\xE9se most").action((id, _o, cmd) => {
+  domains.command("verify <id>").description("A DNS-rekordok ellen\u0151rz\xE9s\xE9nek ind\xEDt\xE1sa").action((id, _o, cmd) => {
     const path2 = idPath("domains", id, cmd);
     return answer(cmd, opts, async () => {
       await post(`${path2}/verify`, {}, opts);
       return get(path2, opts);
-    }, domainLines);
+    }, (d) => [...domainLines(d), ...d.status === "verified" ? [] : ["", `Az ellen\u0151rz\xE9s a h\xE1tt\xE9rben fut. N\xE9zd meg egy perc m\xFAlva: haszno mailer domains get ${clean(d.id)}`]]);
   });
   domains.command("delete <id>").description("Domain t\xF6rl\xE9se; megk\xE9rdez, k\xE9rd\xE9s n\xE9lk\xFCl: --yes").option("--yes", "t\xF6rl\xE9s k\xE9rd\xE9s n\xE9lk\xFCl").action(async (id, o, cmd) => {
     const path2 = idPath("domains", id, cmd);
@@ -13201,7 +13204,17 @@ function registerWebhooks(mailer, opts) {
   });
   webhooks.command("test <id>").description("Pr\xF3bah\xEDv\xE1s a webhook c\xEDm\xE9re").action((id, _o, cmd) => {
     const path2 = idPath("webhooks", id, cmd);
-    return answer(cmd, opts, () => post(`${path2}/test`, {}, opts), () => ["A pr\xF3bah\xEDv\xE1s elindult.", `Az eredm\xE9nye: haszno api get ${path2}/calls`]);
+    return answer(cmd, opts, () => post(`${path2}/test`, {}, opts), () => ["A pr\xF3bah\xEDv\xE1s elindult.", `Az eredm\xE9nye: haszno mailer webhooks calls ${id}`]);
+  });
+  webhooks.command("calls <id>").description("A webhook utols\xF3 h\xEDv\xE1sai \xE9s a szervered v\xE1laszai").action((id, _o, cmd) => {
+    const path2 = idPath("webhooks", id, cmd, "/calls");
+    return answer(cmd, opts, () => get(path2, opts), ({ data }) => data.length ? table(["Id\u0151", "Esem\xE9ny", "\xC1llapot", "Pr\xF3b\xE1lkoz\xE1s", "HTTP-v\xE1lasz"], data.map((call) => [
+      when(call.created_at),
+      clean(call.type),
+      clean(call.status),
+      String(call.attempt),
+      call.response_status == null ? "\u2013" : String(call.response_status)
+    ])) : ["M\xE9g nem h\xEDvtuk ezt a webhookot."]);
   });
   webhooks.command("delete <id>").description("Webhook t\xF6rl\xE9se; megk\xE9rdez, k\xE9rd\xE9s n\xE9lk\xFCl: --yes").option("--yes", "t\xF6rl\xE9s k\xE9rd\xE9s n\xE9lk\xFCl").action(async (id, o, cmd) => {
     const path2 = idPath("webhooks", id, cmd);
@@ -13233,7 +13246,7 @@ function registerMailerCommands(program2, opts) {
       }
     }
     if (json) return printJson3({ RESEND_BASE_URL: url, written: o.write ?? null, api_key: { variable: "RESEND_API_KEY", where: KEYS_PAGE } });
-    const key = `RESEND_API_KEY: a Haszno API-kulcsod (nem a Resend kulcsa). Itt k\xE9sz\xEDts egyet a Mailer ter\xFClethez: ${KEYS_PAGE}`;
+    const key = `RESEND_API_KEY: a Haszno API-kulcsod (nem a Resend kulcsa). Itt k\xE9sz\xEDts egyet a Haszno Mail ter\xFClethez: ${KEYS_PAGE}`;
     printLines(o.write === void 0 ? [`RESEND_BASE_URL=${url}`, `# ${key}`] : [`Be\xEDrva ide: ${o.write}`, `RESEND_BASE_URL=${url}`, key]);
   });
 }

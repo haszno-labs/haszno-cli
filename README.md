@@ -166,7 +166,7 @@ An alternative to Resend, with the same request format. In a project that uses t
 
 ```bash
 haszno mailer env --write .env                  # sets RESEND_BASE_URL and leaves the other lines alone
-# RESEND_API_KEY: your Haszno API key (Mailer area), from https://haszno.com/app/api-kulcsok; the CLI never prints it
+# RESEND_API_KEY: your Haszno API key (Haszno Mail area), from https://haszno.com/app/api-kulcsok; the CLI never prints it
 ```
 
 From the terminal:
@@ -174,11 +174,11 @@ From the terminal:
 ```bash
 haszno mailer status                            # domains, usage this month, prepaid balance
 haszno mailer domains add bolt.hu               # prints the DNS records to set
-haszno mailer domains verify <id>               # checks them now; also: list, get <id>, delete <id>
+haszno mailer domains verify <id>               # starts the check, done in about a minute; also: list, get <id>, delete <id>
 haszno mailer send --from "Bolt <info@bolt.hu>" --to anna@pelda.hu --subject "Hi" --text @letter.txt   # shows the letter and asks
 haszno mailer send … --html @letter.html --attach invoice.pdf --at 2027-01-15T09:00 --yes              # scheduled, without asking
 haszno mailer emails list [--page 2]            # also: get <id>, cancel <id>, reschedule <id> --at <time>
-haszno mailer webhooks add https://bolt.hu/hook --events email.delivered,email.bounced   # also: list, test <id>, delete <id>
+haszno mailer webhooks add https://bolt.hu/hook --events email.delivered,email.bounced   # also: list, test <id>, calls <id>, delete <id>
 haszno mailer stats --days 30
 ```
 

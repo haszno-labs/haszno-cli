@@ -4,7 +4,7 @@ import { basename } from 'node:path'
 import { failCli } from './cli-error.js'
 
 export interface MailerEmail { id: string; from: string; to: string[]; subject: string; created_at: string; last_event: string }
-export interface EmailDetail extends MailerEmail { html?: string | null; text?: string | null; events?: { status: string; at: string; reason?: string | null }[] }
+export interface EmailDetail extends MailerEmail { html?: string | null; text?: string | null; scheduled_at?: string | null; events?: { status: string; at: string; reason?: string | null }[] }
 export interface DnsRecord { record: string; type: string; name: string; value: string; priority?: number | null; status: string; recommended?: boolean }
 export interface MailerDomain { id: string; name: string; status: string; created_at?: string; records?: DnsRecord[] }
 export interface MailerWebhook {
@@ -14,10 +14,15 @@ export interface MailerWebhook {
 }
 export interface MailerOverview {
   active: boolean; ready: boolean; base_url?: string
+  /** Not "ok": nothing goes out, and the message says why. An older server leaves these out. */
+  sending?: string; sending_message?: string | null
+  /** Recipients a day while the sender is new. */
+  new_sender_per_day?: number | null
   domains: { total: number; verified: number }
   usage: { month_recipients: number; free_per_month: number; free_left: number; today_recipients: number; free_per_day: number; credits_this_month: number }
   balance_credits: number; credits_per_recipient: number
 }
+export interface WebhookCall { id: string; type: string; status: string; attempt: number; response_status: number | null; created_at: string }
 export interface StatCounts { sent: number; delivered: number; opened: number; clicked: number; bounced: number; complained: number }
 export interface MailerStats { days: number; totals: StatCounts; series: (StatCounts & { date: string })[] }
 
