@@ -3,11 +3,15 @@
  *
  *   haszno google guide        — the guide an AI agent follows (GET /api/agent/google-guide)
  *   haszno google check <url>  — what Google can read on one public page (GET /api/agent/google-page-check)
+ *   haszno google topic <domain> — where any company's site stands in its own topic, and who leads it (tool haszno_site_topic)
  */
 import { Option, type Command } from 'commander'
-import { stripVTControlCharacters } from 'node:util'
 import { failCli } from '../client/cli-error.js'
+import { CodedError, HasznoApiError, NetworkError } from '../client/error.js'
 import { get, type HttpOptions } from '../client/http.js'
+import { McpToolError } from '../client/mcp.js'
+import { mcpJson } from '../client/mcp-json.js'
+import { answer, clean, cut, table } from '../client/text.js'
 
 interface PageCheck {
   finalUrl: string
@@ -20,12 +24,64 @@ interface PageCheck {
   problems: Array<{ severity: string; message: string }>
 }
 
-const SEVERITY: Record<string, string> = { high: 'SÚLYOS', medium: 'KÖZEPES', low: 'KISEBB' }
+interface Topic {
+  domain: string; measured: boolean; partial?: boolean; report: string
+  source?: string
+  searches?: { query: string; place: number | null; checkedResults: number; leaders: string[] }[]
+  topicShares?: { domain: string; sharePct: number; ownSite?: boolean }[]
+  topic?: string; answers?: { assistant: string; namesTheSite: boolean; answer: string | null }[]
+}
 
-/** Page texts come from other people's sites: no control characters may reach the terminal. */
-const clean = (value: unknown) => typeof value === 'string'
-  ? stripVTControlCharacters(value).replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()
-  : ''
+/** The server reads the site and measures its searches. */
+const TOPIC_MS = 150_000
+
+const MAY_HAVE_COUNTED = 'Ez a próba már számíthatott a napi keretbe. Várj pár percet, mielőtt megismétled: a kész mérést a szerver megőrzi, és az nem számít bele újra.'
+
+async function siteTopic(domain: string, part: string, opts: HttpOptions): Promise<Topic> {
+  try {
+    return await mcpJson<Topic>('haszno_site_topic', { domain, part }, { timeoutMs: TOPIC_MS, ...opts })
+  } catch (error) {
+    // The server offers it only to a key that may write, although nothing changes on the site.
+    if (error instanceof McpToolError && /Tool haszno_site_topic (?:not found|disabled)/.test(error.message)) {
+      throw new HasznoApiError(403, 'Ehhez a méréshez írási (write) jogú kulcs kell. Ez a kulcs csak olvashat.', 'forbidden')
+    }
+    if (error instanceof HasznoApiError && error.status === 429 && /tomorrow|holnap/i.test(error.message)) {
+      throw new HasznoApiError(429, 'A témamérések mai kerete elfogyott (a tiéd vagy a mindenkié közös). Próbáld újra holnap.', 'daily_limit')
+    }
+    if (error instanceof HasznoApiError && error.status >= 500) {
+      throw new HasznoApiError(error.status, `${error.message} ${MAY_HAVE_COUNTED}`, error.code, error.requestId, error.docs)
+    }
+    throw error
+  }
+}
+
+/** The answer was lost on the way; the measurement may have run. */
+const topicHint = (error: unknown) => (error instanceof NetworkError || (error instanceof CodedError && error.code === 'invalid_response')
+  ? `${MAY_HAVE_COUNTED} Ha a szerver egyáltalán nem érhető el: haszno account doctor` : undefined)
+
+function topicLines(t: Topic): string[] {
+  const report = `Teljes jelentés: ${clean(t.report)}`
+  if (!t.measured) return [`${clean(t.domain)}: most nem sikerült megmérni. Ez nem jelenti azt, hogy nincs a találatok között.`, report]
+  const partial = t.partial ? ['A mérés nem teljes: egy része nem sikerült.'] : []
+  if (t.answers) {
+    return [
+      `${clean(t.domain)}: kit ajánlanak az AI-asszisztensek ebben a témában? (${clean(t.topic)})`, '',
+      ...t.answers.flatMap((a) => [`${clean(a.assistant)}: ${a.namesTheSite ? 'megnevezi az oldalt' : 'nem nevezi meg az oldalt'}`, `    ${cut(clean(a.answer) || '–', 400)}`]), '', ...partial, report,
+    ]
+  }
+  const google = t.source === 'Google'
+  return [
+    `${clean(t.domain)} a saját témájában, forrás: ${clean(t.source)}`,
+    ...(google ? [] : ['Ezek a Haszno saját webshop-indexének helyei, nem Google-helyezések.']), '',
+    ...table(['Keresés', 'Helyezés', 'Az élen'], (t.searches ?? []).map((s) => [
+      cut(clean(s.query), 50), s.place === null ? `nincs az első ${s.checkedResults} között` : `${s.place}.`, s.leaders.slice(0, 3).map(clean).join(', ') || '–',
+    ])), '',
+    ...(t.topicShares?.length ? ['Kié a téma (becsült részesedés a kattintásokból)', ...t.topicShares.slice(0, 8).map((s) => `  ${s.sharePct}%  ${clean(s.domain)}${s.ownSite ? '  ← ez az oldal' : ''}`), ''] : []),
+    ...partial, report,
+  ]
+}
+
+const SEVERITY: Record<string, string> = { high: 'SÚLYOS', medium: 'KÖZEPES', low: 'KISEBB' }
 
 export function registerGoogleCommands(program: Command, httpOpts: HttpOptions): void {
   const google = program.command('google').description('A boltod Google-helyezésének javítása: útmutató és oldalellenőrzés')
@@ -75,5 +131,14 @@ export function registerGoogleCommands(program: Command, httpOpts: HttpOptions):
       } catch (error) {
         failCli(error, 1, { json })
       }
+    })
+
+  google.command('topic <domain>')
+    .description('Hol áll egy honlap a saját témájában, és kik vezetik? Bármilyen cég oldalára, nem csak webshopra. Akár két perc, napi keret van rá; írási (write) jogú kulcs kell hozzá')
+    .addOption(new Option('--part <rész>', 'google = helyezések és vezetők, ai = kit ajánlanak az AI-asszisztensek').choices(['google', 'ai']).default('google'))
+    .action(async (value: string, o: { part: string }, cmd: Command) => {
+      const domain = value.trim().replace(/^https?:\/\//i, '').replace(/[/?#].*$/, '').toLowerCase()
+      if (!/^[^\s.]+(?:\.[^\s.]+)+$/.test(domain)) failCli(`Érvénytelen domain: "${value}". Például: haszno google topic pelda.hu`, 2)
+      await answer(cmd, httpOpts, () => siteTopic(domain, o.part, httpOpts), topicLines, topicHint)
     })
 }

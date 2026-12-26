@@ -98,19 +98,42 @@ A `--csv` nem használható a `--json` vagy a `--fields` mellett. Az `= + - @` j
 ## Minden boltod, termékszövegek, utánrendelés
 
 ```bash
+haszno today                                    # az öt legsürgősebb teendő az összes boltodból, a folytató paranccsal vagy oldallal
+haszno approvals                                # mi vár a döntésedre (ügynökök kérései, árak, rendelések), linkkel; dönteni a weboldalon lehet
 haszno stores [--period 7|30|90|365]            # minden bekötött bolt: rendelések az előző időszakhoz mérve, bevétel, Google-helyezések, teendők
 haszno stores show 3                            # egy bolt: forgalom, legkelendőbb termékek, minden mért keresés
+haszno stores diagnose [3] [--period 7|30]      # miért változott a forgalom: a tények, mit jelenthetnek, és mit nem sikerült megnézni
 haszno stores texts list 3 --band bad --sort score-asc     # termékek SEO-pontszámmal (--q, --page)
 haszno stores texts show 3 17                   # az élő szövegek, mi javítható, és a textsVersion
 haszno stores texts save 3 17 --seo-title "…" --description @uj.txt        # csak előnézet
 haszno stores texts save 3 17 --seo-title "…" --description @uj.txt --texts-version <v> --yes    # mentés az élő boltba
+haszno stores texts bulk preview 3 szovegek.json   # akár 50 termék új szövegei: csak előnézet, kiír egy operationId-t
+haszno stores texts bulk save 3 <operationId> [--yes]     # pontosan az előnézet szövegeit menti (van még: bulk status, bulk undo)
 haszno restock [--list reorder|soon|dont|low-data] [--limit 20]            # mi fogy ki, és mennyit rendelj
 haszno restock orders [--status draft]          # a beszerzéseid
 haszno restock draft p12=40 p15 [--yes]         # beszerzési piszkozat beszállítónként; a beszállítónak nem megy ki semmi
 haszno orders late [--all]                      # továbbított rendelések, amelyeket a beszállító nem adott fel időben
+haszno returns [--status pending]               # visszaküldési és elállási kérések; dönteni a weboldalon lehet
+haszno reviews [--status pending] [--max-rating 2]         # mit írtak a vevők a termékeidről
+haszno google topic pelda.hu [--part google|ai]            # bármilyen cég oldala: hol áll a saját témájában, és kik vezetik (akár 2 perc, napi keret)
 ```
 
-Mindegyik tud `--json` kimenetet, és bolt-tokent (`haszno_…`) kér; a `texts save` (az előnézet is) és a `draft --yes` írási jogút.
+A termékszövegek bekötött Medusa-, WooCommerce- és Shopify-boltnál működnek. A `bulk preview` fájlja egy lista (vagy `{"items": [...]}`):
+
+```json
+[{ "productId": 17, "textsVersion": "<a texts show --json kimenetéből>", "seoTitle": "…", "description": "…", "seoDescription": null }]
+```
+
+A `null` törli a SEO-szöveget. Az előnézet 24 óráig érvényes. A `bulk save --yes` biztonságosan ismételhető: elveszett válasz után ugyanazzal
+az operationId-vel kérdez újra, és egy terméket sem ment kétszer. 1-es kilépési kóddal végződik, amíg valami hátravan vagy elutasították (a
+JSON-válasz ekkor is a kimeneten van). A hosszú leírásokat az előnézet előtt egészben beolvassa; ha ez nem sikerül, a kimenet megnevezi a termékeket (`cutTexts`,
+`"incomplete": true`), és az előnézet 1-es kilépési kóddal végződik (`texts_incomplete`): ne hagyd jóvá, nézd meg újra. A `bulk undo` előnézetet készít a lecserélt szövegek visszaállításához; az új operationId-vel mentheted.
+A `today` és a `stores diagnose` kiírja, mit nem sikerült beolvasni: az ismeretlen, nem pedig rendben lévő. A `google topic` kiírja a forrását:
+a Haszno-index helyei nem Google-helyezések. Az új témamérésnek napi kerete van, a tiéd és egy mindenkié közös (`daily_limit`: próbáld
+holnap); az utóbbi napok mérését újra felhasználja, az nem számít bele. A parancsot egyszer küldi el: elveszett válasz után az a próba már
+számíthatott a keretbe, ezért várj pár percet az ismétlés előtt.
+
+Mindegyik tud `--json` kimenetet, és bolt-tokent (`haszno_…`) kér; a `texts save`, a `texts bulk` (az előnézetük is), a `google topic` és a `draft --yes` írási jogút.
 A hiányzó bevétel és a soha nem mért helyezés nem 0-ként jelenik meg; a 0. helyezés azt jelenti: mértük, de nincs a találatok
 között. Az ismeretlen figyelmeztető kód változatlanul látszik. A `save` nem ment (`texts_changed`, 1-es kilépési kód), ha a
 termék a beolvasás óta megváltozott a boltban. A `restock` tokennel nem tartalmazza a bekötött boltok saját eladásait.
@@ -201,7 +224,7 @@ triggerek `feed_import`, `market_price`, `manual`; mezők `stock`, `marginPct`, 
 
 ## Hibák és újrapróbálás
 
-A `GET` kéréseket hálózati hiba, időtúllépés, `5xx` és `429` után a CLI megismétli. Írást csak `429` után küld újra
+A `GET` kéréseket hálózati hiba, időtúllépés, `5xx` és `429` után a CLI megismétli; a Haszno MCP-szerverén át olvasó parancsokat is, időtúllépés után viszont nem. Írást csak `429` után küld újra
 (a szerver ilyenkor elutasította; a `Retry-After` értéket legfeljebb 10 mp-ig várja ki). Ha egy írás hálózati hibával,
 időtúllépéssel vagy `5xx`-szel végződik, az eredménye bizonytalan: ismétlés előtt olvasással ellenőrizd. A `data check`
 `Idempotency-Key`-t küld, ezért biztonságosan ismételhető. Az elfogyott napi keret miatti `429`-et (`credit_limit`,
@@ -420,7 +443,7 @@ A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitá
 | Kilépési kód | Jelentés |
 |---|---|
 | 0 | Kész, előnézet, vagy a megerősítő kérdésre adott „nem” |
-| 1 | API-hiba, nincs kapcsolat (`network_error`), `--yes` nélküli írás terminál nélkül, amikor nincs kit megkérdezni (`confirmation_required`; néhány régebbi parancsnál 2), a tulajdonosra váró írás (`approval_pending`), vagy értelmezhetetlen parancssor (ismeretlen parancs vagy kapcsoló, hiányzó kötelező argumentum) |
+| 1 | API-hiba, nincs kapcsolat (`network_error`), nem JSON a válasz (`invalid_response`), nincs bejelentkezés (`unauthenticated`) vagy nem megfelelő fajtájú a kulcs (`shop_token_required`, `session_required`), `--yes` nélküli írás terminál nélkül, amikor nincs kit megkérdezni (`confirmation_required`; néhány régebbi parancsnál 2), a tulajdonosra váró írás (`approval_pending`), vagy értelmezhetetlen parancssor (ismeretlen parancs vagy kapcsoló, hiányzó kötelező argumentum) |
 | 2 | A parancs nem fogadja el a megadott értéket (`invalid_input`); semmi nem ment el |
 
 Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25000`, nem `25.000` vagy `25 000 Ft`.
@@ -448,9 +471,14 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno feeds import-supplier ...` | hagyományos | Szállítói feed import |
 | `haszno ideas list` | hagyományos | AI termékötletek |
 | `haszno orders list` | mindkét | Rendelések |
+| `haszno today`, `haszno approvals` | bolt-token | Mai teendők; mi vár a tulajdonos döntésére |
+| `haszno returns`, `haszno reviews` | bolt-token | Visszaküldések; termékértékelések (csak olvasás) |
+| `haszno google topic <domain>` | bolt-token (write) | Hol áll egy oldal a saját témájában |
 | `haszno orders late` | bolt-token | Határidőre fel nem adott rendelések |
 | `haszno stores`, `haszno stores show <id>` | bolt-token | A bekötött boltok áttekintése, vagy egy bolt |
 | `haszno stores texts list\|show\|save` | bolt-token (save: write, az előnézethez is) | Termékszövegek SEO-pontszámmal; a `save` `--yes` nélkül csak előnézet |
+| `haszno stores diagnose [id]` | bolt-token | Tények egy bolt forgalmának változásához |
+| `haszno stores texts bulk preview\|save\|status\|undo` | bolt-token (write, a status: read) | Akár 50 termék szövegei; csak `--yes` kapcsolóval ment |
 | `haszno restock`, `haszno restock orders` | bolt-token | Mit rendelj utána; beszerzések |
 | `haszno restock draft <id[=db]...>` | bolt-token (write) | Beszerzési piszkozat; `--yes` nélkül csak előnézet |
 | `haszno booking status` | bolt-token | Foglalási ellenőrzőlista + következő lépés |

@@ -19,8 +19,9 @@ import { declined, exitCli, failCli, redactSecrets } from '../client/cli-error.j
 import { HasznoApiError } from '../client/error.js'
 import { stripVTControlCharacters } from 'node:util'
 import { Command } from 'commander'
-import type { HttpOptions } from '../client/http.js'
-import { mcpJson } from '../client/mcp-json.js'
+import { resolveConnection } from '../client/config.js'
+import { type HttpOptions, isShopToken } from '../client/http.js'
+import { mcpJson, mcpJsonBlocks } from '../client/mcp-json.js'
 import { parseWhole } from '../client/numbers.js'
 import { clean, printJson, printLines, requireLogin, table } from '../client/text.js'
 import { localDateTime } from '../client/time.js'
@@ -54,6 +55,11 @@ function statusEmoji(status: Order['status']): string {
       return '🚚'
     case 'error':
       return '❌'
+    case 'pending_approval':
+      return '⏳'
+    case 'cancelled':
+    case 'rejected':
+      return '🚫'
     default:
       return '?'
   }
@@ -208,6 +214,32 @@ interface DelayAlert {
   resolved: boolean; reroutedSupplierId: number | null
 }
 
+/** The rows are the first text block; a second one tells where the next page starts. */
+async function loadAlerts(status: 'all' | 'open', opts: HttpOptions): Promise<DelayAlert[]> {
+  const alerts = new Map<number, DelayAlert>()
+  let page = {}
+  for (let calls = 0; calls < 25; calls++) {
+    const { data, info } = await mcpJsonBlocks<DelayAlert[], { next?: { arguments?: { offset?: number } } }>('haszno_list_dispatch_delay_alerts', { status, ...page }, opts)
+    for (const alert of data) alerts.set(alert.id, alert)
+    const offset = info?.next?.arguments?.offset
+    if (!data.length || typeof offset !== 'number') break
+    page = { offset }
+  }
+  return [...alerts.values()]
+}
+
+/** One order of any age (tool haszno_get_order), in the shape of the list. */
+async function loadOrder(orderId: number, opts: HttpOptions): Promise<Order | undefined> {
+  type Found = Omit<Order, 'items'> & { items: { productName: string; productSku: string; qty: number; priceGross: number }[] }
+  try {
+    const { order } = await mcpJson<{ order: Found }>('haszno_get_order', { orderId }, opts)
+    return { ...order, items: order.items.map((i) => ({ orderId, name: i.productName, sku: i.productSku, qty: i.qty, priceGross: i.priceGross })) }
+  } catch (error) {
+    if (error instanceof HasznoApiError && error.status === 404) return undefined
+    throw error
+  }
+}
+
 function lateLines(alerts: DelayAlert[], all: boolean, now: number): string[] {
   if (!alerts.length) return [all ? 'Még nem volt késő feladás.' : 'Nincs késő feladás: minden továbbított rendelésnél rendben van a határidő.']
   return [
@@ -234,13 +266,16 @@ export interface OrdersOptions {
 // ---- registration -----------------------------------------------------------
 
 type ValidStatus = Order['status']
-const VALID_STATUSES: ValidStatus[] = ['received', 'forwarded', 'shipped', 'error']
+const VALID_STATUSES: ValidStatus[] = ['received', 'pending_approval', 'forwarding', 'forwarded', 'shipped', 'completed', 'cancelled', 'rejected', 'error']
+/** The list route has no paging: this many newest orders with a shop token, or with an API key. */
+const NEWEST = [20, 50]
 
 export function registerOrdersCommands(
   program: Command,
   client: HasznoClient,
-  { watchClient = client, sleep = abortableSleep, httpOpts = {} }: OrdersOptions = {},
+  options: OrdersOptions = {},
 ): void {
+  const { watchClient = client, sleep = abortableSleep, httpOpts = {} } = options
   const orders = program
     .command('orders')
     .description('Rendelések kezelése')
@@ -263,8 +298,11 @@ export function registerOrdersCommands(
       } catch (err) {
         failCli(err)
       }
+      // A full page: an older order with this status may exist, which must not look like „none”.
+      const maybeMore = NEWEST.includes(list.length)
       if (opts.status) {
         list = list.filter((o) => o.status === opts.status)
+        if (maybeMore) process.stderr.write('Megjegyzés: csak a legutóbbi rendelések között szűrtünk. Mind: https://haszno.com/app/rendelesek\n')
       }
       if (isJsonMode(cmd)) {
         process.stdout.write(JSON.stringify(list, null, 2) + '\n')
@@ -284,7 +322,7 @@ export function registerOrdersCommands(
       let alerts: DelayAlert[]
       try {
         // The route itself opens only to a browser session; the hosted tool reads it with the key.
-        alerts = await mcpJson('haszno_list_dispatch_delay_alerts', { status: opts.all ? 'all' : 'open' }, httpOpts)
+        alerts = await loadAlerts(opts.all ? 'all' : 'open', httpOpts)
       } catch (err) {
         return failCli(err, 1, { json })
       }
@@ -320,9 +358,16 @@ export function registerOrdersCommands(
       } catch (err) {
         failCli(err)
       }
-      const order = list.find((o) => o.id === id)
+      const token = options.httpOpts && isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig).apiKey)
+      let order = list.find((o) => o.id === id)
+      try {
+        // The list ends after a few orders; a late one is often older.
+        if (!order && token) order = await loadOrder(id, httpOpts)
+      } catch (err) {
+        failCli(err)
+      }
       if (!order) {
-        failCli(`Hiba: a #${id} rendelés nem található a legutóbbi ${list.length} rendelés között.`, 1, { code: 'not_found', hint: 'A régebbi rendeléseket itt találod: https://haszno.com/app/rendelesek' })
+        failCli(token ? `Hiba: nincs #${id} rendelés ebben a boltban.` : `Hiba: a #${id} rendelés nem található a legutóbbi ${list.length} rendelés között.`, 1, token ? { code: 'not_found', hint: 'A rendeléseid: haszno orders list' } : { code: 'not_found', hint: 'A régebbi rendeléseket itt találod: https://haszno.com/app/rendelesek' })
       }
       if (isJsonMode(cmd)) {
         process.stdout.write(JSON.stringify(order, null, 2) + '\n')

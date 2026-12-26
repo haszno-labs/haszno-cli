@@ -40,6 +40,6 @@ it('reads the current shop via its authenticated MCP tool, preserving absent ord
 it('reports a missing restaurant as a JSON error on stderr and exits nonzero', async () => {
   const { out, err } = await run({ isError: true, content: [{ type: 'text', text: 'Error (404): Nincs saját étterem.' }] })
   expect(out).not.toHaveBeenCalled()
-  expect(JSON.parse(String(err.mock.calls[0]?.[0]))).toMatchObject({ error: expect.stringContaining('(404)') })
+  expect(JSON.parse(String(err.mock.calls[0]?.[0]))).toMatchObject({ error: 'Nincs saját étterem.', status: 404 })
   expect(process.exitCode).toBe(1)
 })

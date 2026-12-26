@@ -14,7 +14,7 @@
  * Writes: retried only on 429 (the server refused them); a lost answer or a 5xx may have been carried out.
  * A write with an Idempotency-Key is retried like a read. A spent daily allowance is never retried.
  */
-import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError, isReadMethod, lostWriteError, NetworkError, uncertainWrite } from './error.js'
+import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError, invalidResponse, isReadMethod, lostWriteError, NetworkError, uncertainWrite } from './error.js'
 import { type Connection, type HasznoConfig, resolveConnection } from './config.js'
 import { currentToolName } from './tool-context.js'
 import { assertSecureUrl } from './secure-url.js'
@@ -63,10 +63,10 @@ export function buildAuthHeader(conn: Connection): Record<string, string> {
 }
 
 /** Longest Retry-After the client waits for. */
-const MAX_RETRY_AFTER_MS = 10_000
+export const MAX_RETRY_AFTER_MS = 10_000
 
 /** Retry-After as seconds or an HTTP date, capped. */
-function retryAfterMs(response: Response): number | undefined {
+export function retryAfterMs(response: Response): number | undefined {
   const value = response.headers.get('retry-after')?.trim()
   if (!value) return undefined
   const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now()
@@ -171,16 +171,14 @@ export async function request<T>(
       if (!text) return undefined as unknown as T
       return JSON.parse(text) as T
     } catch (err) {
-      if (read) throw err
-      if (!repeatable || attempt >= maxRetries - 1) throw lostWriteError(err)
+      if (read && err instanceof SyntaxError) throw invalidResponse(err)
+      if (!repeatable || (!read && attempt >= maxRetries - 1)) throw lostWriteError(err)
       lastError = err
     }
   }
 
   if (lastError instanceof HasznoApiError) throw lastError
   if (!read) throw lostWriteError(lastError)
-  // A broken body is no network failure.
-  if (lastError instanceof SyntaxError) throw lastError
   throw new NetworkError(lastError, maxRetries)
 }
 

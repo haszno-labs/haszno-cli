@@ -49,6 +49,10 @@ export class CodedError extends Error {
   constructor(message: string, readonly code: string) { super(message) }
 }
 
+/** An answer that is no JSON although the server said 200: a proxy or sign-in page, or the address of another server. */
+export const invalidResponse = (cause?: unknown): CodedError =>
+  Object.assign(new CodedError('A szerver nem értelmezhető választ adott (nem JSON).', 'invalid_response'), { cause })
+
 /** A read that got no answer at all: wrong address, no internet, or the server is down. Keeps the cause's message. */
 export class NetworkError extends Error {
   readonly code = 'network_error'

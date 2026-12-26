@@ -105,20 +105,43 @@ newest orders (20 with a shop token, 50 with an API key) and warns when some may
 ## All your shops, product texts, restocking
 
 ```bash
+haszno today                                    # the five most urgent to-dos over all your shops, each with the command or page that goes on
+haszno approvals                                # what waits for your decision (agent requests, prices, orders), with links; deciding stays on the web page
 haszno stores [--period 7|30|90|365]            # every connected shop: orders vs. the previous period, revenue, Google places, what needs attention
 haszno stores show 3                            # one shop: sales, best sellers, every measured search
+haszno stores diagnose [3] [--period 7|30]      # why sales changed: the facts found, what they may mean, and what could not be checked
 haszno stores texts list 3 --band bad --sort score-asc     # products with their SEO score (--q, --page)
 haszno stores texts show 3 17                   # the live texts, what to improve, and the textsVersion
 haszno stores texts save 3 17 --seo-title "…" --description @new.txt       # preview only
 haszno stores texts save 3 17 --seo-title "…" --description @new.txt --texts-version <v> --yes   # saves to the live shop
+haszno stores texts bulk preview 3 texts.json   # new texts of up to 50 products: preview only, prints an operationId
+haszno stores texts bulk save 3 <operationId> [--yes]     # saves exactly the previewed texts (also: bulk status, bulk undo)
 haszno restock [--list reorder|soon|dont|low-data] [--limit 20]            # what runs out and how much to order
 haszno restock orders [--status draft]          # purchase orders
 haszno restock draft p12=40 p15 [--yes]         # purchase-order draft per supplier; nothing is sent to the supplier
 haszno orders late [--all]                      # forwarded orders the supplier did not dispatch in time
+haszno returns [--status pending]               # return and withdrawal requests; deciding stays on the web page
+haszno reviews [--status pending] [--max-rating 2]         # what buyers wrote about your products
+haszno google topic example.hu [--part google|ai]          # any company's site: its places in its own topic, and who leads (up to 2 minutes, daily allowance)
 ```
 
-All of these take `--json` and need a shop token (`haszno_…`), with write scope for `texts save` (the preview
-included) and `draft --yes`.
+Product texts work for connected Medusa, WooCommerce and Shopify shops. The file of `bulk preview` is a list (or `{"items": [...]}`):
+
+```json
+[{ "productId": 17, "textsVersion": "<from texts show --json>", "seoTitle": "…", "description": "…", "seoDescription": null }]
+```
+
+`null` removes an SEO text. A preview is valid for 24 hours. `bulk save --yes` is safe to repeat: after a lost answer it asks again with the
+same operationId, and no product is saved twice. It ends with exit code 1 while something is left or was refused (the JSON answer is still on
+stdout). Long descriptions are read whole before you see a preview; if that fails, the output names the products (`cutTexts`,
+`"incomplete": true`), and the preview ends with exit code 1 (`texts_incomplete`): do not approve it, look at it again. `bulk undo` makes a preview that puts the replaced texts back; save it with the new operationId.
+`today` and `stores diagnose` name what they could not read: that is unknown, not fine. `google topic` tells its source; places in the
+Haszno index are not Google rankings. New topic measurements have a daily allowance, yours and one shared by everyone (`daily_limit`:
+try again tomorrow); a measurement of the last days is reused and does not count. The command is sent once: after a lost answer that try
+may already have used the allowance, so wait a few minutes before you repeat it.
+
+All of these take `--json` and need a shop token (`haszno_…`), with write scope for `texts save` and `texts bulk` (their previews
+included), `google topic` and `draft --yes`.
 Missing revenue or a place that was never measured is shown as such, never as 0; place 0 means "measured, not found".
 An attention code this version has no text for is printed as it is. `save` refuses (`texts_changed`, exit code 1) when the
 product changed in the shop since it was read. `restock` with a token does not include the connected shops' own sales.
@@ -127,7 +150,7 @@ A long list is read page by page. What still does not fit (a very long list or p
 
 ## Errors and retries
 
-`GET` requests are repeated after network errors, timeouts, `5xx` and `429`. A write is repeated only after `429`
+`GET` requests are repeated after network errors, timeouts, `5xx` and `429`; reads through the hosted MCP server too, except after a timeout. A write is repeated only after `429`
 (the server refused it; `Retry-After` is honoured up to 10 s). After a network error, timeout or `5xx` on a write
 the outcome is uncertain: read the current state before sending it again. `data check` sends an `Idempotency-Key`, so it
 is repeated safely. A `429` for a spent daily allowance (`credit_limit`, `daily_spend_cap`) is not repeated: the message
@@ -479,9 +502,14 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno feeds import-supplier ...` | legacy | Import supplier feed |
 | `haszno ideas list` | legacy | AI product ideas |
 | `haszno orders list` | both | List orders |
+| `haszno today`, `haszno approvals` | shop token | What to do today; what waits for the owner |
+| `haszno returns`, `haszno reviews` | shop token | Return requests; product reviews (read only) |
+| `haszno google topic <domain>` | shop token (write) | Where a site stands in its own topic |
 | `haszno orders late` | shop token | Orders the supplier did not dispatch in time |
 | `haszno stores`, `haszno stores show <id>` | shop token | Overview of the connected shops, or one shop |
 | `haszno stores texts list\|show\|save` | shop token (save: write, also for the preview) | Product texts with SEO scores; `save` previews without `--yes` |
+| `haszno stores diagnose [id]` | shop token | Evidence for a sales change of one shop |
+| `haszno stores texts bulk preview\|save\|status\|undo` | shop token (write, status: read) | Texts of up to 50 products; saves only with `--yes` |
 | `haszno restock`, `haszno restock orders` | shop token | What to reorder; purchase orders |
 | `haszno restock draft <id[=qty]...>` | shop token (write) | Purchase-order draft; previews without `--yes` |
 | `haszno shop partner profile show` | both | Partner profile (refCode, feed URL) |
@@ -671,7 +699,7 @@ Every API error is written to **stderr** and exits with a non-zero code:
 | Exit code | Meaning |
 |---|---|
 | 0 | Done, a preview, or a "no" typed at a confirmation prompt |
-| 1 | API error (401, 403, 404, 409, 422, 429, 5xx), no connection (`network_error`), a write without `--yes` without a terminal, where nobody can be asked (`confirmation_required`; a few older commands use 2), a write waiting for the owner (`approval_pending`), or a command line that cannot be parsed (unknown command or flag, missing required argument) |
+| 1 | API error (401, 403, 404, 409, 422, 429, 5xx), no connection (`network_error`), an answer that is no JSON (`invalid_response`), no sign-in (`unauthenticated`) or a key of the wrong kind (`shop_token_required`, `session_required`), a write without `--yes` without a terminal, where nobody can be asked (`confirmation_required`; a few older commands use 2), a write waiting for the owner (`approval_pending`), or a command line that cannot be parsed (unknown command or flag, missing required argument) |
 | 2 | A value the command refuses (`invalid_input`), before anything is sent |
 
 Prices, quantities and ids are whole numbers without separators: `25000`, not `25.000` or `25 000 Ft`.
