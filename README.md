@@ -160,6 +160,47 @@ product changed in the shop since it was read. `restock` with a token does not i
 A long list is read page by page. What still does not fit (a very long list or purchase order) is marked in the output, and
 `--json` has `"incomplete": true`; `draft --yes --json` always answers `"created": true` when the drafts exist.
 
+## Watchers — what the daily checks found
+
+```bash
+haszno watchers [--kind dragulas] [--limit 20]  # which watchers are on, the costs they count with, and the open findings (alias: figyelok)
+haszno watchers on google szezon [--yes]        # switch on; `off` switches off
+haszno watchers costs [--payment-fee 1.5] [--shipping 490] [--yes]   # what a payment (%) and a parcel (net Ft) cost you; the other one stays as it is
+haszno watchers run                             # look now (once in 10 minutes)
+haszno watchers dismiss 12 15 [--yes]           # "not now": these findings rest for 30 days
+haszno watchers act dragulas 12                 # preview of what the finding proposes, with the command that asks the owner:
+haszno watchers act dragulas 12=5690 --yes      # the request waits for the owner's approval
+haszno watchers act elfekvo 21 22 --percent 20 [--yes]
+```
+
+Kinds: `csomag` (stuck parcels), `utanrendeles` (reorder), `hirdetes` (ads that lose money), `haszon` (products that lose money after every cost),
+`dragulas` (purchase price went up), `google` (lost Google clicks), `kulcsszo` (searched words a product page does not say), `szezon` (coming holidays), `visszakuldes` (often returned), `kifogyott_masnal`
+(sold out at others), `elfekvo` (dead stock).
+
+Everything but the list and `run` is a preview until `--yes`. `act` never acts by itself: with `--yes` the request waits on the owner's approval page, and the
+output has its link (`"pending": true` with `--json`). It works for `utanrendeles` (`<id>` or `<id>=<pieces>`), `haszon` and `dragulas` (`<id>=<the new price
+the finding shows>`, required with `--yes`), `hirdetes` (`<id>`, products advertised from the Haszno feed) and `elfekvo` (`--percent 10|15|20|30`). All but the
+list need a write token, the previews included.
+
+## E-mail templates
+
+```bash
+haszno mail-templates                           # your templates in Haszno Mail (alias: levelsablonok)
+haszno mail-templates starters                  # ready letters to begin from
+haszno mail-templates get 5                     # outline with block ids, version, last changes (--json: the whole document)
+haszno mail-templates create "Welcome" --starter welcome     # or --copy-of 5, or neither for an empty one
+haszno mail-templates edit 5 --base-version 7 --ops @ops.json      # changes the draft at once (--group, --client)
+haszno mail-templates check 5 [--links]         # what to put right before it goes out
+haszno mail-templates preview 5 [--vars '{"first_name":"Anna"}'] [--html letter.html]
+haszno mail-templates variants 5 --base-version 7 --title "Two subjects" --variants @variants.json   # the owner chooses
+haszno mail-templates undo 5 --change 8         # or --group <id>: everything of one request
+haszno mail-templates publish 5                 # preview; then --expected-version 7 --yes asks the owner to publish
+haszno mail-templates guide                     # blocks, ops and advice
+```
+
+`create`, `edit`, `variants` and `undo` write the draft without asking; letters that go out keep using the published version. When somebody else changed the
+same field, `edit` refuses with `template_changed`: read the template again. Only the owner can publish. `--ops`, `--variants` and `--vars` take JSON, `@file` or `-`.
+
 ## Mailer — sending e-mail from your own domain
 
 An alternative to Resend, with the same request format. In a project that uses the `resend` package only two variables change:
@@ -556,6 +597,13 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno stores texts bulk preview\|save\|status\|undo` | shop token (write, status: read) | Texts of up to 50 products; saves only with `--yes` |
 | `haszno restock`, `haszno restock orders` | shop token | What to reorder; purchase orders |
 | `haszno restock draft <id[=qty]...>` | shop token (write) | Purchase-order draft; previews without `--yes` |
+| `haszno watchers` | shop token | What the daily checks found, which are on, and the costs |
+| `haszno watchers on\|off\|costs\|dismiss` | shop token (write) | Settings and "not now"; previews without `--yes` |
+| `haszno watchers run` | shop token (write) | Look now |
+| `haszno watchers act <kind> <id[=value]...>` | shop token (write) | Asks the owner to approve a proposal; previews without `--yes` |
+| `haszno mail-templates [list\|starters\|get\|check\|preview\|guide]` | shop token | E-mail templates of Haszno Mail |
+| `haszno mail-templates create\|edit\|variants\|undo` | shop token (write) | Change the draft of a template |
+| `haszno mail-templates publish <id>` | shop token (write) | Asks the owner to publish; previews without `--yes` |
 | `haszno mailer status\|stats`, `haszno mailer emails\|domains\|webhooks list` | both | E-mail sending: usage, letters, domains, webhooks |
 | `haszno mailer send ...` | both (write) | Send a letter; asks first, `--yes` skips the question |
 | `haszno mailer env [--write <file>]` | – | `RESEND_BASE_URL` for a project that uses the `resend` package |
@@ -714,9 +762,11 @@ haszno webshop list                              # the account's webshops
 haszno webshop pages                             # pages of the draft + draftVersion
 haszno webshop inspect rolunk                    # one page with its widgets (no argument: the whole draft)
 haszno webshop widgets                           # widget catalogue; `haszno webshop widget hero` for one
+haszno webshop designs --kind looks               # ready designs: templates, looks, menus, checkouts, extras (no --kind: all)
 haszno webshop batch --ops @ops.json --base-version 7      # apply page ops in one save
 echo '[{"op":"create_page","slug":"rolunk","title":"Rólunk"}]' | haszno webshop batch --ops - --dry-run
 haszno webshop brand --primary '#0f766e' --font Inter --base-version 8
+haszno webshop brand --design elegans-ios --base-version 9   # a look: its id with -ios is the current version, the bare id the classic one
 haszno webshop validate
 haszno webshop preview --page rolunk             # address of the published site (the draft is in the web editor)
 haszno webshop undo

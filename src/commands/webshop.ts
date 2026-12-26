@@ -8,6 +8,7 @@
  *   haszno webshop inspect [page]               the whole draft, or one page with its widgets
  *   haszno webshop widgets [--category <c>]     the widget catalogue
  *   haszno webshop widget <type>                one widget's settings
+ *   haszno webshop designs [--kind <k>]         the ready designs: templates, looks, menus, checkouts, extras
  *   haszno webshop batch --ops <json|@file|->   apply page ops in one save (the main write command)
  *   haszno webshop brand [--primary …]          brand colours, fonts, logo, design
  *   haszno webshop validate                     check the draft
@@ -21,13 +22,16 @@
  * behaviour (validation, `baseVersion` conflict rule, version history).
  */
 import { readFileSync } from 'node:fs'
-import type { Command } from 'commander'
+import { Option, type Command } from 'commander'
 import type { HttpOptions } from '../client/http.js'
 import { callMcpTool } from '../client/mcp.js'
 import { failCli, writeCliError } from '../client/cli-error.js'
 import { wholeFlag } from '../client/numbers.js'
+import { notOffered } from '../client/text.js'
 import { readSecret } from './account.js'
 import { registerStudioCommand } from './studio.js'
+
+const DESIGN_KINDS = ['templates', 'looks', 'menus', 'checkouts', 'extras']
 
 export type ToolCaller = (name: string, args: Record<string, unknown>) => Promise<string>
 
@@ -98,7 +102,7 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
     try {
       print(await callTool(name, given(build())), isJsonMode(cmd))
     } catch (err) {
-      writeCliError(err, { json: isJsonMode(cmd) })
+      writeCliError(notOffered(err), { json: isJsonMode(cmd) })
       process.exitCode = 1
     }
   }
@@ -128,6 +132,11 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
   webshop.command('widget <type>').description('Egy widget beállításai és példája')
     .action((type: string, _o, cmd: Command) => run(cmd, 'haszno_webshop_describe_widget', () => ({ type })))
 
+  webshop.command('designs').description('A kész dizájnok: oldalsablonok, stílusok, mobilmenük, pénztárak és extrák, képpel és mintabolttal')
+    .addOption(new Option('--kind <kind>', 'csak egy lista').choices(DESIGN_KINDS))
+    .addHelpText('after', '\nEgy stílus (looks) beállítása a vázlatban: haszno webshop brand --design elegans-ios (az id és -ios: a mostani változat; az id magában: a régi).')
+    .action((o: { kind?: string }, cmd: Command) => run(cmd, 'haszno_webshop_designs', () => ({ kind: o.kind })))
+
   webshop.command('batch').description('Oldalműveletek egy mentésben (create_page, add_widget, update_widget, …)')
     .requiredOption('--ops <json>', 'a műveletek tömbje: JSON, @fájl vagy - (szabványos bemenet)')
     .option(...baseOpt).option('--expect <json>', 'elvárt eredmény (pl. {"pages":{"home":{"widgets":5}}}) — JSON, @fájl')
@@ -148,7 +157,7 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
   webshop.command('brand').description('Márka: színek, betűtípusok, logó, dizájn')
     .option('--primary <color>', 'elsődleges szín (#rrggbb)').option('--secondary <color>', 'másodlagos szín (#rrggbb)')
     .option('--font <family>', 'szövegbetű').option('--display-font <family>', 'címbetű')
-    .option('--logo <url>', 'logó URL').option('--design <name>', 'dizájn neve').option(...baseOpt).option(...slugOpt)
+    .option('--logo <url>', 'logó URL').option('--design <id>', 'a stílus azonosítója, például elegans-ios (haszno webshop designs --kind looks)').option(...baseOpt).option(...slugOpt)
     .action((o: { primary?: string; secondary?: string; font?: string; displayFont?: string; logo?: string; design?: string; baseVersion?: string; slug?: string }, cmd: Command) =>
       run(cmd, 'haszno_webshop_set_brand', () => ({
         slug: o.slug,

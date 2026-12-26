@@ -23,9 +23,22 @@ export const WORDS: Record<string, string> = {
   restock: 'keszlet keszleten raktar raktaron utanrendeles kifogy elfogy elfogyott fogy hiany potlas beszerzes rendeljek stock inventory reorder',
   'restock orders': 'beszerzes beszerzesek beszallitoi piszkozat megrendelve keszlet purchase',
   'restock draft': 'beszerzes piszkozat utanrendeles keszlet rendeljek purchase reorder',
+  watchers: 'figyelo figyelok riasztas eszrevetel talalat monitor watcher alert',
+  'watchers list': 'figyelo figyelok dragulas elfekvo szezon riasztas talalat watcher alert findings',
+  'watchers on': 'figyelo figyelok bekapcsolas bekapcsol enable',
+  'watchers off': 'figyelo figyelok kikapcsolas kikapcsol leallit disable',
+  'watchers costs': 'fizetesi dij szallitasi koltseg bankkartya payment fee shipping cost',
+  'watchers run': 'figyelo figyelok atnezes ellenorzes most',
+  'watchers dismiss': 'figyelo talalat elrejtes most nem',
+  'watchers act': 'figyelo talalat javaslat elfogadas keres',
+  'mail-templates list': 'levelsablon levelsablonok email e-mail sablon sablonok level template',
+  'mail-templates create': 'levelsablon uj email sablon level udvozlo template new',
+  'mail-templates edit': 'levelsablon email sablon level szerkesztes atiras modosit template',
+  'mail-templates check': 'levelsablon email level ellenorzes hibas link',
+  'mail-templates publish': 'levelsablon email sablon elesites kozzetetel',
   'orders late': 'kesik keses keso kesnek kesedelem csuszik lekeste elakadt feladas szallitas beszallito late delayed dispatch overdue',
   'orders list': 'rendeles megrendeles vasarlas vevo vevok orders sales',
-  'orders watch': 'rendeles figyel ertesit erkezik monitor',
+  'orders watch': 'rendeles figyeles ertesit erkezik monitor',
   'orders ship': 'szallitas feladva postaz kiszallitas csomag shipped',
   'products list': 'termek termekeim arres haszon veszteseg veszteseges arak margin loss',
   'products price-plan': 'arazas ar arak emeles csokkentes atarazas reprice price',
@@ -48,6 +61,7 @@ export const WORDS: Record<string, string> = {
   star: 'csillag github tetszik koszonet like',
   login: 'belepes bejelentkezes jelszo fiok signin',
   doctor: 'hiba nem mukodik nem megy ellenorzes problema error broken debug',
+  'webshop designs': 'dizajn sablon sablonok kinezet kinezetek stilus tema webshop design theme look template',
   'webshop pages': 'weboldal oldal szerkesztes honlap site page',
   'ads campaigns list': 'hirdetes kampany google reklam campaign',
   'booking appointments': 'foglalas idopont naptar appointment calendar',
@@ -83,11 +97,18 @@ function alike(a: string, b: string): boolean {
 
 export interface FoundCommand { path: string; description: string }
 
+/** Letters the two words begin with alike: „levélsablonjaim” is nearer to „levelsablon” than to „level”. */
+function sharedStart(a: string, b: string): number {
+  let n = 0
+  while (n < a.length && a[n] === b[n]) n++
+  return n
+}
+
 /** The best commands below `under` for the typed words, best first; empty when nothing clearly fits. */
 export function searchCommands(under: Command, query: string, { limit = 3, accept = () => true }: { limit?: number; accept?: (command: Command) => boolean } = {}): FoundCommand[] {
   const typed = [...new Set(wordsOf(query))].filter((word) => word.length > 1 && !FILLER.has(word))
   if (!typed.length) return []
-  const found: (FoundCommand & { score: number })[] = []
+  const found: (FoundCommand & { score: number; near: number })[] = []
   const visit = (command: Command, path: string[]) => {
     for (const child of command.createHelp().visibleCommands(command)) {
       if (!command.commands.includes(child) || (!command.parent && LEFT_OUT.has(child.name()))) continue
@@ -98,7 +119,7 @@ export function searchCommands(under: Command, query: string, { limit = 3, accep
         const described = wordsOf(child.description())
         const score = typed.reduce((sum, word) => sum + (said.some((w) => alike(word, w)) ? 3 : described.some((w) => alike(word, w)) ? 1 : 0), 0)
         // One word of a description alone says too little.
-        if (score >= 3) found.push({ path: at.join(' '), description: child.description(), score })
+        if (score >= 3) found.push({ path: at.join(' '), description: child.description(), score, near: typed.reduce((sum, word) => sum + Math.max(0, ...said.map((w) => sharedStart(word, w))), 0) })
       }
       visit(child, at)
     }
@@ -106,5 +127,5 @@ export function searchCommands(under: Command, query: string, { limit = 3, accep
   const parents: string[] = []
   for (let command: Command | null = under; command?.parent; command = command.parent) parents.unshift(command.name())
   visit(under, parents)
-  return found.sort((a, b) => b.score - a.score).slice(0, limit).map(({ path, description }) => ({ path, description }))
+  return found.sort((a, b) => b.score - a.score || b.near - a.near).slice(0, limit).map(({ path, description }) => ({ path, description }))
 }

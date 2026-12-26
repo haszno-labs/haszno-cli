@@ -126,6 +126,7 @@ function apiHint(status: number, code?: string, context?: ErrorOptions['context'
         : 'A kérés tartalma szabályba ütközik: olvasd el a hibaüzenetet, és módosítsd az érintett értéket.'
     }
   }
+  if (code === 'watch_too_soon' || (status === 429 && /\b10 perc múlva/.test(message))) return 'A legutóbbi átnézés találatai: haszno watchers'
   // Some routes tell only in words that a day's or an hour's allowance is used up.
   if (status === 429 && /\bholnap\b|\btomorrow\b/i.test(message)) return 'A mai keret elfogyott: ma már nem segít az ismétlés, próbáld újra holnap.'
   if (status === 429 && /\begy óra múlva|\ban hour\b/i.test(message)) return 'Az óránkénti keret elfogyott: próbáld újra egy óra múlva.'

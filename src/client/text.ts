@@ -28,6 +28,13 @@ export function table(header: string[], rows: string[][]): string[] {
   return [line(header), widths.map((w) => '-'.repeat(w)).join('-+-'), ...rows.map(line)]
 }
 
+/** For a subcommand that also runs by default: it then gets a mistyped subcommand as an extra word, which must not be ignored. */
+export function refuseExtraWords(cmd: Command): void {
+  if (!cmd.args.length) return
+  if (cmd.parent!.args[0] === cmd.name()) failCli(`Felesleges szó a parancs végén: "${cmd.args[0]}". Súgó: haszno help ${cmd.parent!.name()} ${cmd.name()}`, 2, { json: wantsJson(cmd) })
+  ;(cmd.parent as unknown as { unknownCommand(): never }).unknownCommand()
+}
+
 /** Without credentials the server could answer with example data, which must not look like the shop's own. */
 export function requireLogin(opts: HttpOptions, json: boolean): void {
   const { apiKey, basicAuth } = resolveConnection(opts, process.env, opts.readConfig)
@@ -35,8 +42,8 @@ export function requireLogin(opts: HttpOptions, json: boolean): void {
 }
 
 /** A key limited to some areas is not offered the tools of the others, and an older server does not have the newest ones. */
-const notOffered = (error: unknown) => (error instanceof McpToolError && /^(?:MCP error -32602: )?Tool \w+ (?:not found|disabled)/.test(error.message)
-  ? new CodedError('Ezt a szerver ennek a kulcsnak nem kínálja. Lehet, hogy a kulcs csak más területekhez való: haszno account me', 'not_available') : error)
+export const notOffered = (error: unknown) => (error instanceof McpToolError && /^(?:MCP error -32602: )?Tool \w+ (?:not found|disabled)/.test(error.message)
+  ? new CodedError('Ezt a szerver ennek a kulcsnak nem kínálja. Lehet, hogy a szerver még nem ismeri, vagy a kulcs csak más területekhez való: haszno account me', 'not_available') : error)
 
 /** Checks the sign-in, loads the answer and prints it as JSON or text; an error ends the command with exit code 1. */
 export async function answer<T>(cmd: Command, opts: HttpOptions, load: () => Promise<T>, lines: (value: T) => string[], hintFor?: (error: unknown) => string | undefined): Promise<void> {
