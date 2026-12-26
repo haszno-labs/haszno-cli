@@ -5,13 +5,14 @@ import {
   buildAuthHeader,
   del,
   get,
+  getFile,
   isShopToken,
   patch,
   post,
   put,
   request,
   retryAfterMs
-} from "./chunk-A5OBTG4Y.js";
+} from "./chunk-VLSEXQNW.js";
 import "./chunk-PEKQVHPX.js";
 export {
   MAX_RETRY_AFTER_MS,
@@ -19,6 +20,7 @@ export {
   buildAuthHeader,
   del,
   get,
+  getFile,
   isShopToken,
   patch,
   post,
@@ -26,4 +28,4 @@ export {
   request,
   retryAfterMs
 };
-//# sourceMappingURL=http-AP7GNYZV.js.map
+//# sourceMappingURL=http-GNLQIM7P.js.map

@@ -65,6 +65,16 @@ export const WORDS: Record<string, string> = {
   'webshop pages': 'weboldal oldal szerkesztes honlap site page',
   'ads campaigns list': 'hirdetes kampany google reklam campaign',
   'booking appointments': 'foglalas idopont naptar appointment calendar',
+  'szamlazzhu status': 'szamlazz szamlazo szamlazas bekotve kapcsolat elotag beallitas invoicing',
+  'szamlazzhu list': 'szamlak szamlaim dijbekero nyugta bizonylat kifizetetlen invoices',
+  'szamlazzhu issue': 'szamla szamlat dijbekero dijbekerot elolegszamla vegszamla helyesbito szallitolevel kiallitas kiallit invoice proforma',
+  'szamlazzhu receipt': 'nyugta nyugtat blokk receipt',
+  'szamlazzhu storno': 'sztorno sztornoz sztornozd szamla ervenytelen reverse',
+  'szamlazzhu pay': 'szamla kifizettek kifizetve befizetes fizetes paid payment',
+  'szamlazzhu pdf': 'szamla letoltes letolt nyomtat download',
+  'szamlazzhu taxpayer': 'adoszam ceg cegnev vevo tax company',
+  'szamlazzhu feed': 'bejovo szamla szamlak bank tranzakcio incoming',
+  'szamlazzhu feed pay': 'bejovo szamla beszallito kifizettem kifizetes befizetes incoming paid payment',
   'docs search': 'dokumentacio leiras fejlesztoi api webhook documentation',
 }
 
@@ -87,7 +97,6 @@ function alike(a: string, b: string): boolean {
 
 export interface FoundCommand { path: string; description: string }
 
-/** The best commands below `under` for the typed words, best first; empty when nothing clearly fits. */
 /** Letters the two words begin with alike: „levélsablonjaim” is nearer to „levelsablon” than to „level”. */
 function sharedStart(a: string, b: string): number {
   let n = 0
@@ -95,6 +104,7 @@ function sharedStart(a: string, b: string): number {
   return n
 }
 
+/** The best commands below `under` for the typed words, best first; empty when nothing clearly fits. */
 export function searchCommands(under: Command, query: string, { limit = 3, accept = () => true }: { limit?: number; accept?: (command: Command) => boolean } = {}): FoundCommand[] {
   const typed = [...new Set(wordsOf(query))].filter((word) => word.length > 1 && !FILLER.has(word))
   if (!typed.length) return []

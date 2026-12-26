@@ -574,6 +574,7 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno mail-templates [list\|starters\|get\|check\|preview\|guide]` | bolt-token | A Haszno Mail levélsablonjai |
 | `haszno mail-templates create\|edit\|variants\|undo` | bolt-token (write) | Egy sablon vázlatának módosítása |
 | `haszno mail-templates publish <id>` | bolt-token (write) | Közzétételt kér a tulajdonostól; `--yes` nélkül csak előnézet |
+| `haszno szamlazzhu ...` | bolt-token (kiállításhoz write) | Saját Számlázz.hu-fiók: számla, nyugta, sztornó, befizetés; `--yes` nélkül csak előnézet |
 | `haszno mailer status\|stats`, `haszno mailer emails\|domains\|webhooks list` | mindkét | Levélküldés: felhasználás, levelek, domainek, webhookok |
 | `haszno mailer send ...` | mindkét (write) | Levél küldése; megkérdez, a `--yes` kérdés nélkül küld |
 | `haszno mailer env [--write <fájl>]` | – | `RESEND_BASE_URL` a `resend` csomagot használó projekthez |
@@ -688,6 +689,53 @@ haszno preview --port 5173 --max-hours 2
 ```
 
 Futtasd a projekt mappájában, miközben fut az alkalmazás; be kell jelentkezned (`haszno login`). Cloudflare quick tunnelt nyit, és kiír egy `https://….trycloudflare.com` linket, amelyet **bárki megnyithat, aki ismeri**. A link addig él, amíg az alkalmazásod fut, legfeljebb 24 óráig; Ctrl+C-vel leállítható. Ha a `cloudflared` nincs a `PATH`-on, a hivatalos program rögzített verziója a `~/.haszno/bin/` mappába töltődik le, SHA-256 ellenőrzéssel. A `--host` a helyi címet adja meg (alapból `localhost`).
+
+## Számlázz.hu — a bolt saját számlázófiókja
+
+A `haszno szamlazzhu …` (röviden `haszno szamlazz …`) a bolt saját [Számlázz.hu](https://www.szamlazz.hu)-fiókjával dolgozik a
+Hasznón keresztül. A fiókot a tulajdonos köti be egyszer, a böngészőben: <https://haszno.com/app/fejlesztoknek/szamlazzhu>. Az
+Agent kulcsot ott kell beírni, a CLI-nek soha. Bolt-token kell hozzá; ami módosít, ahhoz írási jogú, és ilyen kell az `issue`
+előnézetéhez, az `amounts` és a `refresh` parancshoz is.
+
+```bash
+haszno szamlazzhu status                                  # be van-e kötve, mik a beállítások, van-e bizonytalan bizonylat
+haszno szamlazzhu list [--q <szöveg>] [--kind proforma]   # a Hasznóban lévő bizonylatok, a legújabb elöl
+haszno szamlazzhu show 7                                  # tételek, vevő, befizetések; friss állapot: refresh 7
+haszno szamlazzhu lookup --order 1234                     # keresés a Számlázz.hu-n (--number, --own-id, --receipt)
+haszno szamlazzhu import --number E-2026-7                # máshol készült bizonylat felvétele a listára
+haszno szamlazzhu pdf 7 --out szamla.pdf                  # meglévő fájlt nem ír felül
+haszno szamlazzhu taxpayer 12345678                       # egy cég neve és címe
+haszno szamlazzhu feed [--kind incoming]                  # bejövő számlák, banki tételek …; egy tétel: feed show 3
+
+haszno szamlazzhu issue --name "Kiss Anna" --zip 1011 --city Budapest --street "Fő utca 1." \
+  --line "Póló;2;4990;27" --gross --payment átutalás      # előnézet: vevő, tételek, összeg, megy-e levél, és egy kulcs
+#   … ugyanez a parancs + --key <kulcs> --yes             # kiállítja
+haszno szamlazzhu issue --file bizonylat.json             # minden mező: type, eInvoice, currency, exchange, attachments …
+haszno szamlazzhu receipt --line "Kávé;1;900;27" --payment készpénz
+haszno szamlazzhu storno 7
+haszno szamlazzhu pay 7 --amount 9980 --method átutalás --date 2026-12-26
+haszno szamlazzhu feed pay 3 --amount 25400 --method átutalás --date 2026-12-26   # kifizettél egy bejövő számlát
+haszno szamlazzhu delete-proforma 8
+haszno szamlazzhu send-receipt 9 --email anna@example.com
+```
+
+- Az `issue`, a `receipt`, a `storno`, a `pay`, a `feed pay`, a `delete-proforma` és a `send-receipt` **`--yes` nélkül csak előnézetet ad** (`--json`: `"dryRun": true`).
+- **Egy kulcs, egy bizonylat.** Az `issue`, a `receipt` és a `storno` a `--yes` mellé az előnézet `--key` értékét is kéri. Ha elveszett a válasz,
+  előbb nézd meg: `list`, majd `refresh <id>`. Ha nincs ott, futtasd ugyanazt ugyanazzal a kulccsal. Új kulccsal második bizonylat készülhetne. A CLI magától semmit nem küld újra.
+- A vevő csak akkor kap levelet, ha kéred: `--send-email` (`issue`) vagy `--email` (`storno`).
+- `--type`: `invoice` (alapértelmezett), `proforma` (díjbekérő), `delivery_note` (szállítólevél), `prepayment` (előlegszámla), `final` (végszámla),
+  `corrective` (helyesbítő). A `--line` alakja `megnevezés;mennyiség;egységár;áfa[;egység]`, az áfa kulcs (`27`) vagy kód (`AAM`).
+- Nem forintos bizonylathoz `--bank MNB` (az aktuális árfolyama) vagy `--bank <bank> --rate <árfolyam>` kell, nyugtához mindkettő. `receipt --template`:
+  `A` (A4), `N` (80 mm), `J` (jegy), `L` (jegy logóval).
+- A kilépési kód akkor is 1, ha a bizonylatot elutasították, vagy bizonytalan az állapota; a bizonylat ilyenkor is megjelenik.
+  A `refresh` 0-val lép ki, ha kiderült, mi lett a bizonylattal, akkor is, ha elutasították.
+  A bizonytalan nem siker (`--json`: `"certain": false` és `next`): `refresh <id>` kell,
+  nem új kiállítás. Bizonytalan `pay` után is előbb `refresh`: a kétszer elküldött befizetés kétszer számít. Bizonytalan `feed pay` után a
+  Számlázz.hu-n nézd meg a számlát, a CLI nem tudja. Ha többet rögzítenél, mint amennyi egy bejövő számlából hátravan, a parancs hibát ad;
+  `--allow-overpay` csak akkor kell, ha ez biztosan további befizetés. `szamlazzhu_busy` hibánál azt a bizonylatot frissítsd, amelyet a hiba megnevez (`--json`: `documentId`), ne az eredetit. Ha egy bizonylat bizonytalan marad, vagy egy díjbekérőből már számla lehetett
+  (`szamlazzhu_proforma_unclear`), a tulajdonos rendezi a fenti oldalon; az `--order-id` elhagyása nem megoldás.
+- **Kifizetett díjbekérő:** a Számlázz.hu magától is készíthet belőle számlát (ott beállítható, alapból be van kapcsolva). Az `issue --proforma` előtt nézd meg ott.
+  A díjbekérőhöz adj meg `--order-id` vagy `--order-number` értéket, hogy a számlája megtalálható legyen.
 
 ## Étteremoldal
 

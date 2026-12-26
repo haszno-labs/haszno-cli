@@ -46,6 +46,8 @@ export interface HttpOptions {
   anonymous?: boolean
   /** request timeout ms */
   timeoutMs?: number
+  /** The answer is a file: resolves to a Buffer instead of parsed JSON. */
+  bytes?: true
   /** config-file reader; defaults to ~/.config/haszno/config.json (override in tests) */
   readConfig?: () => HasznoConfig
 }
@@ -98,7 +100,7 @@ export async function request<T>(
   const toolName = opts.anonymous ? undefined : currentToolName()
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'Accept': 'application/json',
+    'Accept': opts.bytes ? '*/*' : 'application/json',
     'User-Agent': `haszno-cli/${CLI_VERSION}`,
     ...(opts.anonymous ? {} : buildAuthHeader(conn)),
     ...(toolName ? { 'X-Haszno-Tool': toolName } : {}),
@@ -138,14 +140,16 @@ export async function request<T>(
       let code: string | undefined
       let requestId: string | undefined
       let docs: string | undefined
+      let documentId: number | undefined
       try {
         // Read once: the code decides about a retry and the same body gives the error message.
-        const json = (await response.json()) as { error?: string; message?: string; code?: string; requestId?: string; docs?: unknown }
+        const json = (await response.json()) as { error?: string; message?: string; code?: string; requestId?: string; docs?: unknown; documentId?: unknown }
         docs = docsUrl(json.docs)
         // The Data API (/api/data/v1) answers with `message`, every other route with `error`.
         message = json.error || json.message || message
         if (json.code) code = json.code
         if (json.requestId) requestId = json.requestId
+        if (Number.isSafeInteger(json.documentId)) documentId = json.documentId as number
       } catch {
         // ignore parse errors — keep generic message
       }
@@ -168,12 +172,14 @@ export async function request<T>(
       if (!read && response.status >= 500) message = uncertainWrite(message)
       const error = new HasznoApiError(response.status, message, code, requestId, docs)
       error.retryAfterMs = retryAfterMs(response)
+      error.documentId = documentId
       if (uncertain) error.mayHaveRun = true
       throw error
     }
 
     // 204 or empty body
     try {
+      if (opts.bytes) return Buffer.from(await response.arrayBuffer()) as T
       const text = await response.text()
       if (!text) return undefined as unknown as T
       return JSON.parse(text) as T
@@ -192,6 +198,10 @@ export async function request<T>(
 
 export function get<T>(path: string, opts: HttpOptions): Promise<T> {
   return request<T>('GET', path, undefined, opts)
+}
+
+export function getFile(path: string, opts: HttpOptions): Promise<Buffer> {
+  return request<Buffer>('GET', path, undefined, { ...opts, bytes: true })
 }
 
 export function post<T>(path: string, body: unknown, opts: HttpOptions): Promise<T> {

@@ -19,6 +19,8 @@ var HasznoApiError = class extends Error {
   docs;
   /** The server's Retry-After in milliseconds, uncapped. */
   retryAfterMs;
+  /** Another document the refusal is about (`documentId` in the envelope). */
+  documentId;
   /** An earlier attempt of the same write got no clear answer: it may have been carried out although this one was refused. */
   mayHaveRun;
 };
@@ -89,7 +91,7 @@ function assertSecureUrl(url) {
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.29.0",
+  version: "0.30.0",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -183,7 +185,7 @@ async function request(method, path, body, opts) {
   const toolName = opts.anonymous ? void 0 : currentToolName();
   const headers = {
     "Content-Type": "application/json",
-    "Accept": "application/json",
+    "Accept": opts.bytes ? "*/*" : "application/json",
     "User-Agent": `haszno-cli/${CLI_VERSION}`,
     ...opts.anonymous ? {} : buildAuthHeader(conn),
     ...toolName ? { "X-Haszno-Tool": toolName } : {},
@@ -218,12 +220,14 @@ async function request(method, path, body, opts) {
       let code;
       let requestId;
       let docs;
+      let documentId;
       try {
         const json = await response.json();
         docs = docsUrl(json.docs);
         message = json.error || json.message || message;
         if (json.code) code = json.code;
         if (json.requestId) requestId = json.requestId;
+        if (Number.isSafeInteger(json.documentId)) documentId = json.documentId;
       } catch {
       }
       const again = response.status === 429 ? !DAILY_LIMIT_CODES.includes(code ?? "") : repeatable && response.status >= 500 || code === "idempotency_in_progress";
@@ -241,10 +245,12 @@ async function request(method, path, body, opts) {
       if (!read && response.status >= 500) message = uncertainWrite(message);
       const error = new HasznoApiError(response.status, message, code, requestId, docs);
       error.retryAfterMs = retryAfterMs(response);
+      error.documentId = documentId;
       if (uncertain) error.mayHaveRun = true;
       throw error;
     }
     try {
+      if (opts.bytes) return Buffer.from(await response.arrayBuffer());
       const text = await response.text();
       if (!text) return void 0;
       return JSON.parse(text);
@@ -261,6 +267,9 @@ async function request(method, path, body, opts) {
 }
 function get(path, opts) {
   return request("GET", path, void 0, opts);
+}
+function getFile(path, opts) {
+  return request("GET", path, void 0, { ...opts, bytes: true });
 }
 function post(path, body, opts) {
   return request("POST", path, body, opts);
@@ -297,9 +306,10 @@ export {
   retryAfterMs,
   request,
   get,
+  getFile,
   post,
   put,
   patch,
   del
 };
-//# sourceMappingURL=chunk-A5OBTG4Y.js.map
+//# sourceMappingURL=chunk-VLSEXQNW.js.map

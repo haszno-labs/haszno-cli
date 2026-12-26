@@ -614,6 +614,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno shop partner syndications remove <adId>` | both (write) | Remove syndication |
 | `haszno shop moderation list` | both | List moderation decisions |
 | `haszno shop moderation appeal <id>` | both (write) | Appeal a moderation decision |
+| `haszno szamlazzhu ...` | shop token (write to issue) | Own Számlázz.hu account: invoices, receipts, storno, payments; previews without `--yes` |
 | `haszno booking status` | shop token | Booking setup checklist + next step |
 | `haszno booking export` | shop token | Export full booking config as JSON |
 | `haszno booking apply <file\|->` | shop token | Apply config (dry-run by default; `--yes` to save) |
@@ -702,6 +703,49 @@ haszno video list --json
 ```
 
 Models: `seedance` (`seedance_2_5`), `kling` (`kling3_0_turbo`), `veo` (`veo3_1`). Only parameters the model declares are passed. The video (max 60 MB) is uploaded with a short-lived Blob client token from the Haszno MCP (`haszno_marketing_video_upload_url` → `haszno_marketing_video_register`); needs a shop token with write scope. Higgsfield videos do not count against the Haszno monthly quota.
+
+## Számlázz.hu — the shop's own invoicing account
+
+`haszno szamlazzhu …` (or `haszno szamlazz …`) works with the shop's own [Számlázz.hu](https://www.szamlazz.hu) account through
+Haszno. The owner connects the account once in the browser: <https://haszno.com/app/fejlesztoknek/szamlazzhu>. The Agent key
+is typed there and never passed to the CLI. Needs a shop token; everything that changes something needs write scope, and so
+do `refresh`, `amounts` and the preview of `issue`.
+
+```bash
+haszno szamlazzhu status                                  # connected? defaults, number of uncertain documents
+haszno szamlazzhu list [--q <text>] [--kind proforma]     # documents known to Haszno, newest first
+haszno szamlazzhu show 7                                  # lines, buyer, payments; refresh 7 reads it from Számlázz.hu now
+haszno szamlazzhu lookup --order 1234                     # find a document at Számlázz.hu (--number, --own-id, --receipt)
+haszno szamlazzhu import --number E-2026-7                # add a document made elsewhere to the list
+haszno szamlazzhu pdf 7 --out invoice.pdf                 # never overwrites a file
+haszno szamlazzhu taxpayer 12345678                       # name and address of a Hungarian company
+haszno szamlazzhu feed [--kind incoming]                  # incoming invoices, bank transactions …; one of them: feed show 3
+
+haszno szamlazzhu issue --name "Kiss Anna" --zip 1011 --city Budapest --street "Fő utca 1." \
+  --line "Póló;2;4990;27" --gross --payment átutalás      # preview: buyer, lines, totals, e-mail or not, and a key
+#   … the same command + --key <key> --yes                # issues it
+haszno szamlazzhu issue --file document.json              # every field: type, eInvoice, currency, exchange, attachments …
+haszno szamlazzhu receipt --line "Kávé;1;900;27" --payment készpénz
+haszno szamlazzhu storno 7
+haszno szamlazzhu pay 7 --amount 9980 --method átutalás --date 2026-12-26
+haszno szamlazzhu feed pay 3 --amount 25400 --method átutalás --date 2026-12-26   # you paid an incoming invoice
+haszno szamlazzhu delete-proforma 8
+haszno szamlazzhu send-receipt 9 --email anna@example.com
+```
+
+- `issue`, `receipt`, `storno`, `pay`, `feed pay`, `delete-proforma` and `send-receipt` **only preview without `--yes`** (`--json`: `"dryRun": true`).
+- **One key, one document.** `issue`, `receipt` and `storno` need the `--key` of their preview together with `--yes`. After a lost
+  answer look at `list` and `refresh <id>` first; if it is not there, run the same command with the same key. A new key could make a second document. The CLI never repeats a write itself.
+- The buyer gets an e-mail only with `--send-email` (`issue`) or `--email` (`storno`).
+- `--type`: `invoice` (default), `proforma`, `delivery_note`, `prepayment`, `final`, `corrective`. `--line` is `name;quantity;unit price;VAT[;unit]`
+  with a rate (`27`) or a code (`AAM`). Fields of the JSON file: `POST /api/shop/szamlazzhu/documents` (`haszno api describe`).
+- Not HUF: `--bank MNB` (its current rate) or `--bank <bank> --rate <rate>`; a receipt needs both. `receipt --template`: `A` (A4), `N` (80 mm), `J` (ticket), `L` (ticket with logo).
+- Exit code 1 also when the document was refused or its state is uncertain; it is still printed. `refresh` ends with 0 once it is known what became of it, also when it was refused. Uncertain is not a success (`--json`: `"certain": false` and `next`):
+  run `refresh <id>`, do not issue again. After an unclear `pay` also `refresh` first: a payment sent twice counts twice. After an unclear
+  `feed pay` look at the invoice at Számlázz.hu, the CLI cannot. More than what is left of an incoming invoice is refused; `--allow-overpay` only
+  when it is really a further payment. With `szamlazzhu_busy` refresh the document that the refusal names (`documentId` in `--json`), not the original. A document that stays uncertain, and a pro forma that may have become an
+  invoice (`szamlazzhu_proforma_unclear`), are settled by the owner on the page above, not by leaving out `--order-id`.
+- **A paid pro forma:** Számlázz.hu can make its invoice by itself (a setting there, on by default). Look there before `issue --proforma`. Give a pro forma `--order-id` or `--order-number`, so that its invoice can be found.
 
 ## Restaurant site
 

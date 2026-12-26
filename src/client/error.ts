@@ -14,6 +14,8 @@ export class HasznoApiError extends Error {
   }
   /** The server's Retry-After in milliseconds, uncapped. */
   retryAfterMs?: number
+  /** Another document the refusal is about (`documentId` in the envelope). */
+  documentId?: number
   /** An earlier attempt of the same write got no clear answer: it may have been carried out although this one was refused. */
   mayHaveRun?: boolean
 }
