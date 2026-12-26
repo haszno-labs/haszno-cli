@@ -57,6 +57,8 @@ import { registerApiCommands } from './commands/api.js'
 import { registerAdminCommands } from './commands/admin.js'
 import { registerSupplierCommands } from './commands/supplier.js'
 import { registerUpdateCommands } from './commands/update.js'
+import { registerReturnsCommands } from './commands/returns.js'
+import { registerTodayCommands } from './commands/today.js'
 import { registerPreviewCommands } from './commands/preview.js'
 import { registerAdsCommands } from './commands/ads.js'
 import { registerVideoCommands } from './commands/video.js'
@@ -109,8 +111,10 @@ registerProductsCommands(program, client)
 registerProposalsCommands(program, client)
 registerRulesCommands(program, client)
 registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedOpts, retry: false }), httpOpts: sharedOpts })
+registerTodayCommands(program, sharedOpts)
 registerStoresCommands(program, sharedOpts)
 registerRestockCommands(program, sharedOpts)
+registerReturnsCommands(program, sharedOpts)
 registerIdeasCommands(program, client)
 registerFeedsCommands(program, client)
 registerAccountCommands(program, client, { httpOpts: sharedOpts })

@@ -3,9 +3,11 @@
  *
  *   haszno stores [--period 7|30|90|365]            every store in one table (tool haszno_stores_overview)
  *   haszno stores show <id>                         one store (GET /api/shop-connections/:id, …/commerce, …/google-ranks)
+ *   haszno stores diagnose [id]                      why the sales changed (store-diagnose.ts)
  *   haszno stores texts list <storeId>              products with SEO scores
  *   haszno stores texts show <storeId> <productId>  the live texts and their textsVersion
  *   haszno stores texts save <storeId> <productId>  preview; saves into the live shop only with --yes
+ *   haszno stores texts bulk …                      up to 50 products at once (store-texts-bulk.ts)
  *
  * The overview and the texts come from the hosted MCP tools: the attention codes, the cleaning of a text and the
  * conflict check stay in one place, and a code this version does not know is printed as it is.
@@ -23,6 +25,8 @@ import { mcpJson, NEEDS_WRITE_KEY } from '../client/mcp-json.js'
 import { parseWhole } from '../client/numbers.js'
 import { answer, clean, cut, table, wantsJson, whole } from '../client/text.js'
 import { shellQuote } from '../client/did-you-mean.js'
+import { registerStoreDiagnose } from './store-diagnose.js'
+import { registerBulkTexts } from './store-texts-bulk.js'
 
 type Money = Record<string, number> | null
 interface Place { keyword: string; volume: number | null; position?: number }
@@ -31,8 +35,9 @@ interface Overview {
   omittedStores: number
   stores: {
     connectionId: number; name: string; domain: string | null; platform: string; status: string
-    sales: { state: string; unit?: string; orders?: number | null; previousOrders?: number | null; changePct?: number | null; revenue?: Money }
+    sales: { state: string; unit?: string; orders?: number | null; previousOrders?: number | null; changePct?: number | null; revenue?: Money; generatedAt?: string }
     google: { top3: number; top10: number; measured: number; measuredOn: string | null } | null
+    googleState?: string
     attention: string[]
   }[]
 }
@@ -68,7 +73,13 @@ const ATTENTION: Record<string, string> = {
   not_connected: 'nincs bekötve',
   connection_error: 'hiba a bekötésben',
   sales_not_available: 'a forgalma most nem olvasható',
+  sales_outdated: 'csak régebbi forgalmi adata van',
+  orders_stopped: 'szokatlanul rég nem jött rendelés',
+  no_orders: 'nem volt rendelés',
   orders_halved_or_worse: 'legalább a felére esett',
+  orders_down: 'kevesebb a rendelés',
+  revenue_down: 'kisebb a bevétel',
+  order_sync_error: 'hibás a rendelések átvétele',
 }
 const STATE: Record<string, string> = {
   'not-connected': 'nincs bekötve', unsupported: 'ennél a platformnál nem mérhető', unavailable: 'most nem elérhető', 'too-many': 'túl sok rendelés, válassz rövidebb időszakot',
@@ -84,6 +95,7 @@ const CHECK: Record<string, string> = {
 const NOT_EDITABLE: Record<string, string> = {
   page_builder: 'A leírást az Elementor jeleníti meg, ott lehet átírni.',
   no_seo_plugin: 'A boltban nincs támogatott SEO-bővítmény (Yoast SEO, Rank Math vagy SEOPress), ezért a SEO-szövegek nem menthetők.',
+  no_write_scope: 'A Shopify-kulcs nem írhat termékeket: adj neki write_products jogot a Shopify-ban.',
 }
 
 /** null = the site tells no amounts, which is not 0; an empty object = nothing was sold. */
@@ -166,12 +178,14 @@ function overviewLines({ stores, periodDays, omittedStores }: Overview): string[
       s.sales.state === 'ready' ? `${count(s.sales.orders)}${s.sales.unit && s.sales.unit !== 'order' ? ` ${unitName(s.sales.unit)}` : ''}` : '–',
       s.sales.state === 'ready' ? count(s.sales.previousOrders) : '–', change(s.sales.changePct),
       s.sales.state === 'ready' ? money(s.sales.revenue) : '–',
-      s.google ? `${s.google.top3} / ${s.google.top10} (${s.google.measured} mérve)` : 'nincs mérés',
+      s.google ? `${s.google.top3} / ${s.google.top10} (${s.google.measured} mérve)` : s.googleState === 'not_available' ? 'nem olvasható' : 'nincs mérés',
       s.attention.map((code) => ATTENTION[code] ?? clean(code)).join(', ') || '–',
     ])), '',
   ]
+  // An old read is no answer about this period: its figures stay out of the table.
+  for (const s of stores) if (s.sales.state === 'stale') lines.push(`${clean(s.name)}: a bolt most nem olvasható, az utolsó adat ${clean(s.sales.generatedAt).slice(0, 10) || 'régebbi'}. Próbáld újra egy perc múlva.`)
   if (omittedStores) lines.push(`További ${omittedStores} bolt nem fért ide: haszno connections list`)
-  if (stores.some((s) => s.attention.length)) lines.push('A visszaesés oka lehet szezon, hiba vagy hiányzó adat: előbb nézd meg a bolt napjait.')
+  if (stores.some((s) => s.attention.length)) lines.push('A visszaesés oka lehet szezon, hiba vagy hiányzó adat: előbb nézd meg a tényeket: haszno stores diagnose <id>')
   lines.push(`Egy bolt részletei: haszno stores show ${(stores.find((s) => s.attention.length) ?? stores[0]!).connectionId}`)
   return lines
 }
@@ -291,7 +305,12 @@ export function registerStoresCommands(program: Command, opts: HttpOptions): voi
       ])
     })
 
-  const texts = stores.command('texts').description('Egy bekötött Medusa- vagy WooCommerce-bolt termékszövegei: SEO-pontszám, olvasás, átírás')
+  registerStoreDiagnose(stores, opts, {
+    id: (value, cmd) => idOf(value, 'boltazonosító', wantsJson(cmd)),
+    period: (value, cmd) => choice(value, '--period', ['7', '30'], wantsJson(cmd)),
+  })
+
+  const texts = stores.command('texts').description('Egy bekötött Medusa-, WooCommerce- vagy Shopify-bolt termékszövegei: SEO-pontszám, olvasás, átírás')
 
   texts.command('list <storeId>')
     .description('A bolt termékei SEO-pontszámmal, oldalanként 25')
@@ -370,4 +389,6 @@ export function registerStoresCommands(program: Command, opts: HttpOptions): voi
           : [`Mentés: futtasd újra ugyanezt, és tedd hozzá: ${o.textsVersion ? '' : `--texts-version ${shellQuote(preview.textsVersion)} `}--yes`]),
       ])
     })
+
+  registerBulkTexts(texts, opts, { tool, idOf })
 }

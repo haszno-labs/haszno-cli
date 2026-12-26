@@ -6,9 +6,17 @@ import type { Command } from 'commander'
 
 /** Command path → words of merchants and agents, without accents. Every path must exist (command-search.test.ts). */
 export const WORDS: Record<string, string> = {
+  today: 'teendo teendok teendom tennivalo csinaljak dolgom napi surgos fontos todo tasks urgent',
+  approvals: 'jovahagyas jovahagyasra jovahagyni jovahagyasom engedely engedelyezes ugynok varakozo dontes approval approve agent waiting',
+  returns: 'visszakuldes visszaru elallas csere visszaterites reklamacio refund withdrawal',
+  reviews: 'ertekeles ertekelesek velemeny velemenyek csillag panasz rating feedback',
   stores: 'bolt boltok boltjaim webshopjaim weboldalaim mennek osszes attekintes forgalom bevetel eladas visszaesett visszaeses csokkent kevesebb romlik leallt '
     + 'overview sales revenue drop performance',
   'stores show': 'bolt forgalom bevetel eladas napi statisztika legkelendobb legjobban fogyo stats bestseller',
+  'stores diagnose': 'miert visszaesett visszaeses visszaesik csokkent kevesebb leallt oka okok vizsgalat diagnosztika forgalom rendeles drop reason why diagnosis',
+  'stores texts bulk preview': 'tomeges tomegesen sok tobb termekszoveg termekleiras leiras atiras seo meta batch many',
+  'stores texts bulk save': 'tomeges tomegesen termekszoveg termekleiras leiras mentes batch',
+  'stores texts bulk undo': 'tomeges visszaallitas visszavon termekszoveg leiras restore',
   'stores texts list': 'termekszoveg termekleiras szoveg leiras seo pontszam gyenge hianyzo meta description score',
   'stores texts show': 'termekszoveg termekleiras szoveg leiras seo meta kulcsszo description',
   'stores texts save': 'termekszoveg termekleiras szoveg leiras seo meta atiras atir javit modosit rewrite description title',
@@ -26,6 +34,7 @@ export const WORDS: Record<string, string> = {
   'connections list': 'bekotes bekotott kapcsolat csatlakoztatott connected integration',
   'shop my': 'hirdetes hirdeteseim aprohirdetes elado classified ads',
   'google check': 'google helyezes kereso talalat seo ranking page',
+  'google topic': 'honlap weboldal temaja temakor vezetok verseny lathatosag helyezes topic visibility leaders',
   'google guide': 'google helyezes kereso seo ranking',
   'data competitors': 'versenytars versenytarsak konkurencia konkurens rival competitor',
   'data offers': 'versenytars konkurencia piaci ar arak osszehasonlitas market price',

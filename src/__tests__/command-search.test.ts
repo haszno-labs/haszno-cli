@@ -30,6 +30,8 @@ describe('command search', () => {
     ['késik a rendelésem', 'orders late'], ['késő feladások', 'orders late'],
     ['visszaesett a forgalom', 'stores'], ['hogy mennek a boltjaim', 'stores'],
     ['termékleírás átírása', 'stores texts save'], ['versenytársaim', 'data competitors'], ['bejelentkezés', 'login'],
+    ['mit csináljak ma', 'today'], ['mi vár a jóváhagyásomra', 'approvals'], ['miért esett vissza a forgalmam', 'stores diagnose'],
+    ['visszaküldések', 'returns'], ['vevői vélemények', 'reviews'], ['tömeges termékleírás', 'stores texts bulk preview'],
   ])('%s → %s', (query, path) => {
     expect(searchCommands(root, query)[0]?.path).toBe(path)
   })

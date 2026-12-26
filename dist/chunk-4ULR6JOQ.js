@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import {
-  CodedError,
   DAILY_LIMIT_CODES,
   HasznoApiError,
   NetworkError,
@@ -8,7 +7,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-VIGU6LT3.js";
+} from "./chunk-3H5IDJWG.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -47,8 +46,16 @@ async function reportCliInvocation(enabled, { baseUrl, apiKey }, target, result)
 
 // src/client/command-search.ts
 var WORDS = {
+  today: "teendo teendok teendom tennivalo csinaljak dolgom napi surgos fontos todo tasks urgent",
+  approvals: "jovahagyas jovahagyasra jovahagyni jovahagyasom engedely engedelyezes ugynok varakozo dontes approval approve agent waiting",
+  returns: "visszakuldes visszaru elallas csere visszaterites reklamacio refund withdrawal",
+  reviews: "ertekeles ertekelesek velemeny velemenyek csillag panasz rating feedback",
   stores: "bolt boltok boltjaim webshopjaim weboldalaim mennek osszes attekintes forgalom bevetel eladas visszaesett visszaeses csokkent kevesebb romlik leallt overview sales revenue drop performance",
   "stores show": "bolt forgalom bevetel eladas napi statisztika legkelendobb legjobban fogyo stats bestseller",
+  "stores diagnose": "miert visszaesett visszaeses visszaesik csokkent kevesebb leallt oka okok vizsgalat diagnosztika forgalom rendeles drop reason why diagnosis",
+  "stores texts bulk preview": "tomeges tomegesen sok tobb termekszoveg termekleiras leiras atiras seo meta batch many",
+  "stores texts bulk save": "tomeges tomegesen termekszoveg termekleiras leiras mentes batch",
+  "stores texts bulk undo": "tomeges visszaallitas visszavon termekszoveg leiras restore",
   "stores texts list": "termekszoveg termekleiras szoveg leiras seo pontszam gyenge hianyzo meta description score",
   "stores texts show": "termekszoveg termekleiras szoveg leiras seo meta kulcsszo description",
   "stores texts save": "termekszoveg termekleiras szoveg leiras seo meta atiras atir javit modosit rewrite description title",
@@ -66,6 +73,7 @@ var WORDS = {
   "connections list": "bekotes bekotott kapcsolat csatlakoztatott connected integration",
   "shop my": "hirdetes hirdeteseim aprohirdetes elado classified ads",
   "google check": "google helyezes kereso talalat seo ranking page",
+  "google topic": "honlap weboldal temaja temakor vezetok verseny lathatosag helyezes topic visibility leaders",
   "google guide": "google helyezes kereso seo ranking",
   "data competitors": "versenytars versenytarsak konkurencia konkurens rival competitor",
   "data offers": "versenytars konkurencia piaci ar arak osszehasonlitas market price",
@@ -349,6 +357,14 @@ var NO_DATA_HINTS = {
   technology_not_found: "Ellen\u0151rizd a technol\xF3gia nev\xE9t, p\xE9ld\xE1ul: WooCommerce.",
   listing_not_found: 'Keresd n\xE9v alapj\xE1n: haszno data places "<n\xE9v>"'
 };
+var OWN_HINTS = {
+  shop_token_required: "Futtasd: haszno login (bolt-kulcsot ment el), vagy add meg a HASZNO_API_TOKEN v\xE1ltoz\xF3t.",
+  invalid_response: "Ellen\u0151rizd a szerver c\xEDm\xE9t (--api-url, HASZNO_API_URL): haszno account doctor"
+};
+var ownCode = (err) => {
+  const code = err instanceof Error && !(err instanceof HasznoApiError) ? err.code : void 0;
+  return typeof code === "string" && /^[a-z]+(?:_[a-z]+)*$/.test(code) ? code : void 0;
+};
 function apiHint(status, code, context, message = "", retryAfterMs) {
   if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code];
   if (code && DAILY_LIMIT_CODES.includes(code)) {
@@ -373,6 +389,7 @@ function apiHint(status, code, context, message = "", retryAfterMs) {
     }
   }
   if (status === 429 || code === "rate_limited") return "T\xFAl sok k\xE9r\xE9s \u2014 v\xE1rj egy percet \xE9s pr\xF3b\xE1ld \xFAjra.";
+  if (status >= 500 && !/bizonytalan/.test(message)) return "A hiba a szerveren van, nem n\xE1lad. Pr\xF3b\xE1ld \xFAjra n\xE9h\xE1ny perc m\xFAlva.";
 }
 var CliCapturedError = class extends Error {
   constructor(message, code, hint, docs) {
@@ -399,20 +416,20 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
   if (captureDepth > 0) {
     const apiErr = err instanceof HasznoApiError ? err : void 0;
     const msg = redact(err instanceof Error ? err.message : String(err)).trim().replace(/^Hiba:\s*/, "");
-    throw new CliCapturedError(msg, typeof apiErr?.code === "string" && apiErr.code || code || "command_failed", fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs));
+    throw new CliCapturedError(msg, typeof apiErr?.code === "string" && apiErr.code || code || ownCode(err) || "command_failed", fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs));
   }
   if (deferExit) observedFailure = invocationResult(1, err, code);
   const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err)).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ").trim();
   const api = err instanceof HasznoApiError ? err : void 0;
   const apiCode = typeof api?.code === "string" ? redact(api.code) : void 0;
   const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
-  const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint)) ?? (err instanceof NetworkError ? "Ellen\u0151rizd az internetkapcsolatot \xE9s a c\xEDmet (--api-url, HASZNO_API_URL): haszno account doctor" : void 0);
+  const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint)) ?? OWN_HINTS[code ?? ownCode(err) ?? ""] ?? (err instanceof NetworkError ? "Ellen\u0151rizd az internetkapcsolatot \xE9s a c\xEDmet (--api-url, HASZNO_API_URL): haszno account doctor" : void 0);
   const link = docsUrl(api?.docs ?? docs);
   const docsLink = link && redact(link);
   if (json) {
     process.stderr.write(JSON.stringify({
       error: message,
-      code: apiCode || code || (err instanceof NetworkError || err instanceof CodedError ? err.code : "command_failed"),
+      code: apiCode || code || (ownCode(err) ?? "command_failed"),
       status: api?.status,
       requestId,
       hint,
@@ -1985,7 +2002,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-A3G5E63Q.js");
+    const { runAdsMcp } = await import("./ads-mcp-ESLNBTRX.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2056,4 +2073,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-67XQRX3V.js.map
+//# sourceMappingURL=chunk-4ULR6JOQ.js.map
