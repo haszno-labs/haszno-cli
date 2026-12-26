@@ -82,6 +82,34 @@ it('marks a lost MCP write and image upload as uncertain, but not an MCP read', 
   const lost = () => new TypeError('fetch failed')
   await expect(callMcpTool('haszno_webshop_publish', {}, setup(lost()).opts)).rejects.toThrow(UNCERTAIN)
   await expect(callMcpTool('haszno_webshop_publish', {}, setup(fail(502)).opts)).rejects.toThrow(UNCERTAIN)
-  await expect(callMcpTool('haszno_webshop_list', {}, setup(lost()).opts)).rejects.toThrow(/^fetch failed$/)
+  await expect(callMcpTool('haszno_webshop_list', {}, setup(lost(), lost(), lost()).opts)).rejects.toThrow(/^fetch failed$/)
   await expect(uploadShopImage(new URL(import.meta.url).pathname, setup(lost()).opts)).rejects.toThrow(UNCERTAIN)
+})
+
+describe('reads of the MCP server are repeated too', () => {
+  const answer = () => Response.json({ result: { content: [{ type: 'text', text: '[]' }] } })
+
+  it.each([['network error', new TypeError('fetch failed')], ['503', fail(503)], ['429', fail(429, { 'retry-after': '0' })]])('after a %s', async (_name, first) => {
+    const { fetch, opts } = setup(first, answer())
+    await expect(callMcpTool('haszno_list_shop_connections', {}, opts)).resolves.toBe('[]')
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('but no write, no read that starts work, and nothing after a timeout', async () => {
+    for (const [tool, first] of [
+      ['haszno_webshop_publish', fail(503)], ['haszno_store_preview_text_batch', fail(503)], ['haszno_site_topic', fail(503)],
+      ['haszno_list_shop_connections', Object.assign(new Error('late'), { name: 'TimeoutError' })],
+    ] as const) {
+      const { fetch, opts } = setup(first, answer())
+      await expect(callMcpTool(tool, {}, opts)).rejects.toThrow()
+      expect(fetch, tool).toHaveBeenCalledTimes(1)
+    }
+  })
+})
+
+it('says plainly that an answer is no JSON', async () => {
+  const page = () => new Response('<html>', { status: 200 })
+  await expect(get('/x', setup(page()).opts)).rejects.toMatchObject({ code: 'invalid_response', message: expect.stringContaining('nem JSON') })
+  await expect(callMcpTool('haszno_webshop_list', {}, setup(page()).opts)).rejects.toMatchObject({ code: 'invalid_response' })
+  await expect(callMcpTool('haszno_webshop_list', {}, setup(Response.json({})).opts)).rejects.toMatchObject({ code: 'invalid_response' })
 })

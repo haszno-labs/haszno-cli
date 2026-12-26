@@ -24,7 +24,7 @@
 import { type HttpOptions, get, post, put, patch, del, isShopToken } from './http.js'
 import { resolveConnection } from './config.js'
 import { postRepoWrite } from './repo-write.js'
-import { callMcpTool } from './mcp.js'
+import { mcpJson } from './mcp-json.js'
 import type {
   Settings,
   Product,
@@ -141,6 +141,7 @@ export interface AgentProposalResult {
  */
 export class ShopTokenNotSupportedError extends Error {
   readonly isShopTokenNotSupported = true
+  readonly code = 'session_required'
   readonly operation: string
 
   constructor(operation: string) {
@@ -163,6 +164,7 @@ export class ShopTokenNotSupportedError extends Error {
  */
 export class LegacyKeyNotSupportedError extends Error {
   readonly isLegacyKeyNotSupported = true
+  readonly code = 'shop_token_required'
   readonly operation: string
 
   constructor(operation: string) {
@@ -415,7 +417,7 @@ function notSupportedLegacy(op: string): (..._args: unknown[]) => Promise<never>
 /** Reads through a hosted MCP tool: the REST routes of these lists take only a signed-in browser. */
 async function readTool<T>(name: string, args: object, opts: HttpOptions): Promise<T> {
   // JSON drops the undefined filters.
-  return JSON.parse(await callMcpTool(name, args as Record<string, unknown>, opts)) as T
+  return mcpJson<T>(name, args as Record<string, unknown>, opts)
 }
 
 interface ImportListRow {

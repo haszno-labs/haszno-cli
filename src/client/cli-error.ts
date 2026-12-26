@@ -1,6 +1,6 @@
 import type { Command } from 'commander'
 import { explainParseError } from './did-you-mean.js'
-import { CodedError, DAILY_LIMIT_CODES, docsUrl, HasznoApiError, NetworkError } from './error.js'
+import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError, NetworkError } from './error.js'
 import { invocationResult } from './invocation-diagnostics.js'
 import { localDateTime } from './time.js'
 
@@ -77,6 +77,19 @@ const NO_DATA_HINTS: Record<string, string> = {
   listing_not_found: 'Keresd név alapján: haszno data places "<név>"',
 }
 
+/** Hints for our own error codes, when the command gives none. */
+const OWN_HINTS: Record<string, string> = {
+  shop_token_required: 'Futtasd: haszno login (bolt-kulcsot ment el), vagy add meg a HASZNO_API_TOKEN változót.',
+  invalid_response: 'Ellenőrizd a szerver címét (--api-url, HASZNO_API_URL): haszno account doctor',
+}
+
+/** The code that our own error classes carry (CodedError, NetworkError, a command the key cannot run). */
+const ownCode = (err: unknown): string | undefined => {
+  const code = err instanceof Error && !(err instanceof HasznoApiError) ? (err as { code?: unknown }).code : undefined
+  // A code of Node or Commander (ENOENT, commander.…) is none of ours.
+  return typeof code === 'string' && /^[a-z]+(?:_[a-z]+)*$/.test(code) ? code : undefined
+}
+
 function apiHint(status: number, code?: string, context?: ErrorOptions['context'], message = '', retryAfterMs?: number): string | undefined {
   if (code && Object.hasOwn(NO_DATA_HINTS, code)) return NO_DATA_HINTS[code]
   if (code && DAILY_LIMIT_CODES.includes(code)) {
@@ -107,6 +120,8 @@ function apiHint(status: number, code?: string, context?: ErrorOptions['context'
     }
   }
   if (status === 429 || code === 'rate_limited') return 'Túl sok kérés — várj egy percet és próbáld újra.'
+  // After a write the message itself says that the outcome is uncertain: „try again” would be wrong advice there.
+  if (status >= 500 && !/bizonytalan/.test(message)) return 'A hiba a szerveren van, nem nálad. Próbáld újra néhány perc múlva.'
 }
 
 /** MCP mode: a failing command must not write to the terminal or exit — it throws a structured error instead. */
@@ -127,7 +142,7 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   if (captureDepth > 0) {
     const apiErr = err instanceof HasznoApiError ? err : undefined
     const msg = redact(err instanceof Error ? err.message : String(err)).trim().replace(/^Hiba:\s*/, '')
-    throw new CliCapturedError(msg, (typeof apiErr?.code === 'string' && apiErr.code) || code || 'command_failed', fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs))
+    throw new CliCapturedError(msg, (typeof apiErr?.code === 'string' && apiErr.code) || code || ownCode(err) || 'command_failed', fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs))
   }
   if (deferExit) observedFailure = invocationResult(1, err, code)
   const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err))
@@ -137,12 +152,13 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
   const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
   const hint = (api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)) ?? (fallbackHint && redact(fallbackHint))
+    ?? OWN_HINTS[code ?? ownCode(err) ?? '']
     ?? (err instanceof NetworkError ? 'Ellenőrizd az internetkapcsolatot és a címet (--api-url, HASZNO_API_URL): haszno account doctor' : undefined)
   const link = docsUrl(api?.docs ?? docs)
   const docsLink = link && redact(link)
   if (json) {
     process.stderr.write(JSON.stringify({
-      error: message, code: apiCode || code || (err instanceof NetworkError || err instanceof CodedError ? err.code : 'command_failed'), status: api?.status, requestId, hint, docs: docsLink,
+      error: message, code: apiCode || code || (ownCode(err) ?? 'command_failed'), status: api?.status, requestId, hint, docs: docsLink,
     }) + '\n')
     return
   }

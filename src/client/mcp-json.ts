@@ -5,9 +5,9 @@
  * tool haszno_api_call runs them with the caller's own key, under the same permissions.
  */
 import { randomUUID } from 'node:crypto'
-import { CodedError, HasznoApiError, uncertainWrite } from './error.js'
+import { CodedError, HasznoApiError, invalidResponse, uncertainWrite } from './error.js'
 import type { HttpOptions } from './http.js'
-import { callMcpTool, McpToolError } from './mcp.js'
+import { callMcpBlocks, McpToolError } from './mcp.js'
 
 interface Failure { status?: number; error?: string; code?: string; data?: { error?: string; code?: string } | null }
 
@@ -32,18 +32,30 @@ function apiError(error: unknown): unknown {
   }
 }
 
-export async function mcpJson<T>(name: string, args: Record<string, unknown>, opts: HttpOptions): Promise<T> {
-  let text: string
+/** The data of a tool: its first text block. `info`: a second JSON block, which some lists add for their total and next page. */
+export async function mcpJsonBlocks<T, I = unknown>(name: string, args: Record<string, unknown>, opts: HttpOptions): Promise<{ data: T; info?: I }> {
+  let blocks: string[]
   try {
-    text = await callMcpTool(name, args, opts)
+    blocks = await callMcpBlocks(name, args, opts)
   } catch (error) {
     throw apiError(error)
   }
+  let data: T
   try {
-    return JSON.parse(text) as T
-  } catch {
-    throw new Error('A Haszno MCP szerver nem érvényes JSON-adatot adott vissza.')
+    data = JSON.parse(blocks[0] ?? '') as T
+  } catch (error) {
+    throw invalidResponse(error)
   }
+  try {
+    return { data, info: JSON.parse(blocks[1] ?? '') as I }
+  } catch {
+    // Advice in words is no paging.
+    return { data }
+  }
+}
+
+export async function mcpJson<T>(name: string, args: Record<string, unknown>, opts: HttpOptions): Promise<T> {
+  return (await mcpJsonBlocks<T>(name, args, opts)).data
 }
 
 /**
@@ -106,5 +118,8 @@ export async function apiCall<T extends object>(
 /** The write may or may not have happened: a lost answer (it has a cause) or a server error. */
 const uncertain = (error: unknown) => (error instanceof HasznoApiError ? error.status >= 500 || error.code === 'invalid_json_response' : error instanceof Error && error.cause !== undefined)
 const inProgress = (error: unknown) => error instanceof HasznoApiError && error.status === 409
-const doubtful = (error: unknown) => (error instanceof HasznoApiError && !/bizonytalan/.test(error.message)
-  ? new HasznoApiError(error.status, uncertainWrite(error.message), error.code) : error)
+const doubtful = (error: unknown) => {
+  if (!(error instanceof Error) || /bizonytalan/.test(error.message)) return error
+  return error instanceof HasznoApiError ? new HasznoApiError(error.status, uncertainWrite(error.message), error.code)
+    : error instanceof CodedError ? new CodedError(uncertainWrite(error.message), error.code) : error
+}

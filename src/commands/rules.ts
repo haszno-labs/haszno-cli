@@ -48,8 +48,8 @@ function fmtBool(v: boolean): string {
   return v ? 'igen' : 'nem'
 }
 
-function die(msg: string, code = 1): never {
-  return failCli(msg, code)
+function die(err: unknown, code = 1): never {
+  return failCli(err, code)
 }
 
 function padR(s: string, w: number): string {
@@ -251,7 +251,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         rows = await client.rules.list()
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (opts.enabled) rows = rows.filter(r => r.enabled)
@@ -274,7 +274,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         rows = await client.rules.listTemplates()
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -315,7 +315,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
         try {
           templates = await client.rules.listTemplates()
         } catch (err) {
-          die(err instanceof Error ? err.message : String(err))
+          die(err)
         }
 
         const tpl = templates.find(t => t.key === opts.template)
@@ -347,7 +347,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         rule = await client.rules.create(body)
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -378,7 +378,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         rule = await client.rules.update(id, { enabled: true })
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -409,7 +409,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         rule = await client.rules.update(id, { enabled: false })
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -461,7 +461,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         rule = await client.rules.update(id, patch)
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -492,7 +492,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         result = await client.rules.delete(id)
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -523,7 +523,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         result = await client.rules.run(id)
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -551,7 +551,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         result = await client.rules.runAll()
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -581,7 +581,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
               return n
             })
         } catch (err) {
-          die(err instanceof Error ? err.message : String(err), 2)
+          die(err, 2)
         }
       }
 
@@ -598,7 +598,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         result = await client.rules.trigger({ trigger: triggerName, productIds })
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -623,7 +623,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         rows = await client.rules.listRuns({ limit })
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -643,7 +643,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         status = await client.automation.get()
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -673,7 +673,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         result = await client.automation.set({ paused: true })
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
@@ -701,7 +701,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
       try {
         result = await client.automation.set({ paused: false })
       } catch (err) {
-        die(err instanceof Error ? err.message : String(err))
+        die(err)
       }
 
       if (isJsonMode(cmd)) {
