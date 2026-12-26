@@ -224,9 +224,14 @@ export function registerWatchersCommands(program: Command, opts: HttpOptions): v
   watchers.command('run')
     .description('Átnézés most (10 percenként egyszer). A boltban nem változtat semmit')
     .action(async (_o: object, cmd: Command) => {
-      await answer(cmd, opts, () => mcpJson<{ total?: number }>('haszno_watchers_run', {}, opts), ({ total }) => [
-        `Az átnézés elkészült${total === undefined ? '' : total ? `, ${total} nyitott találat van` : ', nincs nyitott találat'}. A lista: haszno watchers`,
-      ])
+      await answer(cmd, opts, () => mcpJson<Partial<List> & { notChecked?: string }>('haszno_watchers_run', {}, opts), ({ total, watchers: all = [], notChecked }) => {
+        // One that could not look has found nothing either: that is not the same as nothing being wrong.
+        const failed = all.filter((w) => w.on && w.failed).map((w) => clean(w.name) || clean(w.kind))
+        return [
+          `Az átnézés elkészült${notChecked || total === undefined ? ', de a találatokat most nem sikerült lekérni' : total ? `, ${total} nyitott találat van` : failed.length ? '' : ', nincs nyitott találat'}. A lista: haszno watchers`,
+          ...(failed.length ? [`Nem tudott ránézni: ${failed.join(', ')}. Ezeknél a találat hiánya nem jelenti, hogy minden rendben van.`] : []),
+        ]
+      })
     })
 
   watchers.command('dismiss <id...>')
@@ -284,8 +289,10 @@ export function registerWatchersCommands(program: Command, opts: HttpOptions): v
         return answer(cmd, opts, () => preview<Asked>('haszno_watchers_request_action', args), (got) => [
           NOTHING, '', what, ...changes(got), '',
           `Kérés elküldése a tulajdonosnak: haszno watchers act ${kind} ${items.map(({ id, value }) => {
-            const price = act.value === 'price' ? got.changes?.find((c) => c.id === id)?.newPriceGross : value
-            return price === undefined ? id : `${id}=${price}`
+            // What the preview shows is what gets asked for, also when the finding changes in between.
+            const change = got.changes?.find((c) => c.id === id)
+            const shown = act.value === 'price' ? change?.newPriceGross : act.value === 'quantity' ? change?.quantity ?? value : undefined
+            return shown === undefined ? id : `${id}=${shown}`
           }).join(' ')}${percent === undefined ? '' : ` --percent ${percent}`} --yes`,
         ])
       }

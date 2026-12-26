@@ -120,6 +120,14 @@ describe('haszno watchers', () => {
 
   it('looks now, and says where the last findings are when it is too soon', async () => {
     expect((await run(['watchers', 'run'], { haszno_watchers_run: { ran: true, total: 4 } })).out).toContain('Az átnézés elkészült, 4 nyitott találat')
+    // A watcher that could not look is not „nothing found”, and neither is a list that could not be read.
+    const watchers = [{ kind: 'hirdetes', name: 'Hirdetésfigyelő', on: true, open: 0, failed: true }, { kind: 'google', name: 'Google-javító', on: true, open: 0 }]
+    const partly = (await run(['watchers', 'run'], { haszno_watchers_run: { ran: true, total: 0, watchers } })).out
+    expect(partly).toContain('Nem tudott ránézni: Hirdetésfigyelő.')
+    expect(partly).not.toContain('nincs nyitott találat')
+    const unread = (await run(['watchers', 'run'], { haszno_watchers_run: { ran: true, notChecked: 'The findings could not be read' } })).out
+    expect(unread).toContain('a találatokat most nem sikerült lekérni')
+    expect((await run(['watchers', 'run'], { haszno_watchers_run: { ran: true, total: 0, watchers: [] } })).out).toContain('nincs nyitott találat')
     const { exit, err } = await run(['watchers', 'run'], { haszno_watchers_run: new Error('{"status":429,"error":"Hiba (429): Pár perce néztük át a boltodat. Próbáld újra 10 perc múlva.","code":"watch_too_soon"}') })
     expect([exit, err]).toEqual([1, expect.stringContaining('haszno watchers\n')])
     expect(err).toMatch(/^Hiba: Pár perce/)
@@ -142,6 +150,8 @@ describe('haszno watchers', () => {
     const preview = await run(['watchers', 'act', 'dragulas', '12'], { [ACT]: change })
     expect(preview.calls).toEqual([{ tool: ACT, args: { kind: 'dragulas', items: [{ id: 12 }] } }])
     expect(preview.out).toMatch(/nem változott semmi[\s\S]*12 {2}Kulacs: 4990 Ft → 5690 Ft[\s\S]*haszno watchers act dragulas 12=5690 --yes/)
+    const proposed = await run(['watchers', 'act', 'utanrendeles', '2'], { [ACT]: { dryRun: true, changes: [{ id: 2, name: 'Ásó', stock: 4, quantity: 26 }] } })
+    expect(proposed.out).toMatch(/Ásó: 26 db[\s\S]*act utanrendeles 2=26 --yes/)
     const more = await run(['watchers', 'act', 'utanrendeles', '2=30'], { [ACT]: { dryRun: true, changes: [{ id: 2, name: 'Ásó', stock: 4, quantity: 30 }] } })
     expect(more.out).toMatch(/Ásó: 30 db[\s\S]*act utanrendeles 2=30 --yes/)
     const pending = { pending: true, approvalUrl: 'https://haszno.com/app/jovahagyas?id=7', expiresAt: '2026-12-27T10:00:00Z', next: { tool: 'haszno_api_call_status', actionId: 7 } }

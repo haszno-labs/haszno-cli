@@ -3442,9 +3442,13 @@ Figyel\u0151k: ${NAMES.join(", ")}`).action(async (typed, o, cmd) => {
     );
   });
   watchers.command("run").description("\xC1tn\xE9z\xE9s most (10 percenk\xE9nt egyszer). A boltban nem v\xE1ltoztat semmit").action(async (_o, cmd) => {
-    await answer(cmd, opts, () => mcpJson("haszno_watchers_run", {}, opts), ({ total }) => [
-      `Az \xE1tn\xE9z\xE9s elk\xE9sz\xFClt${total === void 0 ? "" : total ? `, ${total} nyitott tal\xE1lat van` : ", nincs nyitott tal\xE1lat"}. A lista: haszno watchers`
-    ]);
+    await answer(cmd, opts, () => mcpJson("haszno_watchers_run", {}, opts), ({ total, watchers: all = [], notChecked }) => {
+      const failed = all.filter((w) => w.on && w.failed).map((w) => clean(w.name) || clean(w.kind));
+      return [
+        `Az \xE1tn\xE9z\xE9s elk\xE9sz\xFClt${notChecked || total === void 0 ? ", de a tal\xE1latokat most nem siker\xFClt lek\xE9rni" : total ? `, ${total} nyitott tal\xE1lat van` : failed.length ? "" : ", nincs nyitott tal\xE1lat"}. A lista: haszno watchers`,
+        ...failed.length ? [`Nem tudott r\xE1n\xE9zni: ${failed.join(", ")}. Ezekn\xE9l a tal\xE1lat hi\xE1nya nem jelenti, hogy minden rendben van.`] : []
+      ];
+    });
   });
   watchers.command("dismiss <id...>").description("\u201EMost nem\u201D: a tal\xE1lat 30 napig nem j\xF6n vissza. Alapb\xF3l csak el\u0151n\xE9zet; ment\xE9s: --yes").option("--yes", "a ment\xE9s meger\u0151s\xEDt\xE9se").action(async (typed, o, cmd) => {
     const json = wantsJson(cmd);
@@ -3503,8 +3507,9 @@ Figyel\u0151k: ${NAMES.join(", ")}`).action(async (typed, o, cmd) => {
         ...changes(got),
         "",
         `K\xE9r\xE9s elk\xFCld\xE9se a tulajdonosnak: haszno watchers act ${kind} ${items.map(({ id, value }) => {
-          const price2 = act.value === "price" ? got.changes?.find((c) => c.id === id)?.newPriceGross : value;
-          return price2 === void 0 ? id : `${id}=${price2}`;
+          const change2 = got.changes?.find((c) => c.id === id);
+          const shown2 = act.value === "price" ? change2?.newPriceGross : act.value === "quantity" ? change2?.quantity ?? value : void 0;
+          return shown2 === void 0 ? id : `${id}=${shown2}`;
         }).join(" ")}${percent === void 0 ? "" : ` --percent ${percent}`} --yes`
       ]);
     }
