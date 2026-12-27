@@ -723,7 +723,7 @@ haszno video list --json
 
 Models: `seedance` (`seedance_2_5`), `kling` (`kling3_0_turbo`), `veo` (`veo3_1`). Only parameters the model declares are passed. The video (max 60 MB) is uploaded with a short-lived Blob client token from the Haszno MCP (`haszno_marketing_video_upload_url` → `haszno_marketing_video_register`); needs a shop token with write scope. Higgsfield videos do not count against the Haszno monthly quota.
 
-## Haszno számlázó — invoices issued by Haszno itself
+## Haszno Számla — invoices issued by Haszno itself
 
 `haszno szamlazo …` works with Haszno's own invoicing, which reports to NAV by itself. **For now it makes test invoices only:**
 numbered `TESZT-…`, not valid invoices, never to be given to a buyer. `status` says whether live ones are possible yet. The owner sets the seller, the

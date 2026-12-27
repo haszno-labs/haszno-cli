@@ -1,5 +1,5 @@
 /**
- * CLI commands — the Haszno számlázó, Haszno's own invoicing (/api/shop/szamlazo).
+ * CLI commands — the Haszno Számla, Haszno's own invoicing (/api/shop/szamlazo).
  *
  *   haszno szamlazo status | list | show <id> | pdf <id> | taxpayer <n>
  *   haszno szamlazo issue | storno <id> | report <id>       only a preview without --yes
@@ -67,12 +67,12 @@ export function registerSzamlazoCommands(program: Command, opts: HttpOptions): v
   const load = <T>(cmd: Command, path: string) => get<T>(`${API}${path}`, opts).catch((error: unknown) => failCli(error, 1, { json: wantsJson(cmd) }))
 
   const root = program.command('szamlazo')
-    .description('Haszno számlázó: a Haszno saját számlái NAV-bejelentéssel (egyelőre csak tesztszámlák)')
+    .description('Haszno Számla: a Haszno saját számlái NAV-bejelentéssel (egyelőre csak tesztszámlák)')
 
   root.command('status').description('Teszt vagy éles módban van-e, ki az eladó, megvan-e a NAV-hozzáférés, és van-e elutasított jelentés')
     .action((_o: object, cmd: Command) => read(cmd, () => get<HzOverview>(API, opts), overviewLines))
 
-  root.command('list').description('A Haszno számlázóval készült számlák és sztornók, a legújabb elöl')
+  root.command('list').description('A Haszno Számlával készült számlák és sztornók, a legújabb elöl')
     .option('--q <szöveg>', 'a szám vagy a vevő nevének része').option('--cursor <n>', 'a következő oldal (az előző válasz nextCursor értéke)')
     .action((o: { q?: string; cursor?: string }, cmd: Command) => {
       const query = new URLSearchParams({ ...(o.q && { q: o.q }), ...(o.cursor && { cursor: o.cursor }) }).toString()

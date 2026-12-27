@@ -711,7 +711,7 @@ haszno preview --port 5173 --max-hours 2
 
 Futtasd a projekt mappájában, miközben fut az alkalmazás; be kell jelentkezned (`haszno login`). Cloudflare quick tunnelt nyit, és kiír egy `https://….trycloudflare.com` linket, amelyet **bárki megnyithat, aki ismeri**. A link addig él, amíg az alkalmazásod fut, legfeljebb 24 óráig; Ctrl+C-vel leállítható. Ha a `cloudflared` nincs a `PATH`-on, a hivatalos program rögzített verziója a `~/.haszno/bin/` mappába töltődik le, SHA-256 ellenőrzéssel. A `--host` a helyi címet adja meg (alapból `localhost`).
 
-## Haszno számlázó — a Haszno saját számlái
+## Haszno Számla — a Haszno saját számlái
 
 A `haszno szamlazo …` a Haszno saját számlázójával dolgozik, amely magától jelent a NAV-nak. **Egyelőre csak tesztszámlát készít:** a
 száma `TESZT-` kezdetű, nem érvényes számla, vevőnek ne add oda. Azt, hogy lehet-e már éles számlát kiállítani, a `status` mutatja. Az eladót, a

@@ -52,7 +52,7 @@ describe('reading', () => {
   it('says that only test invoices can be made, and where the owner sets it up', async () => {
     const { out } = await run(['status'])
     expect(out).toMatch(/mód: TESZT/)
-    expect(out).toContain('Éles számla a Haszno számlázóval még nem állítható ki')
+    expect(out).toContain('Éles számla a Haszno Számlával még nem állítható ki')
     expect(out).toContain('elutasítva: 1')
     expect(out).toContain('https://haszno.com/app/fejlesztoknek/szamlazo?resz=beallitasok')
     expect((await run(['status'], { 'GET ': { ...overview, seller: null } })).out).toContain('Eladó: nincs megadva')

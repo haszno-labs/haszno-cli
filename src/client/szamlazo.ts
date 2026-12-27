@@ -1,4 +1,4 @@
-/** The Haszno számlázó of the API (/api/shop/szamlazo): the answers, how they look, and what is typed or read from a file for an invoice. */
+/** The Haszno Számla of the API (/api/shop/szamlazo): the answers, how they look, and what is typed or read from a file for an invoice. */
 import { failCli } from './cli-error.js'
 import { wholeFlag } from './numbers.js'
 import { SZAMLAZO_PAGE } from './szamlazo-hints.js'
@@ -39,7 +39,7 @@ const NAV: Record<string, string> = {
 }
 export const modeName = (environment: string) => MODE[environment] ?? clean(environment)
 export const NOT_VALID = 'Ez nem érvényes számla, vevőnek ne add oda.'
-export const TEST_ONLY = 'Éles számla a Haszno számlázóval még nem állítható ki, csak tesztszámla.'
+export const TEST_ONLY = 'Éles számla a Haszno Számlával még nem állítható ki, csak tesztszámla.'
 
 /** The invoice from the file, with the flags on top of it. */
 export function invoiceOf(flags: InvoiceFlags): { invoice: Json; environment?: string; simulate?: string; key?: string } {
@@ -80,7 +80,7 @@ export function overviewLines(o: HzOverview): string[] {
   const seller = o.seller ? `${clean(o.seller.name)}, ${clean(o.seller.taxNumber)}` : 'nincs megadva'
   if (o.environment === 'sandbox') return ['Tesztkulccsal vagy bejelentkezve: a számlák kitaláltak, a NAV-hoz semmi nem jut el.', `Eladó: ${seller}${o.sellerIsMadeUp ? ' (kitalált)' : ''}`]
   return [
-    `Haszno számlázó, mód: ${modeName(o.environment)}`,
+    `Haszno Számla, mód: ${modeName(o.environment)}`,
     ...(o.liveAvailable ? [] : [`${TEST_ONLY} ${NOT_VALID}`]),
     `Eladó: ${seller}`,
     `NAV-hozzáférés: ${o.nav?.[o.environment]?.saved ? 'megadva' : 'nincs megadva'}`,

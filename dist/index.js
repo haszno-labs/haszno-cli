@@ -24,7 +24,7 @@ import {
   szamlazoHint,
   szamlazzhuHint,
   writeCliError
-} from "./chunk-G5XSR44T.js";
+} from "./chunk-M7RTFGHN.js";
 import {
   CLI_VERSION,
   CodedError,
@@ -9527,7 +9527,7 @@ var NAV = {
 };
 var modeName = (environment) => MODE[environment] ?? clean(environment);
 var NOT_VALID = "Ez nem \xE9rv\xE9nyes sz\xE1mla, vev\u0151nek ne add oda.";
-var TEST_ONLY = "\xC9les sz\xE1mla a Haszno sz\xE1ml\xE1z\xF3val m\xE9g nem \xE1ll\xEDthat\xF3 ki, csak tesztsz\xE1mla.";
+var TEST_ONLY = "\xC9les sz\xE1mla a Haszno Sz\xE1ml\xE1val m\xE9g nem \xE1ll\xEDthat\xF3 ki, csak tesztsz\xE1mla.";
 function invoiceOf(flags2) {
   const { idempotencyKey, environment: fileEnv, simulate: fileSimulate, ...file } = flags2.file ? readJsonFile(flags2.file) : {};
   if (flags2.net && flags2.gross) failCli("A --net \xE9s a --gross k\xF6z\xFCl csak az egyiket add meg.", 2);
@@ -9574,7 +9574,7 @@ function overviewLines3(o) {
   const seller = o.seller ? `${clean(o.seller.name)}, ${clean(o.seller.taxNumber)}` : "nincs megadva";
   if (o.environment === "sandbox") return ["Tesztkulccsal vagy bejelentkezve: a sz\xE1ml\xE1k kital\xE1ltak, a NAV-hoz semmi nem jut el.", `Elad\xF3: ${seller}${o.sellerIsMadeUp ? " (kital\xE1lt)" : ""}`];
   return [
-    `Haszno sz\xE1ml\xE1z\xF3, m\xF3d: ${modeName(o.environment)}`,
+    `Haszno Sz\xE1mla, m\xF3d: ${modeName(o.environment)}`,
     ...o.liveAvailable ? [] : [`${TEST_ONLY} ${NOT_VALID}`],
     `Elad\xF3: ${seller}`,
     `NAV-hozz\xE1f\xE9r\xE9s: ${o.nav?.[o.environment]?.saved ? "megadva" : "nincs megadva"}`,
@@ -9672,9 +9672,9 @@ function registerSzamlazoCommands(program2, opts) {
     else printLines(["EL\u0150N\xC9ZET, nem t\xF6rt\xE9nt semmi.", "", ...lines, "", refusal2 ? `\xCDgy nem fog menni: ${refusal2}` : again]);
   }
   const load = (cmd, path2) => get(`${SZAMLAZO_API}${path2}`, opts).catch((error) => failCli(error, 1, { json: wantsJson(cmd) }));
-  const root = program2.command("szamlazo").description("Haszno sz\xE1ml\xE1z\xF3: a Haszno saj\xE1t sz\xE1ml\xE1i NAV-bejelent\xE9ssel (egyel\u0151re csak tesztsz\xE1ml\xE1k)");
+  const root = program2.command("szamlazo").description("Haszno Sz\xE1mla: a Haszno saj\xE1t sz\xE1ml\xE1i NAV-bejelent\xE9ssel (egyel\u0151re csak tesztsz\xE1ml\xE1k)");
   root.command("status").description("Teszt vagy \xE9les m\xF3dban van-e, ki az elad\xF3, megvan-e a NAV-hozz\xE1f\xE9r\xE9s, \xE9s van-e elutas\xEDtott jelent\xE9s").action((_o, cmd) => read2(cmd, () => get(SZAMLAZO_API, opts), overviewLines3));
-  root.command("list").description("A Haszno sz\xE1ml\xE1z\xF3val k\xE9sz\xFClt sz\xE1ml\xE1k \xE9s sztorn\xF3k, a leg\xFAjabb el\xF6l").option("--q <sz\xF6veg>", "a sz\xE1m vagy a vev\u0151 nev\xE9nek r\xE9sze").option("--cursor <n>", "a k\xF6vetkez\u0151 oldal (az el\u0151z\u0151 v\xE1lasz nextCursor \xE9rt\xE9ke)").action((o, cmd) => {
+  root.command("list").description("A Haszno Sz\xE1ml\xE1val k\xE9sz\xFClt sz\xE1ml\xE1k \xE9s sztorn\xF3k, a leg\xFAjabb el\xF6l").option("--q <sz\xF6veg>", "a sz\xE1m vagy a vev\u0151 nev\xE9nek r\xE9sze").option("--cursor <n>", "a k\xF6vetkez\u0151 oldal (az el\u0151z\u0151 v\xE1lasz nextCursor \xE9rt\xE9ke)").action((o, cmd) => {
     const query = new URLSearchParams({ ...o.q && { q: o.q }, ...o.cursor && { cursor: o.cursor } }).toString();
     return read2(cmd, () => get(`${SZAMLAZO_API}/invoices${query && `?${query}`}`, opts), listLines4);
   });

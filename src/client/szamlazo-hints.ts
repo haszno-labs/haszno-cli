@@ -1,4 +1,4 @@
-/** What to do about the refusals of the Haszno számlázó. Without imports, like szamlazzhu-hints.ts. */
+/** What to do about the refusals of the Haszno Számla. Without imports, like szamlazzhu-hints.ts. */
 export const SZAMLAZO_PAGE = 'https://haszno.com/app/fejlesztoknek/szamlazo'
 const SETTINGS = `${SZAMLAZO_PAGE}?resz=beallitasok`
 const ASK_VAT = 'Ne írd át az áfakulcsot csak azért, hogy átmenjen: kérdezd meg a tulajdonost.'
