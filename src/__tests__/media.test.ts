@@ -98,6 +98,25 @@ it('does not start above --max or without enough credits, even with --yes', asyn
   }
 })
 
+it('never charges the own Higgsfield account past a limit in forints, or without being told to', async () => {
+  const own = { ...price, pay: 'own', money: { amount: 4.2, currency: 'USD' }, confirmWith: { pay: 'own', requestId: REQUEST_ID, confirm: true } }
+  for (const [args, code] of [[['--max', '2000', '--pay', 'own'], 'max_needs_credits'], [[], 'pay_required']] as const) {
+    const r = await run([own], ['--json', 'media', 'create', 'coffee maker', '--yes', ...args])
+    expect(r).toMatchObject({ exit: 1 })
+    expect(r.err).toContain(code)
+    expect(r.calls).toHaveLength(1)
+  }
+  expect((await run([own, running], ['media', 'create', 'coffee maker', '--yes', '--pay', 'own', '--no-wait'])).calls).toHaveLength(2)
+})
+
+it('says that it may have started when the server failed, not when it refused', async () => {
+  const failed = await run([price, { refused: { status: 500, error: 'Hiba' } }], ['media', 'create', 'coffee maker', '--yes'])
+  expect(failed.err).toContain('Lehet, hogy elindult')
+  for (const refused of [{ status: 402, code: 'studio_credits_low', error: 'Kevés' }, { status: 503, code: 'studio_credit_back', error: 'Visszaadtuk' }]) {
+    expect((await run([price, { refused }], ['media', 'create', 'coffee maker', '--yes'])).err).not.toContain('Lehet, hogy elindult')
+  }
+})
+
 it('sends the paid call once, and says how to look when its answer is lost', async () => {
   const r = await run([price, 'drop'], ['media', 'create', 'coffee maker', '--yes'])
   expect(r.calls).toHaveLength(2)

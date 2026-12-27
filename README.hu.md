@@ -208,7 +208,7 @@ haszno media create "slow push-in, steam rising" --model seedance-2.5 --image ./
 haszno media get 12 --wait --out ./videok
 ```
 
-A `create` kiírja az árat, és rákérdez. Szkriptben add meg a `--yes` kapcsolót, a `--max <Ft>` pedig az egész hívás felső határa; `--json` mellett `--yes` nélkül csak az árat írja ki, és 1-es kóddal lép ki. Kép: `marketing-image` (termékfotóból is), `soul-2` (csak szövegből). Videó: `seedance-2.5`, `kling-4.5`, `muse-video-2`. A sikertelen alkotás ingyen van. Az ügynököknek és a parancssornak napi kerete van a kreditekre, a bejelentkezett tulajdonosnak nincs. A tulajdonos író jogú kulcsa kell hozzá.
+A `create` kiírja az árat, és rákérdez. Szkriptben add meg a `--yes` kapcsolót, a `--max <Ft>` pedig az egész hívás felső határa (csak kreditnél; a saját Higgsfield-egyenleg dollárban számol, és `--pay own` kell hozzá); `--json` mellett `--yes` nélkül csak az árat írja ki, és 1-es kóddal lép ki. Kép: `marketing-image` (termékfotóból is), `soul-2` (csak szövegből). Videó: `seedance-2.5`, `kling-4.5`, `muse-video-2`. A sikertelen alkotás ingyen van. Az ügynököknek és a parancssornak napi kerete van a kreditekre, a bejelentkezett tulajdonosnak nincs. A tulajdonos író jogú kulcsa kell hozzá.
 
 ## Mailer: levélküldés a saját domainedről
 

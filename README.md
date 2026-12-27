@@ -721,7 +721,7 @@ haszno media create "slow push-in, steam rising" --model seedance-2.5 --image ./
 haszno media get 12 --wait --out ./videos
 ```
 
-`create` prints the price and asks first. In a script add `--yes`, and `--max <Ft>` as a limit for the whole call; with `--json` and without `--yes` it only prints the price and exits with 1. Pictures: `marketing-image` (from product photos too), `soul-2` (from text only). Videos: `seedance-2.5`, `kling-4.5`, `muse-video-2`. A failed creation costs nothing. Agents and the CLI have a daily limit on credits; the signed-in owner does not. Needs the owner's shop token with write scope.
+`create` prints the price and asks first. In a script add `--yes`, and `--max <Ft>` as a limit for the whole call (credits only; the shop's own Higgsfield balance is in dollars and needs `--pay own`); with `--json` and without `--yes` it only prints the price and exits with 1. Pictures: `marketing-image` (from product photos too), `soul-2` (from text only). Videos: `seedance-2.5`, `kling-4.5`, `muse-video-2`. A failed creation costs nothing. Agents and the CLI have a daily limit on credits; the signed-in owner does not. Needs the owner's shop token with write scope.
 
 ## Video — marketing videos with your own Higgsfield account
 

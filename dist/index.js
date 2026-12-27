@@ -13946,12 +13946,19 @@ var lines = (creations) => creations.flatMap((g) => [
   ...g.resultUrl ? [`  ${clean(g.resultUrl)}`] : [],
   ...g.error ? [`  ${clean(g.error)}`] : []
 ]);
+var Refusal = class extends McpToolError {
+  constructor(message, uncertain2) {
+    super(message);
+    this.uncertain = uncertain2;
+  }
+  uncertain;
+};
 function readable(error) {
   const known = notOffered(error);
   if (!(known instanceof McpToolError)) return known;
   try {
-    const { error: message } = JSON.parse(known.first);
-    if (typeof message === "string") return new McpToolError(message);
+    const { error: message, status, code } = JSON.parse(known.first);
+    if (typeof message === "string") return new Refusal(message, typeof status === "number" && status >= 500 && !String(code).startsWith("studio_credit"));
   } catch {
   }
   return known;
@@ -14042,7 +14049,7 @@ function registerMediaCommands(program2, http, overrides = {}) {
       `Az \xF6sszes: ${clean(v.page)}`
     ]);
   });
-  media.command("create <le\xEDr\xE1s>").description("K\xE9p vagy vide\xF3 gener\xE1l\xE1sa. P\xC9NZBE KER\xDCL: el\u0151bb ki\xEDrja az \xE1rat, \xE9s r\xE1k\xE9rdez").addOption(new Option7("--model <modell>", "k\xE9p: marketing-image, soul-2; vide\xF3: seedance-2.5, kling-4.5, muse-video-2").choices(MODELS).default("marketing-image")).option("--image <f\xE1jl|https-c\xEDm>", "forr\xE1sk\xE9p, t\xF6bbsz\xF6r is megadhat\xF3", collect4, []).addOption(new Option7("--aspect <ar\xE1ny>", "k\xE9par\xE1ny").choices(ASPECTS2)).option("--resolution <felbont\xE1s>", "a modell felbont\xE1sainak egyike").option("--seconds <n>", "a vide\xF3 hossza", integer(3, 45)).option("--count <n>", "ennyi v\xE1ltozat; mindegyik k\xFCl\xF6n ker\xFCl p\xE9nzbe", integer(1, 4), 1).addOption(new Option7("--pay <ki>", "haszno: Haszno-kredit; own: a bolt saj\xE1t Higgsfield-egyenlege").choices(["haszno", "own"])).option("--max <Ft>", "Haszno-kreditb\u0151l \xF6sszesen legfeljebb ennyi; f\xF6l\xF6tte nem indul el", integer(1, 1e6)).option("--yes", "k\xE9rd\xE9s n\xE9lk\xFCl elind\xEDtja").option("--no-wait", "nem v\xE1rja meg, am\xEDg elk\xE9sz\xFCl").option("--out <mappa>", "ide menti a k\xE9sz f\xE1jlokat").addHelpText("after", '\nP\xE9ld\xE1k:\n  haszno media create "white coffee maker on a marble counter, soft morning light" --image kave.jpg\n  haszno media create "slow push-in, steam rising" --model seedance-2.5 --image kave.jpg --aspect 9:16 --seconds 8 --out ./videok\n\nA k\xE9sz alkot\xE1s a fi\xF3kod St\xFAdi\xF3j\xE1ban is megvan. A le\xEDr\xE1st \xE9rdemes angolul \xEDrni.').action(async (prompt, o, cmd) => {
+  media.command("create <le\xEDr\xE1s>").description("K\xE9p vagy vide\xF3 gener\xE1l\xE1sa. P\xC9NZBE KER\xDCL: el\u0151bb ki\xEDrja az \xE1rat, \xE9s r\xE1k\xE9rdez").addOption(new Option7("--model <modell>", "k\xE9p: marketing-image, soul-2; vide\xF3: seedance-2.5, kling-4.5, muse-video-2").choices(MODELS).default("marketing-image")).option("--image <f\xE1jl|https-c\xEDm>", "forr\xE1sk\xE9p, t\xF6bbsz\xF6r is megadhat\xF3", collect4, []).addOption(new Option7("--aspect <ar\xE1ny>", "k\xE9par\xE1ny").choices(ASPECTS2)).option("--resolution <felbont\xE1s>", "a modell felbont\xE1sainak egyike").option("--seconds <n>", "a vide\xF3 hossza", integer(3, 45)).option("--count <n>", "ennyi v\xE1ltozat; mindegyik k\xFCl\xF6n ker\xFCl p\xE9nzbe", integer(1, 4), 1).addOption(new Option7("--pay <ki>", "haszno: Haszno-kredit; own: a bolt saj\xE1t Higgsfield-egyenlege").choices(["haszno", "own"])).option("--max <Ft>", "Haszno-kreditb\u0151l \xF6sszesen legfeljebb ennyi; f\xF6l\xF6tte nem indul el", integer(1, 1e6)).option("--yes", "k\xE9rd\xE9s n\xE9lk\xFCl elind\xEDtja (a saj\xE1t Higgsfield-egyenlegb\u0151l csak --pay own mellett)").option("--no-wait", "nem v\xE1rja meg, am\xEDg elk\xE9sz\xFCl").option("--out <mappa>", "ide menti a k\xE9sz f\xE1jlokat").addHelpText("after", '\nP\xE9ld\xE1k:\n  haszno media create "white coffee maker on a marble counter, soft morning light" --image kave.jpg\n  haszno media create "slow push-in, steam rising" --model seedance-2.5 --image kave.jpg --aspect 9:16 --seconds 8 --out ./videok\n\nA k\xE9sz alkot\xE1s a fi\xF3kod St\xFAdi\xF3j\xE1ban is megvan. A le\xEDr\xE1st \xE9rdemes angolul \xEDrni.').action(async (prompt, o, cmd) => {
     const json = wantsJson(cmd);
     requireLogin(http, json);
     if (o.image.length > 4) failCli("Legfeljebb 4 forr\xE1sk\xE9p adhat\xF3 meg.", 2, { json });
@@ -14067,7 +14074,9 @@ function registerMediaCommands(program2, http, overrides = {}) {
       const cost = !money3 ? "ismeretlen" : money3.currency === "HUF" ? forints(money3.amount) : `${money3.amount} ${clean(money3.currency)}`;
       const text = `\xC1ra: ${cost} (${own ? "a bolt saj\xE1t Higgsfield-egyenleg\xE9b\u0151l" : `Haszno-kreditb\u0151l, egyenleg: ${forints(price2.balanceHuf ?? 0)}`})`;
       if (price2.willBeRefused) return failCli(`${text}. Ez most nem ind\xEDthat\xF3: nincs el\xE9g kredit, vagy elfogyott a napi keret.`, 1, { json, code: "not_enough_credits", hint: "haszno media list; kredit: https://haszno.com/app/ajanlas" });
-      if (o.max !== void 0 && !own && (money3?.amount ?? Infinity) > o.max) return failCli(`${text}. Ez t\xF6bb, mint a megadott ${forints(o.max)}, ez\xE9rt nem indult el.`, 1, { json, code: "over_max" });
+      if (own && o.max !== void 0) return failCli(`${text}. A --max hat\xE1r forintban van, ezt pedig doll\xE1rban fizetn\xE9d, ez\xE9rt nem indult el.`, 1, { json, code: "max_needs_credits", hint: "Hagyd el a --max kapcsol\xF3t, \xE9s add meg: --pay own" });
+      if (own && o.yes && !o.pay) return failCli(`${text}. Haszno-kreditb\u0151l most nem lehet fizetni, ez\xE9rt k\xE9rd\xE9s n\xE9lk\xFCl nem indul el.`, 1, { json, code: "pay_required", hint: "Ha \xEDgy is j\xF3: --pay own" });
+      if (o.max !== void 0 && (money3?.amount ?? Infinity) > o.max) return failCli(`${text}. Ez t\xF6bb, mint a megadott ${forints(o.max)}, ez\xE9rt nem indult el.`, 1, { json, code: "over_max" });
       if (!json) process.stderr.write(`${text}
 `);
       if (!o.yes && json) printJson3(price2);
@@ -14075,7 +14084,7 @@ function registerMediaCommands(program2, http, overrides = {}) {
       confirmed2 = { ...input, ...price2.confirmWith, confirm: true };
       result = await tool2("haszno_studio_generate", confirmed2);
     } catch (error) {
-      return failCli(error, 1, { json, ...confirmed2 && !(error instanceof McpToolError) && { hint: "Lehet, hogy elindult. Miel\u0151tt \xFAjra pr\xF3b\xE1lod, n\xE9zd meg: haszno media list" } });
+      return failCli(error, 1, { json, ...confirmed2 && (error instanceof Refusal ? error.uncertain : !(error instanceof McpToolError)) && { hint: "Lehet, hogy elindult. Miel\u0151tt \xFAjra pr\xF3b\xE1lod, n\xE9zd meg: haszno media list" } });
     }
     if (o.wait) {
       const ids2 = result.creations.map((g) => g.id).join(" ");

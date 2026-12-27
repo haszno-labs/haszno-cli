@@ -63,13 +63,18 @@ const lines = (creations: Creation[]): string[] => creations.flatMap((g) => [
   ...(g.resultUrl ? [`  ${clean(g.resultUrl)}`] : []), ...(g.error ? [`  ${clean(g.error)}`] : []),
 ])
 
+/** `uncertain`: the server failed while it worked on the call, so a paid creation may have been started. */
+class Refusal extends McpToolError {
+  constructor(message: string, readonly uncertain: boolean) { super(message) }
+}
+
 /** The tool's refusal is JSON for an agent; a person gets its sentence. */
 function readable(error: unknown): unknown {
   const known = notOffered(error)
   if (!(known instanceof McpToolError)) return known
   try {
-    const { error: message } = JSON.parse(known.first) as { error?: unknown }
-    if (typeof message === 'string') return new McpToolError(message)
+    const { error: message, status, code } = JSON.parse(known.first) as { error?: unknown; status?: unknown; code?: unknown }
+    if (typeof message === 'string') return new Refusal(message, typeof status === 'number' && status >= 500 && !String(code).startsWith('studio_credit'))
   } catch { /* a sentence already */ }
   return known
 }
@@ -177,7 +182,7 @@ export function registerMediaCommands(program: Command, http: HttpOptions, overr
     .option('--count <n>', 'ennyi változat; mindegyik külön kerül pénzbe', integer(1, 4), 1)
     .addOption(new Option('--pay <ki>', 'haszno: Haszno-kredit; own: a bolt saját Higgsfield-egyenlege').choices(['haszno', 'own']))
     .option('--max <Ft>', 'Haszno-kreditből összesen legfeljebb ennyi; fölötte nem indul el', integer(1, 1_000_000))
-    .option('--yes', 'kérdés nélkül elindítja')
+    .option('--yes', 'kérdés nélkül elindítja (a saját Higgsfield-egyenlegből csak --pay own mellett)')
     .option('--no-wait', 'nem várja meg, amíg elkészül')
     .option('--out <mappa>', 'ide menti a kész fájlokat')
     .addHelpText('after', '\nPéldák:\n  haszno media create "white coffee maker on a marble counter, soft morning light" --image kave.jpg\n  haszno media create "slow push-in, steam rising" --model seedance-2.5 --image kave.jpg --aspect 9:16 --seconds 8 --out ./videok\n\nA kész alkotás a fiókod Stúdiójában is megvan. A leírást érdemes angolul írni.')
@@ -201,7 +206,10 @@ export function registerMediaCommands(program: Command, http: HttpOptions, overr
         const cost = !money ? 'ismeretlen' : money.currency === 'HUF' ? forints(money.amount) : `${money.amount} ${clean(money.currency)}`
         const text = `Ára: ${cost} (${own ? 'a bolt saját Higgsfield-egyenlegéből' : `Haszno-kreditből, egyenleg: ${forints(price.balanceHuf ?? 0)}`})`
         if (price.willBeRefused) return failCli(`${text}. Ez most nem indítható: nincs elég kredit, vagy elfogyott a napi keret.`, 1, { json, code: 'not_enough_credits', hint: 'haszno media list; kredit: https://haszno.com/app/ajanlas' })
-        if (o.max !== undefined && !own && (money?.amount ?? Infinity) > o.max) return failCli(`${text}. Ez több, mint a megadott ${forints(o.max)}, ezért nem indult el.`, 1, { json, code: 'over_max' })
+        if (own && o.max !== undefined) return failCli(`${text}. A --max határ forintban van, ezt pedig dollárban fizetnéd, ezért nem indult el.`, 1, { json, code: 'max_needs_credits', hint: 'Hagyd el a --max kapcsolót, és add meg: --pay own' })
+        // Without --pay the server chooses. A script that was written for credits must not start charging the shop's own account.
+        if (own && o.yes && !o.pay) return failCli(`${text}. Haszno-kreditből most nem lehet fizetni, ezért kérdés nélkül nem indul el.`, 1, { json, code: 'pay_required', hint: 'Ha így is jó: --pay own' })
+        if (o.max !== undefined && (money?.amount ?? Infinity) > o.max) return failCli(`${text}. Ez több, mint a megadott ${forints(o.max)}, ezért nem indult el.`, 1, { json, code: 'over_max' })
         if (!json) process.stderr.write(`${text}\n`)
         if (!o.yes && json) printJson(price)
         if (!o.yes && (json || !(await deps.confirm('Elindítsam? (i/n) ')))) return declined(json, !json && process.stdin.isTTY === true)
@@ -209,7 +217,7 @@ export function registerMediaCommands(program: Command, http: HttpOptions, overr
         result = await tool<Created>('haszno_studio_generate', confirmed)
       } catch (error) {
         // The answer to the paid call may be lost although it started: the list tells, a second create would pay again.
-        return failCli(error, 1, { json, ...(confirmed && !(error instanceof McpToolError) && { hint: 'Lehet, hogy elindult. Mielőtt újra próbálod, nézd meg: haszno media list' }) })
+        return failCli(error, 1, { json, ...(confirmed && (error instanceof Refusal ? error.uncertain : !(error instanceof McpToolError)) && { hint: 'Lehet, hogy elindult. Mielőtt újra próbálod, nézd meg: haszno media list' }) })
       }
       if (o.wait) {
         const ids = result.creations.map((g) => g.id).join(' ')
