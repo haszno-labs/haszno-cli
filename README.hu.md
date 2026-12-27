@@ -196,6 +196,20 @@ JPEG, PNG, WebP, GIF, AVIF vagy TIFF, legfeljebb 4 MiB; a típust a tartalom dö
 Haszno-szerverre megy, amelyik a CLI-ben be van állítva, egy egyszer használható címen, amelyet a parancs nem ír ki. Ettől semmi nem lesz közzétéve.
 HTML-dizájn: `haszno webshop own-designs upload`.
 
+## Képek és videók Haszno-kreditből
+
+A `haszno media` képet és videót generál a Haszno Stúdióban (Higgsfield-modellekkel). **Pénzbe kerül**: a fiók Haszno-kreditjébe, vagy a bolt saját Higgsfield-egyenlegébe, ha be van kötve. Semmit sem kell telepíteni, és a kész alkotás a fiókod Stúdiójában is megvan: <https://haszno.com/app/kreativ-studio>.
+
+```bash
+haszno media                                             # legutóbbi alkotások, modellek, mennyi keret maradt
+haszno media create "white coffee maker on a marble counter, soft morning light" --image ./kave.jpg
+haszno media create "slow push-in, steam rising" --model seedance-2.5 --image ./kave.jpg \
+  --aspect 9:16 --seconds 8 --out ./videok
+haszno media get 12 --wait --out ./videok
+```
+
+A `create` kiírja az árat, és rákérdez. Szkriptben add meg a `--yes` kapcsolót, a `--max <Ft>` pedig az egész hívás felső határa; `--json` mellett `--yes` nélkül csak az árat írja ki, és 1-es kóddal lép ki. Kép: `marketing-image` (termékfotóból is), `soul-2` (csak szövegből). Videó: `seedance-2.5`, `kling-4.5`, `muse-video-2`. A sikertelen alkotás ingyen van. Az ügynököknek és a parancssornak napi kerete van a kreditekre, a bejelentkezett tulajdonosnak nincs. A tulajdonos író jogú kulcsa kell hozzá.
+
 ## Mailer: levélküldés a saját domainedről
 
 A Resend helyett, ugyanazzal a kérésformátummal. Ahol a `resend` csomagot használod, csak két változó más:

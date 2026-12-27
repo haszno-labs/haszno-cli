@@ -709,6 +709,20 @@ haszno preview --port 5173 --max-hours 2
 
 Run it in your project folder while the app is running; you need to be signed in (`haszno login`). It opens a Cloudflare quick tunnel and prints a `https://….trycloudflare.com` link that **anyone who has it can open**. The link lives while your app runs, for at most 24 hours; Ctrl+C stops it. If `cloudflared` is not on your `PATH`, a pinned version of the official binary is downloaded to `~/.haszno/bin/` and checked against its SHA-256. `--host` changes the local address (default `localhost`).
 
+## Media — pictures and videos from your Haszno credits
+
+`haszno media` generates pictures and videos in the Haszno Studio (Higgsfield models). They **cost money**: Haszno credits of the account, or the shop's own Higgsfield balance if one is connected. Nothing to install, and the result also stays in the Studio of your account: <https://haszno.com/app/kreativ-studio>.
+
+```bash
+haszno media                                             # newest creations, models, how much is left
+haszno media create "white coffee maker on a marble counter, soft morning light" --image ./coffee.jpg
+haszno media create "slow push-in, steam rising" --model seedance-2.5 --image ./coffee.jpg \
+  --aspect 9:16 --seconds 8 --out ./videos
+haszno media get 12 --wait --out ./videos
+```
+
+`create` prints the price and asks first. In a script add `--yes`, and `--max <Ft>` as a limit for the whole call; with `--json` and without `--yes` it only prints the price and exits with 1. Pictures: `marketing-image` (from product photos too), `soul-2` (from text only). Videos: `seedance-2.5`, `kling-4.5`, `muse-video-2`. A failed creation costs nothing. Agents and the CLI have a daily limit on credits; the signed-in owner does not. Needs the owner's shop token with write scope.
+
 ## Video — marketing videos with your own Higgsfield account
 
 `haszno video create` drives the **locally installed, logged-in `higgsfield` CLI** (premium models, your own credits) and uploads the finished mp4 to Haszno. Your Higgsfield OAuth token never leaves your machine.
