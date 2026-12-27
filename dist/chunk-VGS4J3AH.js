@@ -7,7 +7,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-RGD4GO4N.js";
+} from "./chunk-KWYUEZ2M.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -112,6 +112,13 @@ var WORDS = {
   "webshop pages": "weboldal oldal szerkesztes honlap site page",
   "ads campaigns list": "hirdetes kampany google reklam campaign",
   "booking appointments": "foglalas idopont naptar appointment calendar",
+  "szamlazo status": "haszno szamlazo szamlazas sajat nav eles teszt beallitas invoicing",
+  "szamlazo list": "haszno szamlazo szamlak szamlaim nav elfogadta elutasitotta invoices",
+  "szamlazo issue": "haszno szamlazo szamla szamlat tesztszamla probaszamla kiallitas kiallit invoice",
+  "szamlazo storno": "haszno szamlazo sztorno sztornoz sztornozd reverse cancel",
+  "szamlazo report": "haszno szamlazo nav bejelentes jelentes ujrakuldes bekuldes resend report",
+  "szamlazo pdf": "haszno szamlazo szamla letoltes letolt nyomtat download",
+  "szamlazo taxpayer": "haszno szamlazo adoszam ceg cegnev vevo tax company",
   "szamlazzhu status": "szamlazz szamlazo szamlazas bekotve kapcsolat elotag beallitas invoicing",
   "szamlazzhu list": "szamlak szamlaim dijbekero nyugta bizonylat kifizetetlen invoices",
   "szamlazzhu issue": "szamla szamlat dijbekero dijbekerot elolegszamla vegszamla helyesbito szallitolevel kiallitas kiallit invoice proforma",
@@ -344,9 +351,31 @@ function explainParseError(command, message, argv, redact2) {
   return answer();
 }
 
+// src/client/szamlazo-hints.ts
+var SZAMLAZO_PAGE = "https://haszno.com/app/fejlesztoknek/szamlazo";
+var SETTINGS = `${SZAMLAZO_PAGE}?resz=beallitasok`;
+var ASK_VAT = "Ne \xEDrd \xE1t az \xE1fakulcsot csak az\xE9rt, hogy \xE1tmenjen: k\xE9rdezd meg a tulajdonost.";
+var HINTS = {
+  szamlazo_no_seller: `A tulajdonos itt adhatja meg, a b\xF6ng\xE9sz\u0151ben: ${SETTINGS}`,
+  szamlazo_no_credentials: `A NAV technikai felhaszn\xE1l\xF3t a tulajdonos itt adhatja meg, a b\xF6ng\xE9sz\u0151ben: ${SETTINGS}`,
+  szamlazo_nav_credentials: `A tulajdonos itt ellen\u0151rizheti a NAV-hozz\xE1f\xE9r\xE9st: ${SETTINGS}`,
+  szamlazo_live_off: "Tesztsz\xE1mla k\xE9sz\xFClhet: --env test. Az nem \xE9rv\xE9nyes sz\xE1mla, vev\u0151nek ne add oda.",
+  szamlazo_not_found: "Az azonos\xEDt\xF3k: haszno szamlazo list (nem a sz\xE1mla sz\xE1ma)",
+  szamlazo_order_invoiced: "Ne hagyd el az --order-id kapcsol\xF3t, hogy \xE1tmenjen: a rendel\xE9s k\xE9tszer lenne sz\xE1ml\xE1zva. Keresd meg a sz\xE1ml\xE1j\xE1t.",
+  szamlazo_key_conflict: "N\xE9zd meg, elk\xE9sz\xFClt-e a kor\xE1bbi sz\xE1mla: haszno szamlazo list. \xDAj kulcs csak egy val\xF3ban m\xE1sik sz\xE1ml\xE1hoz kell: futtasd --key \xE9s --yes n\xE9lk\xFCl.",
+  szamlazo_other_environment: `A teszt \xE9s az \xE9les m\xF3d k\xF6z\xF6tt a tulajdonos v\xE1lt, itt: ${SETTINGS}. \xC1llapot: haszno szamlazo status`,
+  szamlazo_environment_required: "Add meg: --env test vagy --env live",
+  szamlazo_test_key: "Tesztkulccsal: --env sandbox",
+  szamlazo_test_key_only: "Rendes kulccsal hagyd el a --simulate kapcsol\xF3t, \xE9s --env test vagy --env live \xE9rt\xE9ket adj meg.",
+  szamlazo_vat_aam_only: ASK_VAT,
+  szamlazo_vat_no_aam: ASK_VAT,
+  szamlazo_vat_group: "Ne \xEDrd \xE1t az ad\xF3sz\xE1mot, hogy \xE1tmenjen: ezt a sz\xE1ml\xE1t m\xE1sik sz\xE1ml\xE1z\xF3val kell ki\xE1ll\xEDtani."
+};
+var szamlazoHint = (code) => code && Object.hasOwn(HINTS, code) ? HINTS[code] : void 0;
+
 // src/client/szamlazzhu-hints.ts
 var SZAMLAZZHU_PAGE = "https://haszno.com/app/fejlesztoknek/szamlazzhu";
-var HINTS = {
+var HINTS2 = {
   szamlazzhu_no_key: `A tulajdonos itt k\xF6theti be, a b\xF6ng\xE9sz\u0151ben: ${SZAMLAZZHU_PAGE}`,
   szamlazzhu_key_refused: `A tulajdonos itt ellen\u0151rizheti az Agent kulcsot: ${SZAMLAZZHU_PAGE}`,
   szamlazzhu_not_found: "Az azonos\xEDt\xF3k: haszno szamlazzhu list (nem a bizonylat sz\xE1ma)",
@@ -364,11 +393,11 @@ var HINTS = {
 };
 var NAMED = {
   szamlazzhu_busy: (id) => `Egy kor\xE1bbi sztorn\xF3 nincs elint\xE9zve. Azt friss\xEDtsd, ne az eredetit: haszno szamlazzhu refresh ${id}. M\xE1sik sztorn\xF3t ne ind\xEDts. Ha bizonytalan marad, a tulajdonos rendezi itt: ${SZAMLAZZHU_PAGE}`,
-  szamlazzhu_proforma_unclear: (id) => `${HINTS.szamlazzhu_proforma_unclear} A d\xEDjbek\xE9r\u0151 azonos\xEDt\xF3ja: ${id}`,
-  szamlazzhu_proforma_other_order: (id) => `${HINTS.szamlazzhu_proforma_other_order} A d\xEDjbek\xE9r\u0151 \xE9s a rendel\xE9se: haszno szamlazzhu show ${id}`,
+  szamlazzhu_proforma_unclear: (id) => `${HINTS2.szamlazzhu_proforma_unclear} A d\xEDjbek\xE9r\u0151 azonos\xEDt\xF3ja: ${id}`,
+  szamlazzhu_proforma_other_order: (id) => `${HINTS2.szamlazzhu_proforma_other_order} A d\xEDjbek\xE9r\u0151 \xE9s a rendel\xE9se: haszno szamlazzhu show ${id}`,
   szamlazzhu_too_many_attempts: (id) => `Lehet, hogy elk\xE9sz\xFClt, ez\xE9rt ne \xE1ll\xEDts ki \xFAjat. A tulajdonos n\xE9zi meg a Sz\xE1ml\xE1zz.hu-n, \xE9s ha nincs ott, itt jel\xF6li, hogy nem k\xE9sz\xFClt el (a bizonylat azonos\xEDt\xF3ja: ${id}): ${SZAMLAZZHU_PAGE}`
 };
-var szamlazzhuHint = (code, documentId) => !code ? void 0 : documentId !== void 0 && Object.hasOwn(NAMED, code) ? NAMED[code](documentId) : Object.hasOwn(HINTS, code) ? HINTS[code] : void 0;
+var szamlazzhuHint = (code, documentId) => !code ? void 0 : documentId !== void 0 && Object.hasOwn(NAMED, code) ? NAMED[code](documentId) : Object.hasOwn(HINTS2, code) ? HINTS2[code] : void 0;
 
 // src/client/time.ts
 function localDateTime(date) {
@@ -518,7 +547,7 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
   const requestId = typeof api?.requestId === "string" ? redact(api.requestId) : void 0;
   const ownHint = fallbackHint && redact(fallbackHint);
   const statusHint = api && apiHint(api.status, apiCode, context, message, api.retryAfterMs);
-  const hint = szamlazzhuHint(apiCode, api?.documentId) ?? (api?.mayHaveRun && statusHint && ownHint ? `${statusHint} ${ownHint}` : statusHint ?? ownHint) ?? OWN_HINTS[ownCode(err) ?? code ?? ""] ?? (err instanceof NetworkError ? "Ellen\u0151rizd az internetkapcsolatot \xE9s a c\xEDmet (--api-url, HASZNO_API_URL): haszno account doctor" : void 0);
+  const hint = szamlazzhuHint(apiCode, api?.documentId) ?? szamlazoHint(apiCode) ?? (api?.mayHaveRun && statusHint && ownHint ? `${statusHint} ${ownHint}` : statusHint ?? ownHint) ?? OWN_HINTS[ownCode(err) ?? code ?? ""] ?? (err instanceof NetworkError ? "Ellen\u0151rizd az internetkapcsolatot \xE9s a c\xEDmet (--api-url, HASZNO_API_URL): haszno account doctor" : void 0);
   const link = docsUrl(api?.docs ?? docs);
   const docsLink = link && redact(link);
   if (json) {
@@ -2098,7 +2127,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-LI2ZJIAH.js");
+    const { runAdsMcp } = await import("./ads-mcp-UVXQETMQ.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2110,6 +2139,8 @@ export {
   shellQuote,
   invocationResult,
   reportCliInvocation,
+  SZAMLAZO_PAGE,
+  szamlazoHint,
   SZAMLAZZHU_PAGE,
   szamlazzhuHint,
   localDateTime,
@@ -2172,4 +2203,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-TFUG6X6D.js.map
+//# sourceMappingURL=chunk-VGS4J3AH.js.map
