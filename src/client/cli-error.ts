@@ -2,6 +2,7 @@ import type { Command } from 'commander'
 import { explainParseError } from './did-you-mean.js'
 import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError, NetworkError } from './error.js'
 import { invocationResult } from './invocation-diagnostics.js'
+import { szamlazoHint } from './szamlazo-hints.js'
 import { szamlazzhuHint } from './szamlazzhu-hints.js'
 import { localDateTime } from './time.js'
 
@@ -180,7 +181,7 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   const ownHint = fallbackHint && redact(fallbackHint)
   const statusHint = api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)
   // Why it was refused now, and also how to repeat it without doing it twice.
-  const hint = szamlazzhuHint(apiCode, api?.documentId) ?? (api?.mayHaveRun && statusHint && ownHint ? `${statusHint} ${ownHint}` : statusHint ?? ownHint)
+  const hint = szamlazzhuHint(apiCode, api?.documentId) ?? szamlazoHint(apiCode) ?? (api?.mayHaveRun && statusHint && ownHint ? `${statusHint} ${ownHint}` : statusHint ?? ownHint)
     ?? OWN_HINTS[ownCode(err) ?? code ?? '']
     ?? (err instanceof NetworkError ? 'Ellenőrizd az internetkapcsolatot és a címet (--api-url, HASZNO_API_URL): haszno account doctor' : undefined)
   const link = docsUrl(api?.docs ?? docs)
