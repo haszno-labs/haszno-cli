@@ -160,7 +160,7 @@ it('swaps the background of a finished video, and refuses half a swap before any
   const image = ['--image', 'https://example.com/a.jpg']
   const { calls } = await run([price], [...swap, ...image])
   expect(calls).toEqual([{ name: 'haszno_studio_generate', arguments: { model: 'video-swap', prompt: 'bright kitchen', count: 1, swap: { mode: 'background', sourceVideoUrl }, images: ['https://example.com/a.jpg'] } }])
-  for (const args of [swap, [...swap.slice(0, 5), ...image], [...swap, ...image, '--model', 'soul-2'], ['media', 'create', 'x', '--model', 'video-swap', ...image]]) {
+  for (const args of [swap, [...swap.slice(0, 5), ...image], [...swap, ...image, '--model', 'soul-2'], [...swap.slice(0, 6), 'https://cdn.example.com/film.mp4?a=1', ...image], ['media', 'create', 'x', '--model', 'video-swap', ...image]]) {
     expect(await run([], args)).toMatchObject({ exit: 2, calls: [] })
   }
 })

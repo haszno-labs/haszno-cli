@@ -143,7 +143,8 @@ export function registerMediaCommands(program: Command, http: HttpOptions, overr
     if (failure) failCli(failure, 1, { json, code: 'download_failed', hint: 'Az alkotás kész, és a Stúdióban is megvan: ne generáld újra.' })
     const missing = result.problems ?? []
     if (missing.length) failCli(`Nem található: ${missing.map((p) => `#${p.id}`).join(', ')}`, 1, { json })
-    if (result.creations.some((g) => g.state === 'failed')) failCli('Nem minden alkotás készült el. A sikertelen ára visszakerül a Stúdió-egyenlegre.', 1, { json, code: 'creation_failed' })
+    const failed = result.creations.filter((g) => g.state === 'failed')
+    if (failed.length) failCli(`Nem minden alkotás készült el.${failed.some((g) => g.paidBy === 'haszno') ? ' A sikertelen ára visszakerül a Stúdió-egyenlegre.' : ''}`, 1, { json, code: 'creation_failed' })
   }
 
   /** A file of this machine goes up to the shop's pictures first; an address is passed on. */
@@ -194,6 +195,7 @@ export function registerMediaCommands(program: Command, http: HttpOptions, overr
       if (o.image.length > 4) failCli('Legfeljebb 4 forráskép adható meg.', 2, { json })
       if (o.out && !o.wait) failCli('Az --out megvárja a kész fájlt, ezért nem fér össze a --no-wait kapcsolóval.', 2, { json })
       if (!!o.swap !== !!o.video || (o.swap && o.image.length !== 1)) failCli('A cseréhez együtt kell: --swap, --video és egy --image.', 2, { json })
+      if (o.video && !/^https:\/\/[^?#]+$/i.test(o.video)) failCli('A --video egy https:// kezdetű cím legyen, „?” és „#” nélkül: egy kész videó címe a haszno media list szerint.', 2, { json })
       if (!o.swap && o.model === 'video-swap') failCli('A video-swap modellhez add meg: --swap, --video és egy --image.', 2, { json })
       // --swap has one model; naming another one is a mistake, not something to overrule silently.
       if (o.swap && cmd.getOptionValueSource('model') === 'cli' && o.model !== 'video-swap') failCli('A cseréhez hagyd el a --model kapcsolót.', 2, { json })

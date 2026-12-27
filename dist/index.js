@@ -14274,7 +14274,8 @@ function registerMediaCommands(program2, http, overrides = {}) {
     if (failure) failCli(failure, 1, { json, code: "download_failed", hint: "Az alkot\xE1s k\xE9sz, \xE9s a St\xFAdi\xF3ban is megvan: ne gener\xE1ld \xFAjra." });
     const missing = result.problems ?? [];
     if (missing.length) failCli(`Nem tal\xE1lhat\xF3: ${missing.map((p) => `#${p.id}`).join(", ")}`, 1, { json });
-    if (result.creations.some((g) => g.state === "failed")) failCli("Nem minden alkot\xE1s k\xE9sz\xFClt el. A sikertelen \xE1ra visszaker\xFCl a St\xFAdi\xF3-egyenlegre.", 1, { json, code: "creation_failed" });
+    const failed = result.creations.filter((g) => g.state === "failed");
+    if (failed.length) failCli(`Nem minden alkot\xE1s k\xE9sz\xFClt el.${failed.some((g) => g.paidBy === "haszno") ? " A sikertelen \xE1ra visszaker\xFCl a St\xFAdi\xF3-egyenlegre." : ""}`, 1, { json, code: "creation_failed" });
   }
   async function source(image, json) {
     if (/^https:\/\//i.test(image)) return image;
@@ -14302,6 +14303,7 @@ function registerMediaCommands(program2, http, overrides = {}) {
     if (o.image.length > 4) failCli("Legfeljebb 4 forr\xE1sk\xE9p adhat\xF3 meg.", 2, { json });
     if (o.out && !o.wait) failCli("Az --out megv\xE1rja a k\xE9sz f\xE1jlt, ez\xE9rt nem f\xE9r \xF6ssze a --no-wait kapcsol\xF3val.", 2, { json });
     if (!!o.swap !== !!o.video || o.swap && o.image.length !== 1) failCli("A cser\xE9hez egy\xFCtt kell: --swap, --video \xE9s egy --image.", 2, { json });
+    if (o.video && !/^https:\/\/[^?#]+$/i.test(o.video)) failCli("A --video egy https:// kezdet\u0171 c\xEDm legyen, \u201E?\u201D \xE9s \u201E#\u201D n\xE9lk\xFCl: egy k\xE9sz vide\xF3 c\xEDme a haszno media list szerint.", 2, { json });
     if (!o.swap && o.model === "video-swap") failCli("A video-swap modellhez add meg: --swap, --video \xE9s egy --image.", 2, { json });
     if (o.swap && cmd.getOptionValueSource("model") === "cli" && o.model !== "video-swap") failCli("A cser\xE9hez hagyd el a --model kapcsol\xF3t.", 2, { json });
     let result;
