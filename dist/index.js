@@ -24,7 +24,7 @@ import {
   szamlazoHint,
   szamlazzhuHint,
   writeCliError
-} from "./chunk-FLNP7DIT.js";
+} from "./chunk-37HQXD6A.js";
 import {
   CLI_VERSION,
   CodedError,
@@ -49,7 +49,7 @@ import {
   retryAfterMs,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-2AMEZAGE.js";
+} from "./chunk-PGDBW6VQ.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -4979,7 +4979,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-SUDOP6MG.js");
+        const { post: httpPost } = await import("./http-RNYPBQII.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -5083,12 +5083,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-E2M6ITIW.js");
-    const { isShopToken: isShopToken2 } = await import("./http-SUDOP6MG.js");
+    const { isShopToken: isShopToken2 } = await import("./http-RNYPBQII.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-SUDOP6MG.js");
+        const { get: httpGet } = await import("./http-RNYPBQII.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson4(me);
@@ -5266,7 +5266,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-SUDOP6MG.js");
+      const { get: httpGet } = await import("./http-RNYPBQII.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(me);
@@ -5465,7 +5465,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-SUDOP6MG.js");
+      const { get: httpGet } = await import("./http-RNYPBQII.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(items);
@@ -5508,7 +5508,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-SUDOP6MG.js");
+      const { del: httpDel } = await import("./http-RNYPBQII.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson4(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -14162,7 +14162,7 @@ import { mkdirSync as mkdirSync11, writeFileSync as writeFileSync14 } from "fs";
 import { join as join13 } from "path";
 import { createInterface as createInterface7 } from "readline/promises";
 import { InvalidArgumentError as InvalidArgumentError4, Option as Option7 } from "commander";
-var MODELS = ["marketing-image", "soul-2", "seedance-2.5", "kling-4.5", "muse-video-2"];
+var MODELS = ["marketing-image", "soul-2", "seedance-2.5", "kling-4.5", "muse-video-2", "video-swap"];
 var ASPECTS2 = ["1:1", "9:16", "4:3", "3:4", "16:9"];
 var WAIT_MS = 15 * 6e4;
 var MAX_FILE_BYTES = 300 * 1024 * 1024;
@@ -14274,7 +14274,7 @@ function registerMediaCommands(program2, http, overrides = {}) {
     if (failure) failCli(failure, 1, { json, code: "download_failed", hint: "Az alkot\xE1s k\xE9sz, \xE9s a St\xFAdi\xF3ban is megvan: ne gener\xE1ld \xFAjra." });
     const missing = result.problems ?? [];
     if (missing.length) failCli(`Nem tal\xE1lhat\xF3: ${missing.map((p) => `#${p.id}`).join(", ")}`, 1, { json });
-    if (result.creations.some((g) => g.state === "failed")) failCli("Nem minden alkot\xE1s k\xE9sz\xFClt el. A sikertelen \xE1r\xE1t nem vonjuk le.", 1, { json, code: "creation_failed" });
+    if (result.creations.some((g) => g.state === "failed")) failCli("Nem minden alkot\xE1s k\xE9sz\xFClt el. A sikertelen \xE1ra visszaker\xFCl a St\xFAdi\xF3-egyenlegre.", 1, { json, code: "creation_failed" });
   }
   async function source(image, json) {
     if (/^https:\/\//i.test(image)) return image;
@@ -14284,11 +14284,11 @@ function registerMediaCommands(program2, http, overrides = {}) {
     if (!type) return failCli(`Ez a f\xE1jl a tartalma szerint nem k\xE9p: ${image}`, 2, { json });
     return (await uploadImage(bytes, type, "image", http)).url;
   }
-  const media = program2.command("media").description("K\xE9pek \xE9s vide\xF3k gener\xE1l\xE1sa a Haszno St\xFAdi\xF3ban, Haszno-kreditb\u0151l vagy a bolt saj\xE1t Higgsfield-egyenleg\xE9b\u0151l");
+  const media = program2.command("media").description("K\xE9pek \xE9s vide\xF3k gener\xE1l\xE1sa a Haszno St\xFAdi\xF3ban, Haszno-kreditb\u0151l");
   media.command("list", { isDefault: true }).description("A legut\xF3bbi alkot\xE1sok, a modellek \xE9s a keret").addOption(new Option7("--kind <fajta>", "csak k\xE9pek vagy csak vide\xF3k").choices(["image", "video"])).option("--limit <n>", "legfeljebb ennyi alkot\xE1s", integer(1, 100), 12).action(async ({ kind, limit }, cmd) => {
     await answer(cmd, http, () => tool2("haszno_studio_overview", { ...kind && { kind }, limit }), (v) => [
       v.credits ? `Haszno-kredit: ${forints(v.credits.balanceHuf)} (\xFCgyn\xF6k\xF6k \xE9s a parancssor ma m\xE9g: ${forints(v.credits.agentsMaySpendTodayHuf)})` : "Haszno-kreditb\u0151l most nem lehet gener\xE1lni.",
-      `Saj\xE1t Higgsfield-fi\xF3k: ${v.ownHiggsfield ? "bek\xF6tve" : "nincs bek\xF6tve"}`,
+      ...!v.credits && v.ownHiggsfield ? ["Addig a kor\xE1bban bek\xF6t\xF6tt Higgsfield-fi\xF3kod fizethet: --pay own"] : [],
       `Modellek: ${v.models.map((m) => `${clean(m.id)} (${m.kind === "video" ? "vide\xF3" : "k\xE9p"})`).join(", ")}`,
       "",
       ...v.creations.length ? table(["ID", "\xC1llapot", "Modell", "Le\xEDr\xE1s", "C\xEDm"], v.creations.map((g) => [String(g.id), STATES[g.state] ?? clean(g.state), clean(g.model), cut(clean(g.prompt), 40), clean(g.resultUrl)])) : ["M\xE9g nincs alkot\xE1s."],
@@ -14296,20 +14296,24 @@ function registerMediaCommands(program2, http, overrides = {}) {
       `Az \xF6sszes: ${clean(v.page)}`
     ]);
   });
-  media.command("create <le\xEDr\xE1s>").description("K\xE9p vagy vide\xF3 gener\xE1l\xE1sa. P\xC9NZBE KER\xDCL: el\u0151bb ki\xEDrja az \xE1rat, \xE9s r\xE1k\xE9rdez").addOption(new Option7("--model <modell>", "k\xE9p: marketing-image, soul-2; vide\xF3: seedance-2.5, kling-4.5, muse-video-2").choices(MODELS).default("marketing-image")).option("--image <f\xE1jl|https-c\xEDm>", "forr\xE1sk\xE9p, t\xF6bbsz\xF6r is megadhat\xF3", collect5, []).addOption(new Option7("--aspect <ar\xE1ny>", "k\xE9par\xE1ny").choices(ASPECTS2)).option("--resolution <felbont\xE1s>", "a modell felbont\xE1sainak egyike").option("--seconds <n>", "a vide\xF3 hossza", integer(3, 45)).option("--count <n>", "ennyi v\xE1ltozat; mindegyik k\xFCl\xF6n ker\xFCl p\xE9nzbe", integer(1, 4), 1).addOption(new Option7("--pay <ki>", "haszno: Haszno-kredit; own: a bolt saj\xE1t Higgsfield-egyenlege").choices(["haszno", "own"])).option("--max <Ft>", "Haszno-kreditb\u0151l \xF6sszesen legfeljebb ennyi; f\xF6l\xF6tte nem indul el", integer(1, 1e6)).option("--yes", "k\xE9rd\xE9s n\xE9lk\xFCl elind\xEDtja (a saj\xE1t Higgsfield-egyenlegb\u0151l csak --pay own mellett)").option("--no-wait", "nem v\xE1rja meg, am\xEDg elk\xE9sz\xFCl").option("--out <mappa>", "ide menti a k\xE9sz f\xE1jlokat").addHelpText("after", '\nP\xE9ld\xE1k:\n  haszno media create "white coffee maker on a marble counter, soft morning light" --image kave.jpg\n  haszno media create "slow push-in, steam rising" --model seedance-2.5 --image kave.jpg --aspect 9:16 --seconds 8 --out ./videok\n\nA k\xE9sz alkot\xE1s a fi\xF3kod St\xFAdi\xF3j\xE1ban is megvan. A le\xEDr\xE1st \xE9rdemes angolul \xEDrni.').action(async (prompt, o, cmd) => {
+  media.command("create <le\xEDr\xE1s>").description("K\xE9p vagy vide\xF3 gener\xE1l\xE1sa. P\xC9NZBE KER\xDCL: el\u0151bb ki\xEDrja az \xE1rat, \xE9s r\xE1k\xE9rdez").addOption(new Option7("--model <modell>", "k\xE9p: marketing-image, soul-2; vide\xF3: seedance-2.5, kling-4.5, muse-video-2; csere egy k\xE9sz vide\xF3n: video-swap").choices(MODELS).default("marketing-image")).option("--image <f\xE1jl|https-c\xEDm>", "forr\xE1sk\xE9p, t\xF6bbsz\xF6r is megadhat\xF3", collect5, []).addOption(new Option7("--swap <mit>", "csere a --video c\xEDmen l\xE9v\u0151 vide\xF3n, az --image k\xE9pre").choices(["background", "character"])).option("--video <https-c\xEDm>", "a boltod egyik k\xE9sz vide\xF3j\xE1nak c\xEDme a cser\xE9hez").addOption(new Option7("--aspect <ar\xE1ny>", "k\xE9par\xE1ny").choices(ASPECTS2)).option("--resolution <felbont\xE1s>", "a modell felbont\xE1sainak egyike").option("--seconds <n>", "a vide\xF3 hossza", integer(3, 45)).option("--count <n>", "ennyi v\xE1ltozat; mindegyik k\xFCl\xF6n ker\xFCl p\xE9nzbe", integer(1, 4), 1).addOption(new Option7("--pay <ki>", "haszno: Haszno-kredit; own: a kor\xE1bban bek\xF6t\xF6tt Higgsfield-fi\xF3k").choices(["haszno", "own"]).hideHelp()).option("--max <Ft>", "Haszno-kreditb\u0151l \xF6sszesen legfeljebb ennyi; f\xF6l\xF6tte nem indul el", integer(1, 1e6)).option("--yes", "k\xE9rd\xE9s n\xE9lk\xFCl elind\xEDtja").option("--no-wait", "nem v\xE1rja meg, am\xEDg elk\xE9sz\xFCl").option("--out <mappa>", "ide menti a k\xE9sz f\xE1jlokat").addHelpText("after", '\nP\xE9ld\xE1k:\n  haszno media create "white coffee maker on a marble counter, soft morning light" --image kave.jpg\n  haszno media create "slow push-in, steam rising" --model seedance-2.5 --image kave.jpg --aspect 9:16 --seconds 8 --out ./videok\n  haszno media create "a bright modern kitchen" --swap background --video <k\xE9sz vide\xF3 c\xEDme> --image konyha.jpg\n\nA k\xE9sz alkot\xE1s a fi\xF3kod St\xFAdi\xF3j\xE1ban is megvan. A le\xEDr\xE1st \xE9rdemes angolul \xEDrni.').action(async (prompt, o, cmd) => {
     const json = wantsJson(cmd);
     requireLogin(http, json);
     if (o.image.length > 4) failCli("Legfeljebb 4 forr\xE1sk\xE9p adhat\xF3 meg.", 2, { json });
     if (o.out && !o.wait) failCli("Az --out megv\xE1rja a k\xE9sz f\xE1jlt, ez\xE9rt nem f\xE9r \xF6ssze a --no-wait kapcsol\xF3val.", 2, { json });
+    if (!!o.swap !== !!o.video || o.swap && o.image.length !== 1) failCli("A cser\xE9hez egy\xFCtt kell: --swap, --video \xE9s egy --image.", 2, { json });
+    if (!o.swap && o.model === "video-swap") failCli("A video-swap modellhez add meg: --swap, --video \xE9s egy --image.", 2, { json });
+    if (o.swap && cmd.getOptionValueSource("model") === "cli" && o.model !== "video-swap") failCli("A cser\xE9hez hagyd el a --model kapcsol\xF3t.", 2, { json });
     let result;
     let confirmed2;
     try {
       const images = [];
       for (const image of o.image) images.push(await source(image, json));
       const input = {
-        model: o.model,
+        model: o.swap ? "video-swap" : o.model,
         prompt,
         count: o.count,
+        ...o.swap && { swap: { mode: o.swap, sourceVideoUrl: o.video } },
         ...images.length && { images },
         ...o.aspect && { aspect: o.aspect },
         ...o.resolution && { resolution: o.resolution },

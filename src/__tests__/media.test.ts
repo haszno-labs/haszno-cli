@@ -154,6 +154,17 @@ it('ends with 1 when a creation failed or is missing', async () => {
   expect((await run([{ ...done, problems: [{ id: 9, status: 404 }] }], ['media', 'get', '7', '9'])).err).toContain('#9')
 })
 
+it('swaps the background of a finished video, and refuses half a swap before anything is asked', async () => {
+  const sourceVideoUrl = 'https://cdn.example.com/film.mp4'
+  const swap = ['media', 'create', 'bright kitchen', '--swap', 'background', '--video', sourceVideoUrl]
+  const image = ['--image', 'https://example.com/a.jpg']
+  const { calls } = await run([price], [...swap, ...image])
+  expect(calls).toEqual([{ name: 'haszno_studio_generate', arguments: { model: 'video-swap', prompt: 'bright kitchen', count: 1, swap: { mode: 'background', sourceVideoUrl }, images: ['https://example.com/a.jpg'] } }])
+  for (const args of [swap, [...swap.slice(0, 5), ...image], [...swap, ...image, '--model', 'soul-2'], ['media', 'create', 'x', '--model', 'video-swap', ...image]]) {
+    expect(await run([], args)).toMatchObject({ exit: 2, calls: [] })
+  }
+})
+
 it('refuses a file that is no picture before anything is asked', async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'haszno-media-')), 'a.jpg')
   writeFileSync(file, 'text')
@@ -161,7 +172,7 @@ it('refuses a file that is no picture before anything is asked', async () => {
 })
 
 it('lists what there is, without control characters, and shows the sentence of a refusal', async () => {
-  const overview = { credits: { balanceHuf: 3000, agentsMaySpendTodayHuf: 5000 }, ownHiggsfield: false, models: [{ id: 'soul-2', kind: 'image', name: 'SOUL' }], creations: [creation('done', { prompt: 'a\u001b[31mb' })], more: 0, page: 'https://haszno.com/app/kreativ-studio' }
+  const overview = { credits: { balanceHuf: 3000, agentsMaySpendTodayHuf: 5000 }, models: [{ id: 'soul-2', kind: 'image', name: 'SOUL' }], creations: [creation('done', { prompt: 'a\u001b[31mb' })], more: 0, page: 'https://haszno.com/app/kreativ-studio' }
   const r = await run([overview], ['media'])
   expect(r.calls).toEqual([{ name: 'haszno_studio_overview', arguments: { limit: 12 } }])
   expect(r.out).toContain('soul-2 (kép)')

@@ -1,13 +1,13 @@
 /**
  * CLI commands: pictures and videos generated in the Haszno Stúdió (Higgsfield), over the hosted MCP tools haszno_studio_*.
  *
- *   haszno media [list] [--kind image|video] [--limit <n>]   newest creations, the models and who can pay
+ *   haszno media [list] [--kind image|video] [--limit <n>]   newest creations, the models and what is left to spend
  *   haszno media create "<prompt>" [--model …] [--image <file|url>]… [--aspect …] [--resolution …] [--seconds <n>] [--count <n>]
- *                       [--pay haszno|own] [--max <Ft>] [--yes] [--no-wait] [--out <dir>]
+ *                       [--swap background|character --video <url>] [--max <Ft>] [--yes] [--no-wait] [--out <dir>]
  *   haszno media get <id…> [--wait] [--out <dir>]
  *
- * create COSTS MONEY (Haszno credits, or the shop's own Higgsfield balance): it shows the price and asks; without a terminal
- * it needs --yes, and with --json too. `haszno video` is something else: it runs the Higgsfield CLI of this machine.
+ * create COSTS MONEY (Haszno credits): it shows the price and asks; without a terminal it needs --yes, and with --json too.
+ * Only while Haszno credits are switched off can a Higgsfield account connected earlier pay, and --yes alone never charges that one. `haszno video` is something else: it runs the Higgsfield CLI of this machine.
  *
  * Exit codes: 0 success, 1 server error, a failed creation or not confirmed, 2 bad input.
  */
@@ -22,7 +22,7 @@ import { answer, clean, cut, notOffered, printJson, printLines, requireLogin, ta
 import { imageType, MAX_IMAGE_BYTES, uploadImage } from '../client/upload.js'
 import { readLocalFile } from './upload.js'
 
-const MODELS = ['marketing-image', 'soul-2', 'seedance-2.5', 'kling-4.5', 'muse-video-2']
+const MODELS = ['marketing-image', 'soul-2', 'seedance-2.5', 'kling-4.5', 'muse-video-2', 'video-swap']
 const ASPECTS = ['1:1', '9:16', '4:3', '3:4', '16:9']
 /** A video is ready in a few minutes; after this the command gives the id back instead of waiting on. */
 const WAIT_MS = 15 * 60_000
@@ -32,7 +32,7 @@ interface Creation { id: number; kind: string; state: string; model: string; pro
 interface Created { creations: Creation[]; problems?: { id: number; error?: string }[] }
 interface Overview extends Created {
   credits: { balanceHuf: number; agentsMaySpendTodayHuf: number } | null
-  ownHiggsfield: boolean; message?: string; more: number; page: string
+  ownHiggsfield?: boolean; message?: string; more: number; page: string
   models: { id: string; kind: string; name: string }[]
 }
 interface Price { items: number; money?: { amount: number; currency: string }; balanceHuf?: number | null; willBeRefused?: string; confirmWith: { pay: string; requestId: string; maxHuf?: number } }
@@ -143,7 +143,7 @@ export function registerMediaCommands(program: Command, http: HttpOptions, overr
     if (failure) failCli(failure, 1, { json, code: 'download_failed', hint: 'Az alkotás kész, és a Stúdióban is megvan: ne generáld újra.' })
     const missing = result.problems ?? []
     if (missing.length) failCli(`Nem található: ${missing.map((p) => `#${p.id}`).join(', ')}`, 1, { json })
-    if (result.creations.some((g) => g.state === 'failed')) failCli('Nem minden alkotás készült el. A sikertelen árát nem vonjuk le.', 1, { json, code: 'creation_failed' })
+    if (result.creations.some((g) => g.state === 'failed')) failCli('Nem minden alkotás készült el. A sikertelen ára visszakerül a Stúdió-egyenlegre.', 1, { json, code: 'creation_failed' })
   }
 
   /** A file of this machine goes up to the shop's pictures first; an address is passed on. */
@@ -156,7 +156,7 @@ export function registerMediaCommands(program: Command, http: HttpOptions, overr
     return (await uploadImage(bytes, type, 'image', http)).url
   }
 
-  const media = program.command('media').description('Képek és videók generálása a Haszno Stúdióban, Haszno-kreditből vagy a bolt saját Higgsfield-egyenlegéből')
+  const media = program.command('media').description('Képek és videók generálása a Haszno Stúdióban, Haszno-kreditből')
 
   media.command('list', { isDefault: true })
     .description('A legutóbbi alkotások, a modellek és a keret')
@@ -165,7 +165,7 @@ export function registerMediaCommands(program: Command, http: HttpOptions, overr
     .action(async ({ kind, limit }: { kind?: string; limit: number }, cmd: Command) => {
       await answer(cmd, http, () => tool<Overview>('haszno_studio_overview', { ...(kind && { kind }), limit }), (v) => [
         v.credits ? `Haszno-kredit: ${forints(v.credits.balanceHuf)} (ügynökök és a parancssor ma még: ${forints(v.credits.agentsMaySpendTodayHuf)})` : 'Haszno-kreditből most nem lehet generálni.',
-        `Saját Higgsfield-fiók: ${v.ownHiggsfield ? 'bekötve' : 'nincs bekötve'}`,
+        ...(!v.credits && v.ownHiggsfield ? ['Addig a korábban bekötött Higgsfield-fiókod fizethet: --pay own'] : []),
         `Modellek: ${v.models.map((m) => `${clean(m.id)} (${m.kind === 'video' ? 'videó' : 'kép'})`).join(', ')}`, '',
         ...(v.creations.length ? table(['ID', 'Állapot', 'Modell', 'Leírás', 'Cím'], v.creations.map((g) => [String(g.id), STATES[g.state] ?? clean(g.state), clean(g.model), cut(clean(g.prompt), 40), clean(g.resultUrl)])) : ['Még nincs alkotás.']),
         ...(v.more ? [`… és még ${v.more}`] : []), `Az összes: ${clean(v.page)}`,
@@ -174,30 +174,36 @@ export function registerMediaCommands(program: Command, http: HttpOptions, overr
 
   media.command('create <leírás>')
     .description('Kép vagy videó generálása. PÉNZBE KERÜL: előbb kiírja az árat, és rákérdez')
-    .addOption(new Option('--model <modell>', 'kép: marketing-image, soul-2; videó: seedance-2.5, kling-4.5, muse-video-2').choices(MODELS).default('marketing-image'))
+    .addOption(new Option('--model <modell>', 'kép: marketing-image, soul-2; videó: seedance-2.5, kling-4.5, muse-video-2; csere egy kész videón: video-swap').choices(MODELS).default('marketing-image'))
     .option('--image <fájl|https-cím>', 'forráskép, többször is megadható', collect, [])
+    .addOption(new Option('--swap <mit>', 'csere a --video címen lévő videón, az --image képre').choices(['background', 'character']))
+    .option('--video <https-cím>', 'a boltod egyik kész videójának címe a cseréhez')
     .addOption(new Option('--aspect <arány>', 'képarány').choices(ASPECTS))
     .option('--resolution <felbontás>', 'a modell felbontásainak egyike')
     .option('--seconds <n>', 'a videó hossza', integer(3, 45))
     .option('--count <n>', 'ennyi változat; mindegyik külön kerül pénzbe', integer(1, 4), 1)
-    .addOption(new Option('--pay <ki>', 'haszno: Haszno-kredit; own: a bolt saját Higgsfield-egyenlege').choices(['haszno', 'own']))
+    .addOption(new Option('--pay <ki>', 'haszno: Haszno-kredit; own: a korábban bekötött Higgsfield-fiók').choices(['haszno', 'own']).hideHelp())
     .option('--max <Ft>', 'Haszno-kreditből összesen legfeljebb ennyi; fölötte nem indul el', integer(1, 1_000_000))
-    .option('--yes', 'kérdés nélkül elindítja (a saját Higgsfield-egyenlegből csak --pay own mellett)')
+    .option('--yes', 'kérdés nélkül elindítja')
     .option('--no-wait', 'nem várja meg, amíg elkészül')
     .option('--out <mappa>', 'ide menti a kész fájlokat')
-    .addHelpText('after', '\nPéldák:\n  haszno media create "white coffee maker on a marble counter, soft morning light" --image kave.jpg\n  haszno media create "slow push-in, steam rising" --model seedance-2.5 --image kave.jpg --aspect 9:16 --seconds 8 --out ./videok\n\nA kész alkotás a fiókod Stúdiójában is megvan. A leírást érdemes angolul írni.')
-    .action(async (prompt: string, o: { model: string; image: string[]; aspect?: string; resolution?: string; seconds?: number; count: number; pay?: string; max?: number; yes?: boolean; wait: boolean; out?: string }, cmd: Command) => {
+    .addHelpText('after', '\nPéldák:\n  haszno media create "white coffee maker on a marble counter, soft morning light" --image kave.jpg\n  haszno media create "slow push-in, steam rising" --model seedance-2.5 --image kave.jpg --aspect 9:16 --seconds 8 --out ./videok\n  haszno media create "a bright modern kitchen" --swap background --video <kész videó címe> --image konyha.jpg\n\nA kész alkotás a fiókod Stúdiójában is megvan. A leírást érdemes angolul írni.')
+    .action(async (prompt: string, o: { model: string; image: string[]; swap?: string; video?: string; aspect?: string; resolution?: string; seconds?: number; count: number; pay?: string; max?: number; yes?: boolean; wait: boolean; out?: string }, cmd: Command) => {
       const json = wantsJson(cmd)
       requireLogin(http, json)
       if (o.image.length > 4) failCli('Legfeljebb 4 forráskép adható meg.', 2, { json })
       if (o.out && !o.wait) failCli('Az --out megvárja a kész fájlt, ezért nem fér össze a --no-wait kapcsolóval.', 2, { json })
+      if (!!o.swap !== !!o.video || (o.swap && o.image.length !== 1)) failCli('A cseréhez együtt kell: --swap, --video és egy --image.', 2, { json })
+      if (!o.swap && o.model === 'video-swap') failCli('A video-swap modellhez add meg: --swap, --video és egy --image.', 2, { json })
+      // --swap has one model; naming another one is a mistake, not something to overrule silently.
+      if (o.swap && cmd.getOptionValueSource('model') === 'cli' && o.model !== 'video-swap') failCli('A cseréhez hagyd el a --model kapcsolót.', 2, { json })
       let result: Created
       let confirmed: Record<string, unknown> | undefined
       try {
         const images: string[] = []
         for (const image of o.image) images.push(await source(image, json))
         const input = {
-          model: o.model, prompt, count: o.count, ...(images.length && { images }), ...(o.aspect && { aspect: o.aspect }),
+          model: o.swap ? 'video-swap' : o.model, prompt, count: o.count, ...(o.swap && { swap: { mode: o.swap, sourceVideoUrl: o.video } }), ...(images.length && { images }), ...(o.aspect && { aspect: o.aspect }),
           ...(o.resolution && { resolution: o.resolution }), ...(o.seconds && { durationSec: o.seconds }),
         }
         const price = await tool<Price>('haszno_studio_generate', { ...input, ...(o.pay && { pay: o.pay }) })
