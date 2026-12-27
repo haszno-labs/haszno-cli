@@ -68,6 +68,7 @@ import { registerTodayCommands } from './commands/today.js'
 import { registerPreviewCommands } from './commands/preview.js'
 import { registerAdsCommands } from './commands/ads.js'
 import { registerVideoCommands } from './commands/video.js'
+import { registerMediaCommands } from './commands/media.js'
 import { registerFeedbackCommands } from './commands/feedback.js'
 import { registerHelpCommands } from './commands/help.js'
 import { registerDocsCommands } from './commands/docs.js'
@@ -158,6 +159,7 @@ registerFeedbackCommands(program, sharedOpts)
 registerPreviewCommands(program)
 registerAdsCommands(program, client, manifest.version)
 registerVideoCommands(program, sharedOpts)
+registerMediaCommands(program, sharedOpts)
 registerDocsCommands(program)
 registerInitCommand(program, { httpOpts: sharedOpts })
 registerCompletionCommand(program)

@@ -7,7 +7,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-KWYUEZ2M.js";
+} from "./chunk-2AMEZAGE.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -59,6 +59,9 @@ var WORDS = {
   "stores texts list": "termekszoveg termekleiras szoveg leiras seo pontszam gyenge hianyzo meta description score",
   "stores texts show": "termekszoveg termekleiras szoveg leiras seo meta kulcsszo description",
   "stores texts save": "termekszoveg termekleiras szoveg leiras seo meta atiras atir javit modosit rewrite description title",
+  "media list": "kepek videok generalt studio higgsfield kreativ media kredit egyenleg modell images videos creative credits",
+  "media create": "kep kepet video videot generalas generalj keszits termekfoto reklamkep reklamvideo banner studio higgsfield seedance kling muse kredit kreativ media image picture photo generate creative ad",
+  "media get": "kep video elkeszult kesz letoltes allapot studio download status",
   restock: "keszlet keszleten raktar raktaron utanrendeles kifogy elfogy elfogyott fogy hiany potlas beszerzes rendeljek stock inventory reorder",
   "restock orders": "beszerzes beszerzesek beszallitoi piszkozat megrendelve keszlet purchase",
   "restock draft": "beszerzes piszkozat utanrendeles keszlet rendeljek purchase reorder",
@@ -2127,7 +2130,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-3MYROVUT.js");
+    const { runAdsMcp } = await import("./ads-mcp-LU5HVMMT.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2203,4 +2206,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-M7RTFGHN.js.map
+//# sourceMappingURL=chunk-FLNP7DIT.js.map

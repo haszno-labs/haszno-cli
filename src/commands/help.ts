@@ -14,6 +14,7 @@ const examples = [
   { command: 'haszno shop search kerékpár', description: 'Keress a piactéri hirdetések között.' },
   { command: 'haszno account doctor --json', description: 'Ellenőrizd az API-t, a hitelesítést és az MCP-kapcsolatot.' },
   { command: 'haszno upload kep.jpg', description: 'Tölts fel egy képet, és kapd meg a címét.' },
+  { command: 'haszno media create "<leírás>"', description: 'Generálj képet vagy videót Haszno-kreditből (előbb kiírja az árát).' },
   { command: 'haszno mailer status', description: 'Levélküldés a saját domainedről, a Resend helyett.' },
   { command: 'haszno docs search webhook', description: 'Keress a fejlesztői dokumentációban (bejelentkezés nélkül).' },
   { command: 'haszno preview', description: 'Kérj nyilvános linket a helyben futó alkalmazásodhoz.' },
