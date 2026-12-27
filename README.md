@@ -632,6 +632,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno shop partner syndications remove <adId>` | both (write) | Remove syndication |
 | `haszno shop moderation list` | both | List moderation decisions |
 | `haszno shop moderation appeal <id>` | both (write) | Appeal a moderation decision |
+| `haszno szamlazo ...` | shop token (write to issue) | Haszno's own invoicing, test invoices for now: issue, storno, NAV report; previews without `--yes` |
 | `haszno szamlazzhu ...` | shop token (write to issue) | Own Számlázz.hu account: invoices, receipts, storno, payments; previews without `--yes` |
 | `haszno booking status` | shop token | Booking setup checklist + next step |
 | `haszno booking export` | shop token | Export full booking config as JSON |
@@ -735,6 +736,34 @@ haszno video list --json
 ```
 
 Models: `seedance` (`seedance_2_5`), `kling` (`kling3_0_turbo`), `veo` (`veo3_1`). Only parameters the model declares are passed. The video (max 60 MB) is uploaded with a short-lived Blob client token from the Haszno MCP (`haszno_marketing_video_upload_url` → `haszno_marketing_video_register`); needs a shop token with write scope. Higgsfield videos do not count against the Haszno monthly quota.
+
+## Haszno Számla — invoices issued by Haszno itself
+
+`haszno szamlazo …` works with Haszno's own invoicing, which reports to NAV by itself. **For now it makes test invoices only:**
+numbered `TESZT-…`, not valid invoices, never to be given to a buyer. `status` says whether live ones are possible yet. The owner sets the seller, the
+NAV user and test or live mode in the browser: <https://haszno.com/app/fejlesztoknek/szamlazo>. Needs a shop token, with write scope to
+issue, cancel, report and preview. A test key (`haszno_teszt_…`, made on the same page) works too, and needs no setup: its invoices are made up (`PROBA-…`).
+
+```bash
+haszno szamlazo status                                    # test or live, seller, NAV user, waiting and rejected reports
+haszno szamlazo list [--q <text>]                         # invoices and stornos, newest first, with the state at NAV
+haszno szamlazo show 7                                    # buyer, lines, totals, NAV's messages
+haszno szamlazo pdf 7 --out invoice.pdf                   # never overwrites a file
+haszno szamlazo taxpayer 12345678                         # name and address of a Hungarian company
+
+haszno szamlazo issue --name "Kiss Anna" --zip 1011 --city Budapest --street "Fő utca 1." \
+  --line "Póló;2;4990;27" --gross --payment card --delivery-date 2026-12-27     # preview: buyer, lines, totals, and a key
+#   … the same command + --env test --key <key> --yes     # issues it
+haszno szamlazo issue --file invoice.json                 # the fields of POST /api/shop/szamlazo/invoices
+haszno szamlazo storno 7
+haszno szamlazo report 7                                  # sends a rejected report again, or asks NAV now
+```
+
+- `issue`, `storno` and `report` **only preview without `--yes`** (`--json`: `"dryRun": true`).
+- **One key, one invoice.** After a lost answer run the same command with the same `--key`: an invoice that was made comes back, no second is made.
+- `issue --yes` needs `--env test` or `--env live` (a test key: `--env sandbox`), so that a switch on the page never turns a test into a real invoice.
+- Hungarian buyers and forints only. `--tax-number` makes the buyer a company; `--other` is an organisation without a tax number.
+- An issued invoice cannot be changed or deleted, only cancelled. It stays issued when NAV rejects its report: do not issue it again.
 
 ## Számlázz.hu — the shop's own invoicing account
 

@@ -808,14 +808,17 @@ describe('haszno logout', () => {
     try {
       writeConfigFile({ apiKey: TOKEN, apiUrl: BASE }, cfgPath)
 
+      // Never the real server: the revocation is a network call.
+      const { fn, calls } = makeFetch(200, { ok: true })
       const prog = new Command().name('haszno').option('--json').exitOverride()
-      registerAccountCommands(prog, makeStubClient(), { configPath: cfgPath })
+      registerAccountCommands(prog, makeStubClient(), { configPath: cfgPath, httpOpts: { fetch: fn } })
 
       const cap = captureOutput()
       try {
         await prog.parseAsync(['logout'], { from: 'user' })
         const cfg = readConfigFile(cfgPath)
         expect(cfg.apiKey).toBeUndefined()
+        expect(calls.map(({ url }) => url)).toEqual([`${BASE}/api/v1/auth/tokens/revoke-current`])
         expect(cap.text()).toContain('Kijelentkezve')
       } finally { cap.restore() }
     } finally {

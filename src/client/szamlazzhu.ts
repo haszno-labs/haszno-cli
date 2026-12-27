@@ -86,7 +86,7 @@ export function lineOf(text: string): Json {
   return { name, qty: amountOf(qty, 'mennyiség'), unitPrice: amountOf(price, 'egységár'), vat: vat.replace(/\s*%$/, ''), ...(unit && { unit }) }
 }
 
-const given = (values: Json): Json => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined))
+export const given = (values: Json): Json => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined))
 
 /** The document from the file, with the flags on top of it. `receipt`: it has no buyer. */
 export function documentOf(flags: DocumentFlags, { receipt = false } = {}): { document: Json; key?: string } {

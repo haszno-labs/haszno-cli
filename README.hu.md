@@ -603,6 +603,7 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno mail-templates [list\|starters\|get\|check\|preview\|guide]` | bolt-token | A Haszno Mail levélsablonjai |
 | `haszno mail-templates create\|edit\|variants\|undo` | bolt-token (write) | Egy sablon vázlatának módosítása |
 | `haszno mail-templates publish <id>` | bolt-token (write) | Közzétételt kér a tulajdonostól; `--yes` nélkül csak előnézet |
+| `haszno szamlazo ...` | bolt-token (kiállításhoz write) | A Haszno saját számlázója, egyelőre tesztszámlákkal: kiállítás, sztornó, NAV-jelentés; `--yes` nélkül csak előnézet |
 | `haszno szamlazzhu ...` | bolt-token (kiállításhoz write) | Saját Számlázz.hu-fiók: számla, nyugta, sztornó, befizetés; `--yes` nélkül csak előnézet |
 | `haszno upload <fájl>` | bolt-token (write) | Kép a bolt képei közé; a címét írja ki |
 | `haszno webshop templates [list\|get]` | bolt-token | Saját oldalsablonok és a kész sablonok |
@@ -723,6 +724,34 @@ haszno preview --port 5173 --max-hours 2
 ```
 
 Futtasd a projekt mappájában, miközben fut az alkalmazás; be kell jelentkezned (`haszno login`). Cloudflare quick tunnelt nyit, és kiír egy `https://….trycloudflare.com` linket, amelyet **bárki megnyithat, aki ismeri**. A link addig él, amíg az alkalmazásod fut, legfeljebb 24 óráig; Ctrl+C-vel leállítható. Ha a `cloudflared` nincs a `PATH`-on, a hivatalos program rögzített verziója a `~/.haszno/bin/` mappába töltődik le, SHA-256 ellenőrzéssel. A `--host` a helyi címet adja meg (alapból `localhost`).
+
+## Haszno Számla — a Haszno saját számlái
+
+A `haszno szamlazo …` a Haszno saját számlázójával dolgozik, amely magától jelent a NAV-nak. **Egyelőre csak tesztszámlát készít:** a
+száma `TESZT-` kezdetű, nem érvényes számla, vevőnek ne add oda. Azt, hogy lehet-e már éles számlát kiállítani, a `status` mutatja. Az eladót, a
+NAV-hozzáférést és a teszt vagy éles módot a tulajdonos állítja be a böngészőben: <https://haszno.com/app/fejlesztoknek/szamlazo>. Bolt-token
+kell hozzá, kiállításhoz, sztornóhoz, jelentéshez és előnézethez write jogú. Tesztkulccsal (`haszno_teszt_…`, ugyanazon az oldalon készül) is megy, beállítás nélkül: annak a számlái kitaláltak (`PROBA-…`).
+
+```bash
+haszno szamlazo status                                    # teszt vagy éles, eladó, NAV-hozzáférés, várakozó és elutasított jelentések
+haszno szamlazo list [--q <szöveg>]                       # számlák és sztornók, a legújabb elöl, a NAV-állapottal
+haszno szamlazo show 7                                    # vevő, tételek, végösszeg, a NAV üzenetei
+haszno szamlazo pdf 7 --out szamla.pdf                    # meglévő fájlt nem ír felül
+haszno szamlazo taxpayer 12345678                         # egy cég neve és címe
+
+haszno szamlazo issue --name "Kiss Anna" --zip 1011 --city Budapest --street "Fő utca 1." \
+  --line "Póló;2;4990;27" --gross --payment card --delivery-date 2026-12-27     # előnézet: vevő, tételek, végösszeg és egy kulcs
+#   … ugyanez + --env test --key <kulcs> --yes            # kiállítja
+haszno szamlazo issue --file szamla.json                  # a POST /api/shop/szamlazo/invoices mezői
+haszno szamlazo storno 7
+haszno szamlazo report 7                                  # elutasított jelentés újraküldése, vagy a NAV megkérdezése most
+```
+
+- Az `issue`, a `storno` és a `report` **`--yes` nélkül csak előnézetet ad** (`--json`: `"dryRun": true`).
+- **Egy kulcs, egy számla.** Ha nem jött válasz, futtasd ugyanazt a parancsot ugyanazzal a `--key` értékkel: ha a számla elkészült, azt kapod vissza, második nem készül.
+- Az `issue --yes` mellé `--env test` vagy `--env live` kell (tesztkulcsnál `--env sandbox`), hogy az oldalon átváltott mód miatt soha ne legyen tesztből valódi számla.
+- Csak magyar vevő és forint. A `--tax-number` céggé teszi a vevőt, az `--other` adószám nélküli szervezet.
+- A kiállított számla nem módosítható és nem törölhető, csak sztornózható. Akkor is kiállítva marad, ha a NAV elutasítja a jelentését: ne állítsd ki újra.
 
 ## Számlázz.hu — a bolt saját számlázófiókja
 
