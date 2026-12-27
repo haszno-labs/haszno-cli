@@ -726,7 +726,7 @@ Models: `seedance` (`seedance_2_5`), `kling` (`kling3_0_turbo`), `veo` (`veo3_1`
 ## Haszno számlázó — invoices issued by Haszno itself
 
 `haszno szamlazo …` works with Haszno's own invoicing, which reports to NAV by itself. **For now it makes test invoices only:**
-numbered `TESZT-…`, not valid invoices, never to be given to a buyer. `status` says when live ones are possible. The owner sets the seller, the
+numbered `TESZT-…`, not valid invoices, never to be given to a buyer. `status` says whether live ones are possible yet. The owner sets the seller, the
 NAV user and test or live mode in the browser: <https://haszno.com/app/fejlesztoknek/szamlazo>. Needs a shop token, with write scope to
 issue, cancel, report and preview. A test key (`haszno_teszt_…`, made on the same page) works too, and needs no setup: its invoices are made up (`PROBA-…`).
 

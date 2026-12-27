@@ -359,14 +359,14 @@ var HINTS = {
   szamlazo_no_seller: `A tulajdonos itt adhatja meg, a b\xF6ng\xE9sz\u0151ben: ${SETTINGS}`,
   szamlazo_no_credentials: `A NAV technikai felhaszn\xE1l\xF3t a tulajdonos itt adhatja meg, a b\xF6ng\xE9sz\u0151ben: ${SETTINGS}`,
   szamlazo_nav_credentials: `A tulajdonos itt ellen\u0151rizheti a NAV-hozz\xE1f\xE9r\xE9st: ${SETTINGS}`,
-  szamlazo_live_off: "Tesztsz\xE1mla k\xE9sz\xFClhet: --env test. Az nem \xE9rv\xE9nyes sz\xE1mla, vev\u0151nek ne add oda.",
+  szamlazo_live_off: "Most csak tesztsz\xE1mla k\xE9sz\xFClhet (ki\xE1ll\xEDt\xE1sn\xE1l: --env test). Az nem \xE9rv\xE9nyes sz\xE1mla, vev\u0151nek ne add oda.",
   szamlazo_not_found: "Az azonos\xEDt\xF3k: haszno szamlazo list (nem a sz\xE1mla sz\xE1ma)",
   szamlazo_order_invoiced: "Ne hagyd el az --order-id kapcsol\xF3t, hogy \xE1tmenjen: a rendel\xE9s k\xE9tszer lenne sz\xE1ml\xE1zva. Keresd meg a sz\xE1ml\xE1j\xE1t.",
   szamlazo_key_conflict: "N\xE9zd meg, elk\xE9sz\xFClt-e a kor\xE1bbi sz\xE1mla: haszno szamlazo list. \xDAj kulcs csak egy val\xF3ban m\xE1sik sz\xE1ml\xE1hoz kell: futtasd --key \xE9s --yes n\xE9lk\xFCl.",
   szamlazo_other_environment: `A teszt \xE9s az \xE9les m\xF3d k\xF6z\xF6tt a tulajdonos v\xE1lt, itt: ${SETTINGS}. \xC1llapot: haszno szamlazo status`,
   szamlazo_environment_required: "Add meg: --env test vagy --env live",
   szamlazo_test_key: "Tesztkulccsal: --env sandbox",
-  szamlazo_test_key_only: "Rendes kulccsal hagyd el a --simulate kapcsol\xF3t, \xE9s --env test vagy --env live \xE9rt\xE9ket adj meg.",
+  szamlazo_test_key_only: "A sandbox m\xF3d \xE9s a --simulate csak tesztkulccsal megy. Rendes kulccsal --env test vagy --env live kell.",
   szamlazo_vat_aam_only: ASK_VAT,
   szamlazo_vat_no_aam: ASK_VAT,
   szamlazo_vat_group: "Ne \xEDrd \xE1t az ad\xF3sz\xE1mot, hogy \xE1tmenjen: ezt a sz\xE1ml\xE1t m\xE1sik sz\xE1ml\xE1z\xF3val kell ki\xE1ll\xEDtani."
@@ -2127,7 +2127,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-UVXQETMQ.js");
+    const { runAdsMcp } = await import("./ads-mcp-3PXS5SA5.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2203,4 +2203,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-VGS4J3AH.js.map
+//# sourceMappingURL=chunk-G5XSR44T.js.map

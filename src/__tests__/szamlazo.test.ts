@@ -129,6 +129,7 @@ describe('issuing', () => {
     expect((await run([...ISSUE, '--env', 'live'])).out).toContain('Így nem fog menni: Éles számla')
     expect((await run([...ISSUE, '--env', 'live'], { 'GET ': { ...overview, liveAvailable: true } })).out).toContain('most TESZT módban van')
     expect((await run([...ISSUE, '--simulate', 'rejected'])).out).toContain('--simulate')
+    expect((await run([...ISSUE, '--env', 'sandbox'])).out).toContain('csak tesztkulccsal megy')
     const live = await run([...ISSUE, '--json'], { 'GET ': { ...overview, liveAvailable: true, environment: 'live' } })
     expect(JSON.parse(live.out)).toMatchObject({ dryRun: true, environment: 'live', willBeRefused: expect.stringContaining('NAV technikai') })
   })
@@ -148,6 +149,20 @@ describe('issuing', () => {
     expect(writes[0]!.body).toMatchObject({ buyer: { kind: 'company', name: 'Minta Kft.', taxNumber: '00000017-2-42', address: { zip: '1011', city: 'Y', street: 'Z' } }, idempotencyKey: KEY, environment: 'test' })
     expect((await run([...ISSUE, '--other'])).out).toContain('buyer.kind: other')
     expect((await run([...ISSUE, '--other', '--tax-number', '1'])).exit).toBe(2)
+  })
+
+  it('drops the tax number of the file with --other, and takes one there for a company', async () => {
+    const file = join(dir, 'ceg.json')
+    writeFileSync(file, JSON.stringify({ buyer: { taxNumber: '00000017-2-42' } }))
+    const buyer = async (...more: string[]) => (await run([...ISSUE, '--file', file, ...more])).calls.find((c) => c.route === 'POST /preview')!.body.buyer
+    expect(await buyer()).toMatchObject({ kind: 'company', taxNumber: '00000017-2-42' })
+    expect(await buyer('--other')).not.toHaveProperty('taxNumber')
+  })
+
+  it('leaves nothing uncertain after a failed preview, and tells the deadline the server takes', async () => {
+    expect((await run(ISSUE, { 'POST /preview': new Error('no answer') })).err).not.toMatch(/bizonytalan|--key/)
+    expect((await run(ISSUE)).out).toContain('határidő: a kiállítás napja')
+    expect((await run(ISSUE.map((arg) => (arg === 'card' ? 'transfer' : arg)))).out).toContain('határidő: a beállítás szerint')
   })
 
   it('names what is missing', async () => {
@@ -184,6 +199,7 @@ describe('steps on an invoice', () => {
     expect(await out({ kind: 'storno' })).toContain('sztornó számlát nem lehet')
     expect(await out({ related: { id: 8, number: 'TESZT-8' } })).toContain('már sztornózva van: TESZT-8')
     expect(await out({ environment: 'live' })).toContain('most TESZT módban van')
+    expect((await run(['storno', '7'], { 'GET ': { ...overview, environment: 'live' }, 'GET /invoices/7': { ...detail, environment: 'live' } })).out).toContain('Így nem fog menni: Éles számla')
   })
 
   it('sends a rejected report again, with --yes', async () => {
@@ -193,5 +209,7 @@ describe('steps on an invoice', () => {
     expect(out).toContain('ELUTASÍTVA')
     expect((await run(['report', '7', '--yes'], rejected)).writes).toEqual([{ route: 'POST /invoices/7/nav' }])
     expect((await run(['report', '7'])).out).toContain('már elfogadta')
+    const noUser = { 'GET ': { ...overview, nav: { test: { saved: false }, live: { saved: false } } }, 'GET /invoices/7': { ...detail, nav: { status: 'no_credentials', messages: [] } } }
+    expect((await run(['report', '7'], noUser)).out).toContain('Így nem fog menni: A NAV technikai')
   })
 })

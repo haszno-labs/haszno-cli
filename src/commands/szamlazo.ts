@@ -103,6 +103,7 @@ export function registerSzamlazoCommands(program: Command, opts: HttpOptions): v
     })
 
   root.command('taxpayer <adószám>').description('Egy magyar cég neve, adószáma és címe a NAV-tól, az első nyolc számjegy alapján')
+    .addHelpText('after', '\nTesztkulccsal csak a kitalált cégek találhatók: 00000017, 00000024, 00000031.')
     .action((value: string, _o: object, cmd: Command) => {
       if (!/^\d{8}(?:-?\d-?\d{2})?$/.test(value.trim())) failCli(`Érvénytelen adószám: "${value}". Például: 12345678-1-42 vagy az első nyolc számjegy.`, 2, { json: wantsJson(cmd) })
       type Taxpayer = { found: boolean; name: string | null; taxNumber: string | null; address: { zip: string; city: string; street: string } | null }
@@ -137,10 +138,10 @@ export function registerSzamlazoCommands(program: Command, opts: HttpOptions): v
       const useKey = keyOf(key, cmd) ?? randomUUID()
       requireLogin(opts, json)
       const overview = await load<HzOverview>(cmd, '')
-      const amounts = await post<HzAmounts>('/preview', invoice).catch((error: unknown) => failCli(error, 1, { json }))
+      const amounts = await request<HzAmounts>('POST', `${API}/preview`, invoice, { ...slow, changesNothing: true }).catch((error: unknown) => failCli(error, 1, { json }))
       const mode = environment ?? overview.environment
       const refusal = mode === 'live' && overview.liveAvailable === false ? TEST_ONLY
-        : mode !== overview.environment && !(overview.environment === 'sandbox' && mode === 'test') ? `a számlázó most ${modeName(overview.environment)} módban van. ${overview.environment === 'sandbox' ? szamlazoHint('szamlazo_test_key') : szamlazoHint('szamlazo_other_environment')}`
+        : mode !== overview.environment && !(overview.environment === 'sandbox' && mode === 'test') ? `a számlázó most ${modeName(overview.environment)} módban van. ${szamlazoHint(overview.environment === 'sandbox' ? 'szamlazo_test_key' : mode === 'sandbox' ? 'szamlazo_test_key_only' : 'szamlazo_other_environment')}`
           : mode === 'live' && !overview.nav?.live.saved ? szamlazoHint('szamlazo_no_credentials')
             : simulate && overview.environment !== 'sandbox' ? szamlazoHint('szamlazo_test_key_only') : undefined
       const buyer = invoice.buyer as Parameters<typeof buyerLine>[0] & Record<string, unknown>
@@ -148,7 +149,7 @@ export function registerSzamlazoCommands(program: Command, opts: HttpOptions): v
         `Mód: ${modeName(mode)}${mode === 'live' ? '' : `. ${NOT_VALID}`}`,
         ...(overview.seller ? [`Eladó: ${clean(overview.seller.name)}, ${clean(overview.seller.taxNumber)}`] : []),
         buyerLine(buyer),
-        `Teljesítés: ${clean(invoice.deliveryDate)}, határidő: ${clean(invoice.dueDate) || 'a beállítás szerint'}, fizetés: ${PAYMENT[String(invoice.paymentMethod)]}${invoice.paid ? ', kifizetve' : ''}`, '',
+        `Teljesítés: ${clean(invoice.deliveryDate)}, határidő: ${clean(invoice.dueDate) || (invoice.paid || ['card', 'cash'].includes(String(invoice.paymentMethod)) ? 'a kiállítás napja' : 'a beállítás szerint')}, fizetés: ${PAYMENT[String(invoice.paymentMethod)]}${invoice.paid ? ', kifizetve' : ''}`, '',
         ...amountLines(amounts), ...lineExtras(invoice.lines as Record<string, unknown>[], ['unit']),
         ...othersLine({ ...invoice, 'buyer.kind': buyer.kind === 'other' ? 'other' : undefined, 'buyer.email': buyer.email, simulate }, ['buyer', 'lines', 'pricesAre', 'paymentMethod', 'paid', 'deliveryDate', 'dueDate']),
       ], `Ha rendben van, futtasd újra ugyanezt, és tedd hozzá: --env ${mode} --key ${useKey} --yes`, refusal)
@@ -169,7 +170,8 @@ export function registerSzamlazoCommands(program: Command, opts: HttpOptions): v
       requireLogin(opts, wantsJson(cmd))
       const [found, overview] = [await load<HzInvoice>(cmd, `/invoices/${id}`), await load<HzOverview>(cmd, '')]
       const refusal = found.kind === 'storno' ? 'sztornó számlát nem lehet sztornózni.' : found.related ? `már sztornózva van: ${clean(found.related.number)}`
-        : found.environment !== overview.environment ? `ez ${modeName(found.environment)} számla, a számlázó most ${modeName(overview.environment)} módban van.` : undefined
+        : found.environment !== overview.environment ? `ez ${modeName(found.environment)} számla, a számlázó most ${modeName(overview.environment)} módban van.`
+          : found.environment === 'live' && overview.liveAvailable === false ? TEST_ONLY : undefined
       preview(cmd, { action: 'storno', invoice: brief(found), key }, [`Sztornózás: ${briefLine(found)}`, 'Ezt nem lehet visszavonni.'], `Ha rendben van, futtasd újra ugyanezt, és tedd hozzá: --key ${key} --yes`, refusal)
     })
 
@@ -179,8 +181,9 @@ export function registerSzamlazoCommands(program: Command, opts: HttpOptions): v
       const id = idOf(value, cmd)
       if (o.yes) return write(cmd, () => post(`/invoices/${id}/nav`), `Az állapot: haszno szamlazo show ${id}`)
       requireLogin(opts, wantsJson(cmd))
-      const found = await load<HzInvoice>(cmd, `/invoices/${id}`)
-      const done = ['accepted', 'warning'].includes(found.nav.status) ? 'a NAV már elfogadta ezt a számlát, nincs teendő.' : undefined
+      const [found, overview] = [await load<HzInvoice>(cmd, `/invoices/${id}`), await load<HzOverview>(cmd, '')]
+      const done = ['accepted', 'warning'].includes(found.nav.status) ? 'a NAV már elfogadta ezt a számlát, nincs teendő.'
+        : found.nav.status === 'no_credentials' && overview.nav?.[found.environment as 'test' | 'live']?.saved === false ? szamlazoHint('szamlazo_no_credentials') : undefined
       preview(cmd, { action: 'report', invoice: brief(found) }, invoiceLines(found, false).slice(0, -2), 'Ha rendben van, futtasd újra ugyanezt, és tedd hozzá: --yes', done)
     })
 }

@@ -46,7 +46,7 @@ import {
   shapeKeywords,
   toMicros,
   validateWindow
-} from "./chunk-VGS4J3AH.js";
+} from "./chunk-G5XSR44T.js";
 import {
   HasznoApiError
 } from "./chunk-KWYUEZ2M.js";
@@ -417,4 +417,4 @@ export {
   createAdsMcpServer,
   runAdsMcp
 };
-//# sourceMappingURL=ads-mcp-UVXQETMQ.js.map
+//# sourceMappingURL=ads-mcp-3PXS5SA5.js.map

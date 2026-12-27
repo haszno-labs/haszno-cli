@@ -51,9 +51,10 @@ export function invoiceOf(flags: InvoiceFlags): { invoice: Json; environment?: s
   const buyer: Json = {
     ...fileBuyer,
     ...given({ name: flags.name, taxNumber: flags.taxNumber, email: flags.email }),
-    kind: flags.other ? 'other' : flags.taxNumber ? 'company' : fileBuyer.kind ?? 'private',
+    kind: flags.other ? 'other' : flags.taxNumber ? 'company' : fileBuyer.kind ?? (fileBuyer.taxNumber ? 'company' : 'private'),
     address: { ...(isObject(fileBuyer.address) ? fileBuyer.address : {}), ...given({ zip: flags.zip, city: flags.city, street: flags.street }) },
   }
+  if (flags.other) delete buyer.taxNumber
   const invoice: Json = {
     ...file, buyer,
     ...given({

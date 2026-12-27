@@ -24,7 +24,7 @@ import {
   szamlazoHint,
   szamlazzhuHint,
   writeCliError
-} from "./chunk-VGS4J3AH.js";
+} from "./chunk-G5XSR44T.js";
 import {
   CLI_VERSION,
   CodedError,
@@ -9537,9 +9537,10 @@ function invoiceOf(flags2) {
   const buyer = {
     ...fileBuyer,
     ...given({ name: flags2.name, taxNumber: flags2.taxNumber, email: flags2.email }),
-    kind: flags2.other ? "other" : flags2.taxNumber ? "company" : fileBuyer.kind ?? "private",
+    kind: flags2.other ? "other" : flags2.taxNumber ? "company" : fileBuyer.kind ?? (fileBuyer.taxNumber ? "company" : "private"),
     address: { ...isObject3(fileBuyer.address) ? fileBuyer.address : {}, ...given({ zip: flags2.zip, city: flags2.city, street: flags2.street }) }
   };
+  if (flags2.other) delete buyer.taxNumber;
   const invoice = {
     ...file,
     buyer,
@@ -9695,7 +9696,7 @@ function registerSzamlazoCommands(program2, opts) {
       return { id, file, bytes: data.length };
     }, (saved) => [`Mentve: ${saved.file}`]);
   });
-  root.command("taxpayer <ad\xF3sz\xE1m>").description("Egy magyar c\xE9g neve, ad\xF3sz\xE1ma \xE9s c\xEDme a NAV-t\xF3l, az els\u0151 nyolc sz\xE1mjegy alapj\xE1n").action((value, _o, cmd) => {
+  root.command("taxpayer <ad\xF3sz\xE1m>").description("Egy magyar c\xE9g neve, ad\xF3sz\xE1ma \xE9s c\xEDme a NAV-t\xF3l, az els\u0151 nyolc sz\xE1mjegy alapj\xE1n").addHelpText("after", "\nTesztkulccsal csak a kital\xE1lt c\xE9gek tal\xE1lhat\xF3k: 00000017, 00000024, 00000031.").action((value, _o, cmd) => {
     if (!/^\d{8}(?:-?\d-?\d{2})?$/.test(value.trim())) failCli(`\xC9rv\xE9nytelen ad\xF3sz\xE1m: "${value}". P\xE9ld\xE1ul: 12345678-1-42 vagy az els\u0151 nyolc sz\xE1mjegy.`, 2, { json: wantsJson(cmd) });
     return read2(cmd, () => get(`${SZAMLAZO_API}/taxpayer/${value.trim().slice(0, 8)}`, slow), (t) => t.found ? [clean(t.name), clean(t.taxNumber), ...t.address ? [`${clean(t.address.zip)} ${clean(t.address.city)}, ${clean(t.address.street)}`] : []] : ["A NAV nem tal\xE1l \xE9rv\xE9nyes ad\xF3alanyt ezzel az ad\xF3sz\xE1mmal."]);
   });
@@ -9713,15 +9714,15 @@ function registerSzamlazoCommands(program2, opts) {
     const useKey = keyOf(key, cmd) ?? randomUUID3();
     requireLogin(opts, json);
     const overview = await load(cmd, "");
-    const amounts = await post2("/preview", invoice).catch((error) => failCli(error, 1, { json }));
+    const amounts = await request("POST", `${SZAMLAZO_API}/preview`, invoice, { ...slow, changesNothing: true }).catch((error) => failCli(error, 1, { json }));
     const mode = environment ?? overview.environment;
-    const refusal2 = mode === "live" && overview.liveAvailable === false ? TEST_ONLY : mode !== overview.environment && !(overview.environment === "sandbox" && mode === "test") ? `a sz\xE1ml\xE1z\xF3 most ${modeName(overview.environment)} m\xF3dban van. ${overview.environment === "sandbox" ? szamlazoHint("szamlazo_test_key") : szamlazoHint("szamlazo_other_environment")}` : mode === "live" && !overview.nav?.live.saved ? szamlazoHint("szamlazo_no_credentials") : simulate && overview.environment !== "sandbox" ? szamlazoHint("szamlazo_test_key_only") : void 0;
+    const refusal2 = mode === "live" && overview.liveAvailable === false ? TEST_ONLY : mode !== overview.environment && !(overview.environment === "sandbox" && mode === "test") ? `a sz\xE1ml\xE1z\xF3 most ${modeName(overview.environment)} m\xF3dban van. ${szamlazoHint(overview.environment === "sandbox" ? "szamlazo_test_key" : mode === "sandbox" ? "szamlazo_test_key_only" : "szamlazo_other_environment")}` : mode === "live" && !overview.nav?.live.saved ? szamlazoHint("szamlazo_no_credentials") : simulate && overview.environment !== "sandbox" ? szamlazoHint("szamlazo_test_key_only") : void 0;
     const buyer = invoice.buyer;
     preview(cmd, { environment: mode, seller: overview.seller, invoice, ...amounts, ...simulate && { simulate }, buyerGetsEmail: false, key: useKey }, [
       `M\xF3d: ${modeName(mode)}${mode === "live" ? "" : `. ${NOT_VALID}`}`,
       ...overview.seller ? [`Elad\xF3: ${clean(overview.seller.name)}, ${clean(overview.seller.taxNumber)}`] : [],
       buyerLine(buyer),
-      `Teljes\xEDt\xE9s: ${clean(invoice.deliveryDate)}, hat\xE1rid\u0151: ${clean(invoice.dueDate) || "a be\xE1ll\xEDt\xE1s szerint"}, fizet\xE9s: ${PAYMENT[String(invoice.paymentMethod)]}${invoice.paid ? ", kifizetve" : ""}`,
+      `Teljes\xEDt\xE9s: ${clean(invoice.deliveryDate)}, hat\xE1rid\u0151: ${clean(invoice.dueDate) || (invoice.paid || ["card", "cash"].includes(String(invoice.paymentMethod)) ? "a ki\xE1ll\xEDt\xE1s napja" : "a be\xE1ll\xEDt\xE1s szerint")}, fizet\xE9s: ${PAYMENT[String(invoice.paymentMethod)]}${invoice.paid ? ", kifizetve" : ""}`,
       "",
       ...amountLines2(amounts),
       ...lineExtras(invoice.lines, ["unit"]),
@@ -9739,15 +9740,15 @@ function registerSzamlazoCommands(program2, opts) {
     const key = keyOf(o.key, cmd) ?? randomUUID3();
     requireLogin(opts, wantsJson(cmd));
     const [found, overview] = [await load(cmd, `/invoices/${id}`), await load(cmd, "")];
-    const refusal2 = found.kind === "storno" ? "sztorn\xF3 sz\xE1ml\xE1t nem lehet sztorn\xF3zni." : found.related ? `m\xE1r sztorn\xF3zva van: ${clean(found.related.number)}` : found.environment !== overview.environment ? `ez ${modeName(found.environment)} sz\xE1mla, a sz\xE1ml\xE1z\xF3 most ${modeName(overview.environment)} m\xF3dban van.` : void 0;
+    const refusal2 = found.kind === "storno" ? "sztorn\xF3 sz\xE1ml\xE1t nem lehet sztorn\xF3zni." : found.related ? `m\xE1r sztorn\xF3zva van: ${clean(found.related.number)}` : found.environment !== overview.environment ? `ez ${modeName(found.environment)} sz\xE1mla, a sz\xE1ml\xE1z\xF3 most ${modeName(overview.environment)} m\xF3dban van.` : found.environment === "live" && overview.liveAvailable === false ? TEST_ONLY : void 0;
     preview(cmd, { action: "storno", invoice: brief(found), key }, [`Sztorn\xF3z\xE1s: ${briefLine(found)}`, "Ezt nem lehet visszavonni."], `Ha rendben van, futtasd \xFAjra ugyanezt, \xE9s tedd hozz\xE1: --key ${key} --yes`, refusal2);
   });
   root.command("report <id>").description("A NAV-jelent\xE9s \xFAjrak\xFCld\xE9se, vagy a NAV megk\xE9rdez\xE9se most. Mag\xE1t\xF3l is megy, n\xE9h\xE1ny percenk\xE9nt. Alapb\xF3l csak el\u0151n\xE9zet; k\xFCld\xE9s: --yes").option("--yes", "t\xE9nyleg elk\xFCldi").action(async (value, o, cmd) => {
     const id = idOf2(value, cmd);
     if (o.yes) return write(cmd, () => post2(`/invoices/${id}/nav`), `Az \xE1llapot: haszno szamlazo show ${id}`);
     requireLogin(opts, wantsJson(cmd));
-    const found = await load(cmd, `/invoices/${id}`);
-    const done = ["accepted", "warning"].includes(found.nav.status) ? "a NAV m\xE1r elfogadta ezt a sz\xE1ml\xE1t, nincs teend\u0151." : void 0;
+    const [found, overview] = [await load(cmd, `/invoices/${id}`), await load(cmd, "")];
+    const done = ["accepted", "warning"].includes(found.nav.status) ? "a NAV m\xE1r elfogadta ezt a sz\xE1ml\xE1t, nincs teend\u0151." : found.nav.status === "no_credentials" && overview.nav?.[found.environment]?.saved === false ? szamlazoHint("szamlazo_no_credentials") : void 0;
     preview(cmd, { action: "report", invoice: brief(found) }, invoiceLines(found, false).slice(0, -2), "Ha rendben van, futtasd \xFAjra ugyanezt, \xE9s tedd hozz\xE1: --yes", done);
   });
 }

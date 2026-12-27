@@ -714,7 +714,7 @@ Futtasd a projekt mappájában, miközben fut az alkalmazás; be kell jelentkezn
 ## Haszno számlázó — a Haszno saját számlái
 
 A `haszno szamlazo …` a Haszno saját számlázójával dolgozik, amely magától jelent a NAV-nak. **Egyelőre csak tesztszámlát készít:** a
-száma `TESZT-` kezdetű, nem érvényes számla, vevőnek ne add oda. Hogy mikor lehet élest, azt a `status` mondja meg. Az eladót, a
+száma `TESZT-` kezdetű, nem érvényes számla, vevőnek ne add oda. Azt, hogy lehet-e már éles számlát kiállítani, a `status` mutatja. Az eladót, a
 NAV-hozzáférést és a teszt vagy éles módot a tulajdonos állítja be a böngészőben: <https://haszno.com/app/fejlesztoknek/szamlazo>. Bolt-token
 kell hozzá, kiállításhoz, sztornóhoz, jelentéshez és előnézethez write jogú. Tesztkulccsal (`haszno_teszt_…`, ugyanazon az oldalon készül) is megy, beállítás nélkül: annak a számlái kitaláltak (`PROBA-…`).
 
