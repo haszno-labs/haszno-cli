@@ -205,10 +205,10 @@ haszno security --fail-on high --site 7         # CI: high or critical; `--fail-
 |---|---|
 | 0 | Every site was read and compared, and no such finding is open |
 | 3 | Such a finding is open |
-| 4 | It could not be read, or not completely: no connection, a refused key, a store that did not answer or is not compared yet, a comparison older than 3 days, a package list older than 3 days (WooCommerce, read daily) or 7 days (npm list, sent by your build), packages left out because they are not from the public npm registry, a finding of unknown severity, an answer that was too long, no watched site. This never means that all is well |
+| 4 | It could not be read, or not completely: no connection, a refused key, a store that did not answer or is not compared yet, a comparison older than 3 days, a package list older than 3 days (WooCommerce, read daily) or 7 days (npm list, sent by your build), a finding of unknown severity, an answer that was too long, no watched site. This never means that all is well |
 | 2 | Bad flag value |
 
-An npm list is only as new as the build that sent it: send it before the check. Listed packages without any vulnerability data (paid plugins) cannot be compared: they are counted in the output and do not change the
+An npm list is only as new as the build that sent it: send it before the check. Packages without any vulnerability data (paid plugins, packages that are not from the public npm registry) cannot be compared: they are counted in the output and do not change the
 exit code. A repair is started by the signed-in owner: https://haszno.com/app/boltbiztonsag.
 
 ## Watchers — what the daily checks found

@@ -56,8 +56,7 @@ const readDays = (s: Site) => (s.kind === 'woocommerce' ? READ_DAYS.woocommerce 
 const notChecked = (s: Site): string | undefined => (s.state !== 'ok' ? STATE[s.state] ?? `ismeretlen állapot: ${clean(s.state)}`
   : !s.checkedAt ? 'még nem vetettük össze minden verzióját az ismert hibákkal'
     : !fresh(s.checkedAt, COMPARED_DAYS) ? `az utolsó összevetés ${COMPARED_DAYS} napnál régebbi: ${localTimeOf(s.checkedAt)}`
-      : !fresh(s.readAt, readDays(s)) ? `a csomagok listája ${readDays(s)} napnál régebbi: ${localTimeOf(s.readAt ?? '')}. ${s.kind === 'woocommerce' ? 'Olvastasd be újra a lapon' : 'Küldd be újra a buildből'}`
-        : s.leftOut ? `${s.leftOut} csomag kimaradt a figyelésből, mert nem a nyilvános npm-ből jön` : undefined)
+      : !fresh(s.readAt, readDays(s)) ? `a csomagok listája ${readDays(s)} napnál régebbi: ${localTimeOf(s.readAt ?? '')}. ${s.kind === 'woocommerce' ? 'Olvastasd be újra a lapon' : 'Küldd be újra a buildből'}` : undefined)
 const opened = (s: Site) => SEVERITIES.reduce((n, severity) => n + s.counts[severity], 0)
 
 async function loadSites(opts: HttpOptions, only: number | undefined): Promise<Security> {
@@ -98,6 +97,7 @@ function siteLines(s: Site): string[] {
     ...(total ? [`  Nyitott: ${SEVERITIES.filter((severity) => s.counts[severity]).map((severity) => `${s.counts[severity]} ${SEVERITY[severity]}`).join(', ')}`]
       : why ? [] : [`  Nincs ismert sérülékenység az összevetett csomagokban.`]),
     ...(s.unknownPackages ? [`  ${s.unknownPackages} csomagról nincs adat, azokat nem tudjuk összevetni.`] : []),
+    ...(s.leftOut ? [`  ${s.leftOut} csomag kimaradt a figyelésből, mert nem a nyilvános npm-ből jön.`] : []),
     ...open.flatMap((f) => [
       `  - [${SEVERITY[f.severity] ?? clean(f.severity)}] ${clean(f.packageTitle) || clean(f.name)} ${clean(f.version)}: ${cut(clean(f.title), 140)}`,
       `      ${f.fixedIn ? `Javítva ebben: ${clean(f.fixedIn)}` : 'Javított verziót még nem ismerünk'}  ${clean(f.cve) || clean(f.id)}  ${clean(f.url)}`,
@@ -166,10 +166,9 @@ export function registerSecurityCommands(program: Command, opts: HttpOptions): v
       '  0  minden oldalt megnéztünk, és nincs nyitott ilyen hiba',
       '  3  van nyitott ilyen hiba',
       '  4  nem sikerült megnézni, vagy nem minden oldalt sikerült (hálózat, kulcs, lassú vagy ki nem olvasott bolt): ez nem jelenti, hogy nincs hiba',
-      `     Ide tartozik a ${COMPARED_DAYS} napnál régebbi összevetés, a WooCommerce-boltnál ${READ_DAYS.woocommerce}, npm-listánál ${READ_DAYS.node} napnál régebbi csomaglista,`,
-      '     és az is, ha a listából csomagok maradtak ki, mert nem a nyilvános npm-ből jönnek',
+      `     Ide tartozik a ${COMPARED_DAYS} napnál régebbi összevetés, a WooCommerce-boltnál ${READ_DAYS.woocommerce}, npm-listánál ${READ_DAYS.node} napnál régebbi csomaglista`,
       '  2  érvénytelen kapcsolóérték', '',
-      'Amelyik beolvasott csomagról nincs adat (például fizetős bővítmény), azt nem tudjuk összevetni: ezt kiírjuk, de a kódot nem változtatja.'].join('\n'))
+      'Amelyik csomagról nincs adat (például fizetős bővítmény, vagy ami nem a nyilvános npm-ből jön), azt nem tudjuk összevetni: ezt kiírjuk, de a kódot nem változtatja.'].join('\n'))
     .action(async (o: { site?: string; failOn?: string }, cmd: Command) => {
       const json = wantsJson(cmd)
       refuseExtraWords(cmd)

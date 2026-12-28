@@ -46,11 +46,10 @@ describe('haszno security --fail-on', () => {
     if (code) expect(out).toContain('napnál régebbi')
   })
 
-  it('packages left out of the watch are no pass, and a known finding still decides', async () => {
+  it('packages that can never be watched are told but fail no build, and a known finding still decides', async () => {
     const { exit, out } = await run(['--fail-on', 'high'], answer(site({ kind: 'node', leftOut: 2 })))
-    expect(exit).toBe(4)
+    expect(exit).toBe(0)
     expect(out).toContain('2 csomag kimaradt a figyelésből')
-    expect(out).not.toContain('Nincs ismert')
     expect((await run(['--fail-on', 'high'], answer({ ...bad('high'), leftOut: 2 }))).exit).toBe(3)
     expect((await run(['--fail-on', 'high'], answer(site({ unknownPackages: 2 })))).exit).toBe(0)
     expect((await run(['--fail-on', 'high'], answer(site({ readAt: null })))).exit).toBe(4)

@@ -185,10 +185,10 @@ haszno security --fail-on high --site 7         # CI: magas vagy kritikus; `--fa
 |---|---|
 | 0 | Minden oldalt beolvastunk és összevetettünk, és nincs nyitott ilyen hiba |
 | 3 | Van nyitott ilyen hiba |
-| 4 | Nem sikerült megnézni, vagy nem teljesen: nincs kapcsolat, elutasított kulcs, nem válaszoló vagy még össze nem vetett bolt, 3 napnál régebbi összevetés, 3 napnál (WooCommerce, naponta olvassuk) vagy 7 napnál (npm-lista, a builded küldi) régebbi csomaglista, a figyelésből kimaradt csomag (nem a nyilvános npm-ből jön), ismeretlen súlyosságú hiba, túl hosszú válasz, nincs figyelt oldal. Ez sosem jelenti, hogy minden rendben |
+| 4 | Nem sikerült megnézni, vagy nem teljesen: nincs kapcsolat, elutasított kulcs, nem válaszoló vagy még össze nem vetett bolt, 3 napnál régebbi összevetés, 3 napnál (WooCommerce, naponta olvassuk) vagy 7 napnál (npm-lista, a builded küldi) régebbi csomaglista, ismeretlen súlyosságú hiba, túl hosszú válasz, nincs figyelt oldal. Ez sosem jelenti, hogy minden rendben |
 | 2 | Érvénytelen kapcsolóérték |
 
-Az npm-lista olyan friss, amilyen a build, amelyik beküldte: az ellenőrzés előtt küldd be. Amelyik beolvasott csomagról nincs sérülékenységi adat (fizetős bővítmény), az nem vethető össze: a kimenet kiírja a számukat, a kilépési kódot nem változtatják.
+Az npm-lista olyan friss, amilyen a build, amelyik beküldte: az ellenőrzés előtt küldd be. Amelyik csomagról nincs sérülékenységi adat (fizetős bővítmény, vagy ami nem a nyilvános npm-ből jön), az nem vethető össze: a kimenet kiírja a számukat, a kilépési kódot nem változtatják.
 Javítást a bejelentkezett tulajdonos indíthat: https://haszno.com/app/boltbiztonsag.
 
 ## Figyelők — mit találtak a napi átnézések
