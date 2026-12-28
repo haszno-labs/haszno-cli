@@ -184,7 +184,7 @@ haszno stock count 3 --yes --list-version <v>   # writes the counted numbers int
 ```
 
 WooCommerce stores only. The separator is `;`, `,` or a tab; with more than two columns a heading has to name the code (`barcode`, `ean`, `sku`, `product code`) and
-the pieces (`quantity`, `qty`, `count`, `stock`); with two columns one known heading is enough. Rows with the same code are added up. Codes are looked up among the store's **SKUs**, so a barcode is found
+the counted pieces (`quantity`, `qty`, `count`, `counted`). With two columns only the pieces need a known heading, and there `stock` is accepted too: in a wider file it could be the book stock, so it is refused. The output names the columns it read. Rows with the same code are added up. Codes are looked up among the store's **SKUs**, so a barcode is found
 only where it is the SKU. Codes that are unknown, or belong to several products, are listed and never guessed (exit code 1). What you did not count
 is not touched. The rows of a preview stay in the open count, which you share with your colleagues; discard it on https://haszno.com/app/leltar.
 So a save writes only what you were shown: `--yes` needs the `--list-version` of the preview (except to go on with an interrupted save), and is refused when
