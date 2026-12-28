@@ -73,16 +73,21 @@ describe('the file of a stocktake', () => {
     expect(parseStockFile('a;1\na;1').repeated).toEqual(['a'])
   })
 
-  it('takes the other column for the other role when one heading of two is known', () => {
-    expect(parse('Cikkszám;Hány van\nA1;7')).toEqual({ A1: 7 })
+  it('takes the other column for the code when only the pieces are named, and says which column was read', () => {
+    expect(parseStockFile('Cikkszám;Készlet\nA1;7')).toMatchObject({ columns: { code: 'Cikkszám', pieces: 'Készlet' } })
+    expect(parseStockFile('A1;7').columns).toBeUndefined()
+    expect(parse('Cikkszám;Talált db;Ár\nA1;7;1990')).toEqual({ A1: 7 })
     expect(parse('Darab;Jelölés\n7;A1')).toEqual({ A1: 7 })
     expect(parse('Készlet;Termékkód\n7;A1')).toEqual({ A1: 7 })
-    expect(parse('Megnevezés;EAN kód;Raktárkészlet;Ár\nBögre;599001;7;1990')).toEqual({ 599001: 7 })
-    expect(parse('Jelölés;Hány van\nA1;7')).toEqual({ A1: 7 })
+    expect(parse('Megnevezés;EAN kód;Megszámolt db;Ár\nBögre;599001;7;1990')).toEqual({ 599001: 7 })
+    expect(parse('Raktár;Leltár\nA1;7')).toEqual({ A1: 7 })
   })
 
   it.each([
-    ['Cikkszám;Ár\nA1;1990', /nem látszik, melyik oszlop a darabszám/], ['Név;Darab\nBögre;2', /melyik oszlop a kód/], ['Jelölés;Bruttó ár\nA1;1990', /nem látszik/],
+    // What the books say, a price, a weight or a minimum must never be written into the store as counted.
+    ['Cikkszám;Készlet;Talált\nA1;10;8', /Több oszlop is lehet a darabszám/], ['Cikkszám;Készlet;Hány van\nA1;10;8', /„Készlet” oszlop.*nyilvántartott/], ['sku;name;stock\nA1;x;10', /„stock” oszlop/],
+    ['Cikkszám;Egységár\nA1;2990', /„Egységár” oszlop/], ['Cikkszám;Súly (g)\nA1;250', /„Súly \(g\)” oszlop/], ['Cikkszám;Min. készlet\nA1;3', /„Min\. készlet” oszlop/], ['Jelölés;Hány van\nA1;7', /melyik oszlop a kód és melyik/],
+    ['Vételár;Darab\n990;2', /melyik oszlop a kód/], ['Cikkszám;Ár\nA1;1990', /„Ár” oszlop/], ['Név;Darab\nBögre;2', /melyik oszlop a kód/], ['Jelölés;Bruttó ár\nA1;1990', /nem látszik/],
     ['kód;5\nA1;7', /fejléc-e/], ['A1;\nB2;3', /1\. sor: érvénytelen darabszám: ""/], ['A;\nB2;3', /1\. sor/], ['A1;sok\nB2;3', /1\. sor/], ['kód;név;x\nA1;Bögre;3', /fejléc kell/],
     ['', /üres/], ['599001', /oszlopelválasztó/], ['kód;darab', /csak fejléc/], ['a;1,5', /1\. sor: érvénytelen darabszám/], ['a;1\nb;-2', /2\. sor/], ['a;1\nb;', /2\. sor/], [';1', /hiányzik a kód/],
     ['név;ár;db\nx;1;2', /fejléc kell/], ['ean;sku;db\n1;2;3', /Több oszlop is lehet a kód/], ['kód;készlet;számolt;darab\n1;2;3;4', /Több oszlop is lehet a darabszám/], ['5,99E+12;3', /táblázatkezelő/],
@@ -163,7 +168,7 @@ describe('haszno stock count from a file', () => {
   })
 
   it.each([
-    ['a new row', { items: [{ productId: '2', counted: 1 }] }, 'Termék 2'], ['another number', { items: [{ productId: '1', counted: 1, mode: 'add' }] }, 'más számot írtak ehhez: Bögre'],
+    ['a new row', { items: [{ productId: '2', counted: 1 }] }, 'Termék 2'], ['another number', { items: [{ productId: '1', counted: 1, mode: 'add' }] }, 'átírták vagy kivették ezt: Bögre'],
   ])('with a file and --yes, does not write %s that comes before the check', async (_what, theirs, message) => {
     const { answers } = shop()
     const check = answers[`POST ${ROOT}/check`] as () => unknown
@@ -172,6 +177,23 @@ describe('haszno stock count from a file', () => {
     const { exit, err, calls } = await run(['3', file('599001;12'), '--yes'], answers)
     expect([exit, writes(calls)]).toEqual([1, []])
     expect(err).toContain(message)
+  })
+
+  it('with a file and --yes, saves nothing when one of its rows was taken out before the check', async () => {
+    const { answers } = shop()
+    const check = answers[`POST ${ROOT}/check`] as () => { count: { items: { productId: string }[] } }
+    answers[`POST ${ROOT}/check`] = () => { const { count } = check(); return { count: { ...count, items: count.items.filter((r) => r.productId !== '2') } } }
+    const { exit, err, calls } = await run(['3', file('599001;12\nAB-2;4'), '--yes'], answers)
+    expect([exit, writes(calls)]).toEqual([1, []])
+    expect(err).toContain('átírták vagy kivették ezt: Termék 2')
+  })
+
+  it('says which columns it read, in the preview and when it saves', async () => {
+    const { answers } = shop()
+    const text = 'Cikkszám;Készlet\n599001;12'
+    expect((await run(['3', file(text)], answers)).out).toContain('a kód a(z) „Cikkszám”, a megszámolt darab a(z) „Készlet” oszlop')
+    expect((await run(['3', file(text), '--json'], answers)).json()).toMatchObject({ columns: { code: 'Cikkszám', pieces: 'Készlet' } })
+    expect((await run(['3', file(text), '--yes'], answers)).out).toContain('a megszámolt darab a(z) „Készlet” oszlop')
   })
 
   it('accepts its own row that the check has pointed at the only variation, and only one', async () => {

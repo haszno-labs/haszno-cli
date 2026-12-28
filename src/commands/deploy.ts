@@ -14,9 +14,9 @@ import { CodedError, HasznoApiError } from '../client/error.js'
 import type { HttpOptions } from '../client/http.js'
 import { mcpJson, writeError } from '../client/mcp-json.js'
 import { parseWhole } from '../client/numbers.js'
-import { clean, cut, notOffered, printLines, requireLogin, table, wantsJson } from '../client/text.js'
+import { clean, cut, notOffered, printJson, printLines, requireLogin, table, wantsJson } from '../client/text.js'
 import { localTimeOf } from '../client/time.js'
-import { terminalJson, terminalText } from '../client/tool-args.js'
+import { terminalText } from '../client/tool-args.js'
 
 const SERVICES = ['coolify', 'vercel'] as const
 type Service = (typeof SERVICES)[number]
@@ -73,7 +73,6 @@ const lastOf = (id: string, d: Raw): Last => ({
 const stateText = (last: Last) => (STATES[last.state] ?? clean(last.state)) + (last.staged ? ', de még nem éles' : '')
 const notConnected = (what: string) => new CodedError(`${what} nincs bekötve ehhez a bolthoz. A tulajdonos itt kötheti be: ${CONNECT_URL}`, 'not_connected')
 /** A log can hold anything, also in the JSON. */
-const printJson = (value: unknown) => { process.stdout.write(terminalJson(value, 2) + '\n') }
 const count = (min: number, max: number) => (text: string): number => {
   const n = parseWhole(text)
   if (!(n >= min && n <= max)) throw new InvalidArgumentError(`${min} és ${max} közötti egész számot adj meg.`)
@@ -159,8 +158,10 @@ export function registerDeployCommands(program: Command, opts: HttpOptions, deps
       ...(f.partial && !(f.connections.length === 1 && hits.every((a) => a.on === f.on)) ? [`${NAMES[f.on]}: nem minden projekt`] : []),
     ])
     if (hits.length && unseen.length) {
+      // The server looks for projects by name only: an id beyond the first hundred would not be found.
+      const far = hits.filter((a) => a.on === 'vercel' && !all.some((b) => b.id === a.id))
       throw new CodedError(`Nem indult el semmi: a név nem elég, mert most nem olvasható mindenhol, van-e még ilyen nevű alkalmazás. Nem olvasható: ${unseen.join(', ')}. ` +
-        `Add meg az azonosítóját. Amit találtunk: ${hits.map((a) => `${NAMES[a.on]} ${clean(a.name)} (${a.id})`).join(', ')}.`, 'ambiguous')
+        `${far.length === hits.length ? 'Innen most nem indítható, a Vercel oldalán indítsd el.' : 'Add meg az azonosítóját.'} Amit találtunk: ${hits.map((a) => `${NAMES[a.on]} ${clean(a.name)} (${a.id})${far.includes(a) && far.length < hits.length ? ' (ez csak a Vercel oldalán indítható)' : ''}`).join(', ')}.`, 'ambiguous')
     }
     if (hits.length === 1) return hits[0]!
     if (hits.length) {

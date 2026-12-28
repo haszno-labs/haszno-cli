@@ -15,8 +15,8 @@ import { distance, SECRET_NAME } from '../client/did-you-mean.js'
 import type { HttpOptions } from '../client/http.js'
 import { type CallKind, callMcpBlocks, listMcpTools, type McpTool, McpToolError } from '../client/mcp.js'
 import { apiError, writeError } from '../client/mcp-json.js'
-import { answer, clean, cut, notOffered, printLines, requireLogin, table, wantsJson } from '../client/text.js'
-import { inputsOf, printToolAnswer, takes, terminalJson, terminalText, toolArguments } from '../client/tool-args.js'
+import { answer, clean, cut, notOffered, printLines, requireLogin, table, terminalJson, wantsJson } from '../client/text.js'
+import { inputsOf, printToolAnswer, takes, terminalText, toolArguments } from '../client/tool-args.js'
 
 /**
  * Writes that change nothing without confirm:true, whatever the other arguments are; each was checked in the server's

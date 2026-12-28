@@ -18,7 +18,11 @@ export const whole = (n: number): string => Math.round(n).toLocaleString('hu-HU'
 
 export const wantsJson = (cmd: Command): boolean => cmd.optsWithGlobals<{ json?: boolean }>().json === true
 
-export const printJson = (value: unknown): void => { process.stdout.write(JSON.stringify(value, null, 2) + '\n') }
+/** JSON that is safe on a terminal too: JSON.stringify escapes ESC, but leaves the control characters from U+007F to U+009F as they are. */
+export const terminalJson = (value: unknown, indent = 0) =>
+  JSON.stringify(value, null, indent).replace(/[\x7f-\x9f]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)
+
+export const printJson = (value: unknown): void => { process.stdout.write(terminalJson(value, 2) + '\n') }
 
 export const printLines = (lines: string[]): void => { process.stdout.write(lines.join('\n') + '\n') }
 

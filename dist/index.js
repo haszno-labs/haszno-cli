@@ -2040,8 +2040,9 @@ var clean = (value) => typeof value === "string" || typeof value === "number" ? 
 var cut = (value, max) => value.length > max ? `${value.slice(0, max - 1)}\u2026` : value;
 var whole = (n2) => Math.round(n2).toLocaleString("hu-HU");
 var wantsJson = (cmd) => cmd.optsWithGlobals().json === true;
+var terminalJson = (value, indent = 0) => JSON.stringify(value, null, indent).replace(/[\x7f-\x9f]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`);
 var printJson3 = (value) => {
-  process.stdout.write(JSON.stringify(value, null, 2) + "\n");
+  process.stdout.write(terminalJson(value, 2) + "\n");
 };
 var printLines = (lines2) => {
   process.stdout.write(lines2.join("\n") + "\n");
@@ -3899,8 +3900,9 @@ var ScanJournal = class _ScanJournal {
 // src/client/stock-file.ts
 var MAX_PIECES = 1e6;
 var CODE = /^(?:(?:vonal|ean|termek|cikk|aru)?kod(?:ja)?|cikkszama?|ean(?:13|8)?|gtin(?:13|14)?|upc|(?:bar|item|product|ean)?code|sku(?:kod)?)$/;
-var QUANTITY = /^(?:(?:mennyiseg|(?:raktar|tenyleges|bolti)?keszlet|leltar(?:ozott)?|(?:meg)?szamolt|tenyleges)(?:darab(?:szam)?|mennyiseg)?(?:db)?|darab(?:szam)?|db|quantity|qty|(?:stock|counted)?(?:quantity|qty)|stock|count|counted|pieces|pcs)$/;
-var OTHER = /price|netto|brutto|osszeg|^(?:\w*i)?ar(?:ft|huf)?$|nev$|name$|megnevezes/;
+var QUANTITY = /^(?:(?:mennyiseg|(?:raktar|tenyleges|valos|bolti)?keszlet|leltar(?:ozott)?|(?:meg)?(?:szamolt|talalt)|tenyleges|valos)(?:darab(?:szam)?|mennyiseg)?(?:db)?|darab(?:szam)?|db|quantity|qty|(?:stock|counted)(?:quantity|qty)|stock|count|counted|pieces|pcs)$/;
+var BOOK = /^(?:(?:raktar|bolti)?keszlet(?:darab(?:szam)?|mennyiseg)?(?:db)?|stock(?:quantity|qty)?)$/;
+var OTHER = /price|netto|brutto|osszeg|(?<!lelt|rakt)ar(?:ft|huf|eur)?$|nev$|name$|megnevezes/;
 var plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 function cells(line, separator) {
   const row = [];
@@ -3928,26 +3930,33 @@ function parseStockFile(text) {
   const first = lines2[0].line;
   const separator = [";", "	", ","].find((s) => first.includes(s));
   if (!separator) throw new Error("Nem tal\xE1ltunk oszlopelv\xE1laszt\xF3t az els\u0151 sorban. Soronk\xE9nt egy k\xF3d \xE9s egy darabsz\xE1m kell, p\xE9ld\xE1ul: 5991234567890;12");
-  const header = cells(first, separator).map(plain);
+  const titles = cells(first, separator);
+  const header = titles.map(plain);
+  let columns;
+  const heading = () => {
+    columns = { code: titles[code], pieces: titles[quantity] };
+    lines2.shift();
+  };
   const column = (names3, what) => {
     const found = header.flatMap((name, i) => names3.test(name) ? [i] : []);
     if (found.length > 1) throw new Error(`T\xF6bb oszlop is lehet a ${what}: ${found.map((i) => header[i]).join(", ")}. Csak egyet hagyj meg a f\xE1jlban.`);
     return found[0] ?? -1;
   };
   let [code, quantity] = [column(CODE, "k\xF3d"), column(QUANTITY, "darabsz\xE1m")];
-  if (code >= 0 && quantity >= 0) lines2.shift();
-  else if (header.length === 2 && (code >= 0 || quantity >= 0)) {
+  if (code >= 0 && quantity >= 0) {
+    if (header.length > 2 && BOOK.test(header[quantity])) throw new Error(`Nem l\xE1tszik, hogy a(z) \u201E${titles[quantity]}\u201D oszlop a megsz\xE1molt darab vagy a nyilv\xE1ntartott k\xE9szlet. A megsz\xE1molt darabok oszlop\xE1nak adj \u201Edarab\u201D vagy \u201Esz\xE1molt\u201D nevet, vagy hagyj csak k\xE9t oszlopot a f\xE1jlban.`);
+    heading();
+  } else if (header.length === 2 && (code >= 0 || quantity >= 0)) {
     const other = header[code >= 0 ? 1 - code : 1 - quantity];
     if (/^\d*$/.test(other)) throw new Error("Nem d\xF6nthet\u0151 el, hogy az els\u0151 sor fejl\xE9c-e. Adj mindk\xE9t oszlopnak nevet, p\xE9ld\xE1ul: cikksz\xE1m;darab");
-    if (OTHER.test(other)) throw new Error(`A fejl\xE9cb\u0151l nem l\xE1tszik, melyik oszlop a ${code >= 0 ? "darabsz\xE1m" : "k\xF3d"}. K\xE9t ilyen oszlop kell, p\xE9ld\xE1ul: cikksz\xE1m;darab`);
-    if (code >= 0) quantity = 1 - code;
-    else code = 1 - quantity;
-    lines2.shift();
+    if (code >= 0) throw new Error(`Nem l\xE1tszik, hogy a(z) \u201E${titles[1 - code]}\u201D oszlop a megsz\xE1molt darab. Ha az, nevezd \xE1t erre: darab`);
+    if (OTHER.test(other)) throw new Error("A fejl\xE9cb\u0151l nem l\xE1tszik, melyik oszlop a k\xF3d. K\xE9t ilyen oszlop kell, p\xE9ld\xE1ul: cikksz\xE1m;darab");
+    code = 1 - quantity;
+    heading();
   } else if (header.length === 2) {
     ;
     [code, quantity] = [0, 1];
-    if (header.some((name) => OTHER.test(name))) throw new Error("A fejl\xE9cb\u0151l nem l\xE1tszik, melyik oszlop a k\xF3d \xE9s melyik a darabsz\xE1m. K\xE9t ilyen oszlop kell, p\xE9ld\xE1ul: cikksz\xE1m;darab");
-    if (header[1] && !/\d/.test(header.join(""))) lines2.shift();
+    if (header[1] && !/\d/.test(header.join(""))) throw new Error("A fejl\xE9cb\u0151l nem l\xE1tszik, melyik oszlop a k\xF3d \xE9s melyik a darabsz\xE1m. K\xE9t ilyen oszlop kell, p\xE9ld\xE1ul: cikksz\xE1m;darab");
   } else throw new Error("Kett\u0151n\xE9l t\xF6bb oszlop eset\xE9n fejl\xE9c kell, amelyb\u0151l l\xE1tszik, melyik a k\xF3d (vonalk\xF3d, ean, sku, cikksz\xE1m) \xE9s melyik a darabsz\xE1m (darab, mennyis\xE9g, sz\xE1molt).");
   const counted = /* @__PURE__ */ new Map();
   const repeated2 = /* @__PURE__ */ new Set();
@@ -3965,7 +3974,7 @@ function parseStockFile(text) {
     counted.set(key, sum);
   }
   if (!counted.size) throw new Error("A f\xE1jlban csak fejl\xE9c van.");
-  return { counted, repeated: [...repeated2] };
+  return { counted, repeated: [...repeated2], ...columns && { columns } };
 }
 
 // src/commands/stock.ts
@@ -4071,7 +4080,7 @@ function registerStockCommands(program2, opts) {
       else if (mine.counted !== row.counted) other.push(row);
       if (mine) seen.add(mine);
     }
-    return { foreign, other };
+    return { foreign, other, gone: [...things.values()].filter((item) => !seen.has(item)) };
   }
   async function flush(storeId, journal) {
     for (; ; ) {
@@ -4223,7 +4232,8 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
     "",
     "A storeId a haszno stores azonos\xEDt\xF3ja; csak WooCommerce-bolttal m\u0171k\xF6dik.",
     "A f\xE1jl CSV: egy k\xF3d \xE9s egy darabsz\xE1m soronk\xE9nt, pontosvessz\u0151vel, vessz\u0151vel vagy tabul\xE1torral elv\xE1lasztva; a - a szabv\xE1nyos bemenet.",
-    "T\xF6bb oszlopn\xE1l fejl\xE9c kell (p\xE9ld\xE1ul vonalk\xF3d vagy cikksz\xE1m, \xE9s darab). Az ism\xE9telt k\xF3d \xF6sszead\xF3dik.",
+    "T\xF6bb oszlopn\xE1l fejl\xE9c kell (p\xE9ld\xE1ul vonalk\xF3d vagy cikksz\xE1m, \xE9s darab). A darabsz\xE1m oszlop\xE1t a nev\xE9r\u0151l kell felismern\xFCnk, k\xFCl\xF6nben nem olvassuk be.",
+    "Az ism\xE9telt k\xF3d \xF6sszead\xF3dik.",
     "A k\xF3dot a boltban a cikksz\xE1mok (SKU) k\xF6z\xF6tt keress\xFCk. Az ismeretlent ki\xEDrjuk, \xE9s nem tal\xE1lgatunk.",
     "Amit nem sz\xE1molt\xE1l meg, ahhoz a lelt\xE1r nem ny\xFAl.",
     NOT_PACKED,
@@ -4255,15 +4265,16 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
     const command = `haszno stock count ${storeId}`;
     let things;
     const onlyFile = (items, mine, sent) => {
-      const { foreign: foreign2, other } = notOfFile(items, mine);
-      const changed = sent ? other : [];
+      const { foreign: foreign2, other, gone } = notOfFile(items, mine);
+      const changed = sent ? [...other, ...gone] : [];
       const where = sent ? "A f\xE1jl sz\xE1mai m\xE1r a megkezdett lelt\xE1rban vannak." : "A f\xE1jl sz\xE1mai sem ker\xFCltek a lelt\xE1rba.";
       if (!foreign2.length && !changed.length) return;
       throw new Stopped(
-        new CodedError(foreign2.length ? `Nem \xEDrtunk semmit a boltba: a megkezdett lelt\xE1rban ${foreign2.length} olyan t\xE9tel is van, amely nincs a f\xE1jlban: ${names2(foreign2)}. ${where}` : `Nem \xEDrtunk semmit a boltba: a lelt\xE1rban k\xF6zben m\xE1s sz\xE1mot \xEDrtak ehhez: ${names2(changed)}. ${where}`, "other_rows"),
+        new CodedError(foreign2.length ? `Nem \xEDrtunk semmit a boltba: a megkezdett lelt\xE1rban ${foreign2.length} olyan t\xE9tel is van, amely nincs a f\xE1jlban: ${names2(foreign2)}. ${where}` : `Nem \xEDrtunk semmit a boltba: a lelt\xE1rban k\xF6zben \xE1t\xEDrt\xE1k vagy kivett\xE9k ezt: ${names2(changed)}. ${where}`, "other_rows"),
         `Az eg\xE9szet \xEDgy n\xE9zheted \xE1t: ${command}. Ha rendben van, az ott ki\xEDrt paranccsal (--yes --list-version \u2026) mentsd. Ha nem kell, dobd el: ${PAGE4}`
       );
     };
+    const columnLines = () => fromFile?.columns ? [`A f\xE1jlb\xF3l: a k\xF3d a(z) \u201E${clean(fromFile.columns.code)}\u201D, a megsz\xE1molt darab a(z) \u201E${clean(fromFile.columns.pieces)}\u201D oszlop.`] : [];
     let left = [];
     let foreign = [];
     let store = "";
@@ -4323,10 +4334,11 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
     if (!o.yes) {
       const stays = `Ezek a t\xE9telek a megkezdett lelt\xE1rban maradnak, amely a koll\xE9g\xE1iddal k\xF6z\xF6s. Ha nem kellenek, dobd el itt: ${PAGE4}`;
       const next = `${command} --yes --list-version ${count3.version}`;
-      if (json) return printJson3({ dryRun: true, store: storeId, ...result, ...foreign.length && { notInFile: foreign.map(rowView) }, ...left.length && { left }, next, discard: PAGE4 });
+      if (json) return printJson3({ dryRun: true, store: storeId, ...result, ...fromFile?.columns && { columns: fromFile.columns }, ...foreign.length && { notInFile: foreign.map(rowView) }, ...left.length && { left }, next, discard: PAGE4 });
       const old = writtenAt && Date.now() - writtenAt.getTime() > 36e5;
       return printLines([
         `${store}: EL\u0150N\xC9ZET, a bolt k\xE9szlete nem v\xE1ltozott.`,
+        ...columnLines(),
         "",
         ...differenceLines(result),
         ...leftLines(left),
@@ -4339,7 +4351,7 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
         `Be\xEDr\xE1s a boltba: ${next}`
       ]);
     }
-    if (!json) printLines([`${store}`, "", ...differenceLines(result), ""]);
+    if (!json) printLines([`${store}`, ...columnLines(), "", ...differenceLines(result), ""]);
     try {
       count3 = await save(storeId, count3);
     } catch (error) {
@@ -11825,7 +11837,6 @@ function readObjectArg(value, label) {
   return args;
 }
 var terminalText = (text) => stripVTControlCharacters3(text).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
-var terminalJson = (value, indent = 0) => JSON.stringify(value, null, indent).replace(/[\x7f-\x9f]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`);
 function printToolAnswer(text, json) {
   let parsed;
   try {
@@ -13327,9 +13338,6 @@ var lastOf = (id, d) => ({
 });
 var stateText = (last) => (STATES[last.state] ?? clean(last.state)) + (last.staged ? ", de m\xE9g nem \xE9les" : "");
 var notConnected = (what) => new CodedError(`${what} nincs bek\xF6tve ehhez a bolthoz. A tulajdonos itt k\xF6theti be: ${CONNECT_URL}`, "not_connected");
-var printJson8 = (value) => {
-  process.stdout.write(terminalJson(value, 2) + "\n");
-};
 var count2 = (min, max) => (text) => {
   const n2 = parseWhole(text);
   if (!(n2 >= min && n2 <= max)) throw new InvalidArgumentError3(`${min} \xE9s ${max} k\xF6z\xF6tti eg\xE9sz sz\xE1mot adj meg.`);
@@ -13410,7 +13418,8 @@ function registerDeployCommands(program2, opts, deps = realDeps) {
       ...f.partial && !(f.connections.length === 1 && hits.every((a) => a.on === f.on)) ? [`${NAMES2[f.on]}: nem minden projekt`] : []
     ]);
     if (hits.length && unseen.length) {
-      throw new CodedError(`Nem indult el semmi: a n\xE9v nem el\xE9g, mert most nem olvashat\xF3 mindenhol, van-e m\xE9g ilyen nev\u0171 alkalmaz\xE1s. Nem olvashat\xF3: ${unseen.join(", ")}. Add meg az azonos\xEDt\xF3j\xE1t. Amit tal\xE1ltunk: ${hits.map((a) => `${NAMES2[a.on]} ${clean(a.name)} (${a.id})`).join(", ")}.`, "ambiguous");
+      const far = hits.filter((a) => a.on === "vercel" && !all.some((b) => b.id === a.id));
+      throw new CodedError(`Nem indult el semmi: a n\xE9v nem el\xE9g, mert most nem olvashat\xF3 mindenhol, van-e m\xE9g ilyen nev\u0171 alkalmaz\xE1s. Nem olvashat\xF3: ${unseen.join(", ")}. ${far.length === hits.length ? "Innen most nem ind\xEDthat\xF3, a Vercel oldal\xE1n ind\xEDtsd el." : "Add meg az azonos\xEDt\xF3j\xE1t."} Amit tal\xE1ltunk: ${hits.map((a) => `${NAMES2[a.on]} ${clean(a.name)} (${a.id})${far.includes(a) && far.length < hits.length ? " (ez csak a Vercel oldal\xE1n ind\xEDthat\xF3)" : ""}`).join(", ")}.`, "ambiguous");
     }
     if (hits.length === 1) return hits[0];
     if (hits.length) {
@@ -13469,7 +13478,7 @@ function registerDeployCommands(program2, opts, deps = realDeps) {
     const partial = found.some((f) => f.partial);
     const connected = found.some((f) => f.connected);
     if (json) {
-      return printJson8({ connected: Object.fromEntries(found.map((f) => [f.on, f.error === void 0 ? f.connected : null])), applications, partial, problems, ...!connected && { connectUrl: CONNECT_URL } });
+      return printJson3({ connected: Object.fromEntries(found.map((f) => [f.on, f.error === void 0 ? f.connected : null])), applications, partial, problems, ...!connected && { connectUrl: CONNECT_URL } });
     }
     if (!connected) return printLines([notConnected(on ? `A ${NAMES2[on]}` : "Sem Coolify, sem Vercel").message]);
     const failed = applications.find((a) => a.last?.state === "failed");
@@ -13500,7 +13509,7 @@ function registerDeployCommands(program2, opts, deps = realDeps) {
       for (const { service, connectionId } of found.flatMap((f) => f.connections.map((connection2) => ({ service: f.on, connectionId: connection2 })))) {
         try {
           const answer2 = await detail(service, connectionId, id, lines2);
-          if (json) return printJson8({ on: service, ...answer2 });
+          if (json) return printJson3({ on: service, ...answer2 });
           return printLines(detailLines2(service, id, answer2));
         } catch (error) {
           if (failure === void 0 || failure instanceof HasznoApiError && failure.status === 404) failure = error;
@@ -13531,7 +13540,7 @@ function registerDeployCommands(program2, opts, deps = realDeps) {
       }
       if (!o.yes) {
         const preview = await mcpJson(`haszno_${app.on}_redeploy`, args, opts, "preview");
-        if (json) return printJson8({ on: app.on, ...preview });
+        if (json) return printJson3({ on: app.on, ...preview });
         return printLines([
           "EL\u0150N\xC9ZET, nem indult el semmi.",
           "",
@@ -13556,11 +13565,11 @@ function registerDeployCommands(program2, opts, deps = realDeps) {
     const running2 = started.status === "already_running";
     const said2 = running2 ? "M\xE1r folyt egy telep\xEDt\xE9s, ez\xE9rt nem indult \xFAjabb" : "Elindult";
     if (!o.wait) {
-      if (json) return printJson8(result);
+      if (json) return printJson3(result);
       return printLines([`${said2}: ${clean(app.name)} (${NAMES2[app.on]})${id ? `, telep\xEDt\xE9s: ${id}` : ""}`, `Az eredm\xE9nye: ${later}`]);
     }
     if (!id) {
-      if (json) printJson8(result);
+      if (json) printJson3(result);
       return failCli(`${said2}, de a szerver nem adta meg a telep\xEDt\xE9s azonos\xEDt\xF3j\xE1t, ez\xE9rt nem tudjuk megv\xE1rni.`, 1, { json, code: "result_unknown", hint: `Az eredm\xE9nye: ${later}` });
     }
     if (!json) process.stderr.write(`${said2}: ${clean(app.name)} (${id}), v\xE1rok, am\xEDg elk\xE9sz\xFCl\u2026
@@ -13571,7 +13580,7 @@ function registerDeployCommands(program2, opts, deps = realDeps) {
     } catch (error) {
       return failCli(notOffered(error), 1, { json, hint: `${running2 ? "Egy kor\xE1bban ind\xEDtott telep\xEDt\xE9s fut" : "A telep\xEDt\xE9s elindult"}, csak az eredm\xE9nye nem ismert. Ne ind\xEDtsd \xFAjra: ${later}` });
     }
-    if (json) printJson8({ ...result, state: end?.state ?? "running", ...end && { finishedAt: end.finishedAt, url: end.url, commit: end.commit, ...end.staged !== void 0 && { staged: end.staged }, ...end.error && { error: end.error }, ...end.state !== "passed" && { log: end.log } } });
+    if (json) printJson3({ ...result, state: end?.state ?? "running", ...end && { finishedAt: end.finishedAt, url: end.url, commit: end.commit, ...end.staged !== void 0 && { staged: end.staged }, ...end.error && { error: end.error }, ...end.state !== "passed" && { log: end.log } } });
     if (!end) return failCli(`${o.timeout} perc alatt nem lett v\xE9ge, a telep\xEDt\xE9s m\xE9g tarthat.`, 1, { json, code: "wait_timeout", hint: `Ne ind\xEDtsd \xFAjra. Az eredm\xE9nye: ${later}` });
     if (end.state === "passed" && running2) {
       return failCli("A m\xE1r fut\xF3 telep\xEDt\xE9s siker\xFClt, de a k\xE9rt \xFAj telep\xEDt\xE9s nem indult el: lehet, hogy egy kor\xE1bbi commit \xE9p\xFClt meg.", NOT_STARTED, {

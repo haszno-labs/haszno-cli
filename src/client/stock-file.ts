@@ -4,9 +4,11 @@ import { parseWhole } from './numbers.js'
 export const MAX_PIECES = 1_000_000
 
 const CODE = /^(?:(?:vonal|ean|termek|cikk|aru)?kod(?:ja)?|cikkszama?|ean(?:13|8)?|gtin(?:13|14)?|upc|(?:bar|item|product|ean)?code|sku(?:kod)?)$/
-const QUANTITY = /^(?:(?:mennyiseg|(?:raktar|tenyleges|bolti)?keszlet|leltar(?:ozott)?|(?:meg)?szamolt|tenyleges)(?:darab(?:szam)?|mennyiseg)?(?:db)?|darab(?:szam)?|db|quantity|qty|(?:stock|counted)?(?:quantity|qty)|stock|count|counted|pieces|pcs)$/
-/** Surely no pieces: a price written into the stock would be the worst reading of a file. */
-const OTHER = /price|netto|brutto|osszeg|^(?:\w*i)?ar(?:ft|huf)?$|nev$|name$|megnevezes/
+const QUANTITY = /^(?:(?:mennyiseg|(?:raktar|tenyleges|valos|bolti)?keszlet|leltar(?:ozott)?|(?:meg)?(?:szamolt|talalt)|tenyleges|valos)(?:darab(?:szam)?|mennyiseg)?(?:db)?|darab(?:szam)?|db|quantity|qty|(?:stock|counted)(?:quantity|qty)|stock|count|counted|pieces|pcs)$/
+/** On a count sheet these can be what the books say, not what was counted. */
+const BOOK = /^(?:(?:raktar|bolti)?keszlet(?:darab(?:szam)?|mennyiseg)?(?:db)?|stock(?:quantity|qty)?)$/
+/** Surely no code. */
+const OTHER = /price|netto|brutto|osszeg|(?<!lelt|rakt)ar(?:ft|huf|eur)?$|nev$|name$|megnevezes/
 const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
 function cells(line: string, separator: string): string[] {
@@ -25,13 +27,19 @@ function cells(line: string, separator: string): string[] {
 }
 
 /** Code → pieces; a code in several rows is added up (`repeated`). Throws with the number of the row that is wrong. */
-export function parseStockFile(text: string): { counted: Map<string, number>; repeated: string[] } {
+export function parseStockFile(text: string): { counted: Map<string, number>; repeated: string[]; columns?: { code: string; pieces: string } } {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n|\r/).map((line, i) => ({ line, no: i + 1 })).filter(({ line }) => line.trim())
   if (!lines.length) throw new Error('A fájl üres.')
   const first = lines[0]!.line
   const separator = [';', '\t', ','].find((s) => first.includes(s))
   if (!separator) throw new Error('Nem találtunk oszlopelválasztót az első sorban. Soronként egy kód és egy darabszám kell, például: 5991234567890;12')
-  const header = cells(first, separator).map(plain)
+  const titles = cells(first, separator)
+  const header = titles.map(plain)
+  let columns: { code: string; pieces: string } | undefined
+  const heading = () => {
+    columns = { code: titles[code]!, pieces: titles[quantity]! }
+    lines.shift()
+  }
   const column = (names: RegExp, what: string): number => {
     const found = header.flatMap((name, i) => (names.test(name) ? [i] : []))
     // Taking the wrong one would write wrong numbers into the shop.
@@ -39,19 +47,22 @@ export function parseStockFile(text: string): { counted: Map<string, number>; re
     return found[0] ?? -1
   }
   let [code, quantity] = [column(CODE, 'kód'), column(QUANTITY, 'darabszám')]
-  if (code >= 0 && quantity >= 0) lines.shift()
+  if (code >= 0 && quantity >= 0) {
+    if (header.length > 2 && BOOK.test(header[quantity]!)) throw new Error(`Nem látszik, hogy a(z) „${titles[quantity]}” oszlop a megszámolt darab vagy a nyilvántartott készlet. A megszámolt darabok oszlopának adj „darab” vagy „számolt” nevet, vagy hagyj csak két oszlopot a fájlban.`)
+    heading()
+  }
   else if (header.length === 2 && (code >= 0 || quantity >= 0)) {
     const other = header[code >= 0 ? 1 - code : 1 - quantity]!
     if (/^\d*$/.test(other)) throw new Error('Nem dönthető el, hogy az első sor fejléc-e. Adj mindkét oszlopnak nevet, például: cikkszám;darab')
-    if (OTHER.test(other)) throw new Error(`A fejlécből nem látszik, melyik oszlop a ${code >= 0 ? 'darabszám' : 'kód'}. Két ilyen oszlop kell, például: cikkszám;darab`)
-    if (code >= 0) quantity = 1 - code
-    else code = 1 - quantity
-    lines.shift()
+    // Whatever else it is (a price, a weight, a minimum), it must not be written into the stock.
+    if (code >= 0) throw new Error(`Nem látszik, hogy a(z) „${titles[1 - code]}” oszlop a megszámolt darab. Ha az, nevezd át erre: darab`)
+    if (OTHER.test(other)) throw new Error('A fejlécből nem látszik, melyik oszlop a kód. Két ilyen oszlop kell, például: cikkszám;darab')
+    code = 1 - quantity
+    heading()
   } else if (header.length === 2) {
     ;[code, quantity] = [0, 1]
-    if (header.some((name) => OTHER.test(name))) throw new Error('A fejlécből nem látszik, melyik oszlop a kód és melyik a darabszám. Két ilyen oszlop kell, például: cikkszám;darab')
     // Two words without any digit are a heading of another wording; anything else is a row, and a wrong one is named below.
-    if (header[1] && !/\d/.test(header.join(''))) lines.shift()
+    if (header[1] && !/\d/.test(header.join(''))) throw new Error('A fejlécből nem látszik, melyik oszlop a kód és melyik a darabszám. Két ilyen oszlop kell, például: cikkszám;darab')
   } else throw new Error('Kettőnél több oszlop esetén fejléc kell, amelyből látszik, melyik a kód (vonalkód, ean, sku, cikkszám) és melyik a darabszám (darab, mennyiség, számolt).')
 
   const counted = new Map<string, number>()
@@ -71,5 +82,5 @@ export function parseStockFile(text: string): { counted: Map<string, number>; re
     counted.set(key, sum)
   }
   if (!counted.size) throw new Error('A fájlban csak fejléc van.')
-  return { counted, repeated: [...repeated] }
+  return { counted, repeated: [...repeated], ...(columns && { columns }) }
 }

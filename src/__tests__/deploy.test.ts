@@ -176,6 +176,14 @@ describe('haszno deploy redeploy', () => {
       expect([...unread.of('haszno_vercel_redeploy'), ...more.of('haszno_vercel_redeploy')]).toEqual([])
     })
 
+    it('does not advise an id that it could not find: beyond the first hundred projects the server knows names only', async () => {
+      const overview = ({ name }: { name?: string }) => ({ connections: [{ id: 5 }, { id: 2 }], projects: [name ? { ...project, id: 'prj_110', name } : project], total: 1, partial: true })
+      const { err, of } = await run(['deploy', 'redeploy', 'far', '--yes'], { haszno_vercel_overview: overview })
+      expect(err).toContain('a Vercel oldalán indítsd el')
+      expect(err).not.toContain('Add meg az azonosítóját')
+      expect(of('haszno_vercel_redeploy')).toEqual([])
+    })
+
     it('starts by id, and by name when only something else was not read', async () => {
       expect((await run(['deploy', 'redeploy', 'app1', '--yes'], coolify('all'))).of(REDEPLOY)).toHaveLength(1)
       expect((await run(go, coolify('databases'))).of(REDEPLOY)).toHaveLength(1)

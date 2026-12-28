@@ -148,8 +148,8 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
     return out
   }
 
-  /** Rows of the open count that this file did not put there. `other`: its own rows with another number, from somebody else since. */
-  function notOfFile(items: Row[], things: Map<string, LotItem>): { foreign: Row[]; other: Row[] } {
+  /** Rows of the open count that this file did not put there. Of its own rows, by somebody else since: `other` have another number, `gone` were taken out. */
+  function notOfFile(items: Row[], things: Map<string, LotItem>): { foreign: Row[]; other: Row[]; gone: LotItem[] } {
     const seen = new Set<LotItem>()
     const [foreign, other]: [Row[], Row[]] = [[], []]
     for (const row of items) {
@@ -159,7 +159,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       else if (mine.counted !== row.counted) other.push(row)
       if (mine) seen.add(mine)
     }
-    return { foreign, other }
+    return { foreign, other, gone: [...things.values()].filter((item) => !seen.has(item)) }
   }
 
   /** Sends everything that was scanned so far. What fails stays in the journal. */
@@ -308,7 +308,8 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
     .addHelpText('after', ['',
       'A storeId a haszno stores azonosítója; csak WooCommerce-bolttal működik.',
       'A fájl CSV: egy kód és egy darabszám soronként, pontosvesszővel, vesszővel vagy tabulátorral elválasztva; a - a szabványos bemenet.',
-      'Több oszlopnál fejléc kell (például vonalkód vagy cikkszám, és darab). Az ismételt kód összeadódik.',
+      'Több oszlopnál fejléc kell (például vonalkód vagy cikkszám, és darab). A darabszám oszlopát a nevéről kell felismernünk, különben nem olvassuk be.',
+      'Az ismételt kód összeadódik.',
       'A kódot a boltban a cikkszámok (SKU) között keressük. Az ismeretlent kiírjuk, és nem találgatunk.',
       'Amit nem számoltál meg, ahhoz a leltár nem nyúl.', NOT_PACKED,
       `Az előnézet tételei a megkezdett leltárban maradnak, amely a kollégáiddal közös. Eldobni itt lehet: ${PAGE}`,
@@ -340,16 +341,17 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       let things: Map<string, LotItem> | undefined
       /** With a file, --yes stands for that file alone. */
       const onlyFile = (items: Row[], mine: Map<string, LotItem>, sent: boolean): void => {
-        const { foreign, other } = notOfFile(items, mine)
+        const { foreign, other, gone } = notOfFile(items, mine)
         // Before the file is sent, its own rows may still hold an earlier number.
-        const changed = sent ? other : []
+        const changed: { name: string }[] = sent ? [...other, ...gone] : []
         const where = sent ? 'A fájl számai már a megkezdett leltárban vannak.' : 'A fájl számai sem kerültek a leltárba.'
         if (!foreign.length && !changed.length) return
         throw new Stopped(new CodedError(foreign.length
           ? `Nem írtunk semmit a boltba: a megkezdett leltárban ${foreign.length} olyan tétel is van, amely nincs a fájlban: ${names(foreign)}. ${where}`
-          : `Nem írtunk semmit a boltba: a leltárban közben más számot írtak ehhez: ${names(changed)}. ${where}`, 'other_rows'),
+          : `Nem írtunk semmit a boltba: a leltárban közben átírták vagy kivették ezt: ${names(changed)}. ${where}`, 'other_rows'),
         `Az egészet így nézheted át: ${command}. Ha rendben van, az ott kiírt paranccsal (--yes --list-version …) mentsd. Ha nem kell, dobd el: ${PAGE}`)
       }
+      const columnLines = () => (fromFile?.columns ? [`A fájlból: a kód a(z) „${clean(fromFile.columns.code)}”, a megszámolt darab a(z) „${clean(fromFile.columns.pieces)}” oszlop.`] : [])
       let left: LeftOut[] = []
       let foreign: Row[] = []
       let store = ''
@@ -406,10 +408,10 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       if (!o.yes) {
         const stays = `Ezek a tételek a megkezdett leltárban maradnak, amely a kollégáiddal közös. Ha nem kellenek, dobd el itt: ${PAGE}`
         const next = `${command} --yes --list-version ${count.version}`
-        if (json) return printJson({ dryRun: true, store: storeId, ...result, ...(foreign.length && { notInFile: foreign.map(rowView) }), ...(left.length && { left }), next, discard: PAGE })
+        if (json) return printJson({ dryRun: true, store: storeId, ...result, ...(fromFile?.columns && { columns: fromFile.columns }), ...(foreign.length && { notInFile: foreign.map(rowView) }), ...(left.length && { left }), next, discard: PAGE })
         const old = writtenAt && Date.now() - writtenAt.getTime() > 3_600_000
         return printLines([
-          `${store}: ELŐNÉZET, a bolt készlete nem változott.`, '', ...differenceLines(result), ...leftLines(left),
+          `${store}: ELŐNÉZET, a bolt készlete nem változott.`, ...columnLines(), '', ...differenceLines(result), ...leftLines(left),
           ...(fromFile?.repeated.length ? ['', `Többször szerepelt a fájlban, összeadtuk: ${fromFile.repeated.map(clean).join(', ')}`] : []),
           ...(fromFile ? ['', `A fájl számait mostaninak vesszük${old ? `, pedig a fájl régebbi: ${localDateTime(writtenAt!)}` : ''}. Ami a számolás óta fogyott vagy érkezett, az nincs bennük.`] : []),
           ...(foreign.length ? ['', `FIGYELEM: ${foreign.length} tétel nem ebből a fájlból való, a megkezdett leltárban volt, és a mentés ezt is beírja: ${names(foreign)}`] : []),
@@ -417,7 +419,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
         ])
       }
 
-      if (!json) printLines([`${store}`, '', ...differenceLines(result), ''])
+      if (!json) printLines([`${store}`, ...columnLines(), '', ...differenceLines(result), ''])
       try {
         count = await save(storeId, count)
       } catch (error) {
