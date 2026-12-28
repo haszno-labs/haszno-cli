@@ -157,6 +157,45 @@ describe('haszno deploy redeploy', () => {
     expect(typo.of(REDEPLOY)).toEqual([])
   })
 
+  describe('one connection of several cannot be read', () => {
+    const problem = (part: string) => ({ connectionId: 2, connection: 'Régi szerver', part, fault: 'timeout', message: 'Nem válaszolt.' })
+    const coolify = (part: string) => ({ haszno_coolify_overview: { connections: [{ id: 1 }, { id: 2 }], applications: [app], problems: [problem(part)] }, [REDEPLOY]: started })
+    const vercel = (part: string) => ({ haszno_vercel_overview: { connections: [{ id: 5 }, { id: 2 }], projects: [project], total: 1, problems: [problem(part)] }, haszno_vercel_redeploy: { status: 'started', deploymentId: 'dpl_2' } })
+
+    it.each([['all', [...go]], ['applications', [...go]], ['all', ['deploy', 'redeploy', 'bolt']], ['all', [...go, '--on', 'coolify']]])('starts nothing by name (part: %s, %j)', async (part, args) => {
+      const { err, exit, of } = await run([...args, '--json'], coolify(part))
+      expect(JSON.parse(err)).toMatchObject({ code: 'ambiguous', error: expect.stringMatching(/Coolify: „Régi szerver” kapcsolat.*bolt \(app1\)/) })
+      expect([exit, of(REDEPLOY)]).toEqual([1, []])
+    })
+
+    it('starts nothing by name on Vercel either, nor when another team has more projects than it could read', async () => {
+      const unread = await run(['deploy', 'redeploy', 'web', '--yes'], vercel('all'))
+      expect(unread.err).toContain('Vercel: „Régi szerver” kapcsolat')
+      const more = await run(['deploy', 'redeploy', 'web', '--yes'], { haszno_vercel_overview: { connections: [{ id: 5 }, { id: 2 }], projects: [project], total: 1, partial: true } })
+      expect(more.err).toContain('nem minden projekt')
+      expect([...unread.of('haszno_vercel_redeploy'), ...more.of('haszno_vercel_redeploy')]).toEqual([])
+    })
+
+    it('starts by id, and by name when only something else was not read', async () => {
+      expect((await run(['deploy', 'redeploy', 'app1', '--yes'], coolify('all'))).of(REDEPLOY)).toHaveLength(1)
+      expect((await run(go, coolify('databases'))).of(REDEPLOY)).toHaveLength(1)
+      expect((await run(['deploy', 'redeploy', 'web', '--yes'], vercel('deployments'))).of('haszno_vercel_redeploy')).toHaveLength(1)
+      // One team: a project name is there only once.
+      const one = { haszno_vercel_overview: { connections: [{ id: 5 }], projects: [project], total: 1, partial: true }, haszno_vercel_redeploy: { status: 'started', deploymentId: 'dpl_2' } }
+      expect((await run(['deploy', 'redeploy', 'web', '--yes'], one)).of('haszno_vercel_redeploy')).toHaveLength(1)
+    })
+  })
+
+  it('does not take a deployment that was already running for the one asked for', async () => {
+    const answers = (state: string) => ({ [REDEPLOY]: { ...started, status: 'already_running' }, haszno_coolify_deployment: { ...cDeploy, state, log: null, logNote: null } })
+    const passed = await run([...go, '--wait', '--json'], answers('passed'))
+    expect(passed.exit).toBe(3)
+    expect(JSON.parse(passed.out)).toMatchObject({ status: 'already_running', state: 'passed', commit: 'abcdef1234567' })
+    expect(JSON.parse(passed.err)).toMatchObject({ code: 'not_started', error: expect.stringContaining('nem indult el') })
+    expect((await run([...go, '--wait'], answers('passed'))).out).not.toContain('Kész')
+    expect(await run([...go, '--wait'], answers('failed'))).toMatchObject({ exit: 1, err: expect.stringContaining('A már futó telepítés nem sikerült') })
+  })
+
   it('works on a server that does not know the Vercel tools', async () => {
     const { of } = await run(go, { haszno_vercel_overview: new Error('MCP error -32602: Tool haszno_vercel_overview not found'), [REDEPLOY]: started })
     expect(of(REDEPLOY)).toHaveLength(1)

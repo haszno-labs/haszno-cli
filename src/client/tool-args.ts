@@ -1,5 +1,6 @@
 /** The arguments of a raw tool call (`haszno tool`, `haszno webshop tool`), and how its answer is printed. */
 import { readFileSync } from 'node:fs'
+import { stripVTControlCharacters } from 'node:util'
 import type { McpTool } from './mcp.js'
 
 /** A JSON value given inline, as `@path/to/file.json`, or as `-` (standard input). */
@@ -18,16 +19,23 @@ export function readObjectArg(value: string, label: string): Record<string, unkn
   return args as Record<string, unknown>
 }
 
+/** Other people's text on a terminal: line breaks and tabs stay, nothing else in it may steer the terminal. */
+export const terminalText = (text: string) => stripVTControlCharacters(text).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, '')
+
+/** JSON that is safe on a terminal too: JSON.stringify escapes ESC, but leaves the control characters from U+007F to U+009F as they are. */
+export const terminalJson = (value: unknown, indent = 0) =>
+  JSON.stringify(value, null, indent).replace(/[\x7f-\x9f]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)
+
 /** Prints a tool's answer: JSON answers pretty-printed (compact with --json, for scripts), text as it is. */
 export function printToolAnswer(text: string, json: boolean): void {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    process.stdout.write(json ? JSON.stringify({ text }) + '\n' : text + '\n')
+    process.stdout.write((json ? terminalJson({ text }) : terminalText(text)) + '\n')
     return
   }
-  process.stdout.write(JSON.stringify(parsed, null, json ? 0 : 2) + '\n')
+  process.stdout.write(terminalJson(parsed, json ? 0 : 2) + '\n')
 }
 
 interface Schema { type?: string | string[]; anyOf?: Schema[]; oneOf?: Schema[]; enum?: unknown[]; items?: Schema; const?: unknown; description?: string }

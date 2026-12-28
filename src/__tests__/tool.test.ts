@@ -111,6 +111,18 @@ describe('haszno tool <name>', () => {
     expect(err).toBe('{"total":3}\n')
   })
 
+  it('lets no answer steer the terminal, and keeps JSON valid', async () => {
+    const bad = 'a\u001b[2J\u009b31m\u0007\tb\nc'
+    const plain = await run(['tool', 'haszno_today'], [[bad, `note\u001b]0;x\u0007 ${bad}`]])
+    expect(plain.out).toBe('a\tb\nc\n')
+    expect(plain.err).toBe('note a\tb\nc\n')
+    for (const [text, value] of [[bad, { text: bad }], [`{"a":"x\u009by\\u001b"}`, { a: 'x\u009by\u001b' }]] as const) {
+      const { out } = await run(['tool', 'haszno_today', '--json'], [[text]])
+      expect(out).not.toMatch(/[\u001b\u007f-\u009f]/)
+      expect(JSON.parse(out)).toEqual(value)
+    }
+  })
+
   it('repeats a read after a lost connection', async () => {
     const { out, calls } = await run(['tool', 'haszno_today'], [new TypeError('fetch failed'), ['{"a":1}']])
     expect(calls).toHaveLength(2)

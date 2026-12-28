@@ -15,8 +15,8 @@ import { distance, SECRET_NAME } from '../client/did-you-mean.js'
 import type { HttpOptions } from '../client/http.js'
 import { type CallKind, callMcpBlocks, listMcpTools, type McpTool, McpToolError } from '../client/mcp.js'
 import { apiError, writeError } from '../client/mcp-json.js'
-import { answer, clean, cut, notOffered, printJson, printLines, requireLogin, table, wantsJson } from '../client/text.js'
-import { inputsOf, printToolAnswer, takes, toolArguments } from '../client/tool-args.js'
+import { answer, clean, cut, notOffered, printLines, requireLogin, table, wantsJson } from '../client/text.js'
+import { inputsOf, printToolAnswer, takes, terminalJson, terminalText, toolArguments } from '../client/tool-args.js'
 
 /**
  * Writes that change nothing without confirm:true, whatever the other arguments are; each was checked in the server's
@@ -137,7 +137,7 @@ export function registerToolCommand(program: Command, opts: HttpOptions): void {
       }
       printToolAnswer(blocks[0] ?? '', json)
       // Totals, paging or advice: beside the answer, so that stdout stays one JSON document.
-      for (const more of blocks.slice(1)) if (more) process.stderr.write(`${more}\n`)
+      for (const more of blocks.slice(1)) if (more) process.stderr.write(`${terminalText(more)}\n`)
       if (kind !== 'preview') return
       if (!isPreview(blocks[0])) process.stderr.write('Figyelem: a válasz nem jelzi, hogy előnézet. Ellenőrizd olvasással, változott-e valami.\n')
       else if (!json) process.stderr.write('ELŐNÉZET, nem változott semmi. Végrehajtás: ugyanez a parancs, --yes kapcsolóval.\n')
@@ -161,7 +161,8 @@ export function registerToolCommand(program: Command, opts: HttpOptions): void {
       const json = wantsJson(cmd)
       const found = find(await load(json), name, json)
       if (json) {
-        return printJson({ name: found.name, title: found.title, description: found.description, readOnly: readOnly(found), previewsWithoutYes: previews(found), inputSchema: found.inputSchema })
+        process.stdout.write(terminalJson({ name: found.name, title: found.title, description: found.description, readOnly: readOnly(found), previewsWithoutYes: previews(found), inputSchema: found.inputSchema }, 2) + '\n')
+        return
       }
       const inputs = inputsOf(found).filter((input) => input.name !== 'confirm')
       const example = inputs.filter((input) => input.required).map((input) => ` ${clean(input.name)}=…`).join('')
