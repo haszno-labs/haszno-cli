@@ -28,7 +28,7 @@ import { mcpJson } from '../client/mcp-json.js'
 import { parseWhole } from '../client/numbers.js'
 import { answer, clean, cut, refuseExtraWords, table, wantsJson, whole } from '../client/text.js'
 import { localTimeOf } from '../client/time.js'
-import { readJsonArg } from './webshop.js'
+import { readJsonArg } from '../client/tool-args.js'
 
 interface Row { id: number; name: string; subject: string; version: number; published_version: number | null; updated_at: string }
 interface List { templates: Row[]; starters?: string[]; page: string }

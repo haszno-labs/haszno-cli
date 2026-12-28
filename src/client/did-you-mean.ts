@@ -7,12 +7,12 @@ import { searchCommands } from './command-search.js'
 
 /** Not offered for a mere typo: a command or flag that changes or removes something, or approves it. */
 const DESTRUCTIVE = /^(--)?(yes|force|apply|delete|remove|rm|cancel|reject|rollback|revoke|destroy|purge|reset|approve|publish|unpublish|unlist|disable|uninstall)(-|$)/
-const SECRET_NAME = /pass|pwd|psw|secret|tok|key(?!word)|auth|cookie|cred|jelsz|approval/i
+export const SECRET_NAME = /pass|pwd|psw|secret|tok|key(?!word)|auth|cookie|cred|jelsz|approval/i
 
 const norm = (value: string) => value.toLowerCase().replace(/(?!^)[-_]/g, '').replace(/^-+/, '')
 
 /** Edit distance in which swapping two neighbouring letters is one edit. */
-function distance(a: string, b: string): number {
+export function distance(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i ? (j ? 0 : i) : j)))
   for (let i = 1; i <= a.length; i++) {
     for (let j = 1; j <= b.length; j++) {

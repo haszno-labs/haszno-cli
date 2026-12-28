@@ -50,10 +50,20 @@ async function errorDocs(response: Response): Promise<string | undefined> {
   }
 }
 
-interface RpcAnswer {
-  result?: { content?: { type?: string; text?: string }[]; isError?: boolean }
-  error?: { message?: string }
+interface RpcAnswer<T> { result?: T; error?: { message?: string } }
+interface ToolAnswer { content?: { type?: string; text?: string }[]; isError?: boolean }
+
+/** A tool as the server lists it. */
+export interface McpTool {
+  name: string
+  title?: string
+  description?: string
+  inputSchema?: { properties?: Record<string, unknown>; required?: string[] }
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
 }
+
+/** What the caller knows about a call that the lists above do not: it only reads, or it only asks for the preview of a write. */
+export type CallKind = 'read' | 'preview'
 
 /** Calls one MCP tool and returns its text answer. Throws McpToolError when the tool itself reports an error. */
 export async function callMcpTool(name: string, args: Record<string, unknown>, opts: HttpOptions = {}): Promise<string> {
@@ -63,13 +73,31 @@ export async function callMcpTool(name: string, args: Record<string, unknown>, o
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The answer's text blocks: a list tool may give its rows in the first one and the paging in the second. Reads are repeated like a GET. */
-export async function callMcpBlocks(name: string, args: Record<string, unknown>, opts: HttpOptions = {}): Promise<string[]> {
-  const repeatable = READ_TOOL.test(name) || (name === 'haszno_api_call' && args['method'] === 'GET')
-  const read = repeatable || SENT_ONCE.test(name) || (PREVIEWS.test(name) && args['confirm'] !== true)
+export async function callMcpBlocks(name: string, args: Record<string, unknown>, opts: HttpOptions = {}, kind?: CallKind): Promise<string[]> {
+  const repeatable = READ_TOOL.test(name) || (name === 'haszno_api_call' && args['method'] === 'GET') || (kind === 'read' && !SENT_ONCE.test(name))
+  const read = repeatable || kind !== undefined || SENT_ONCE.test(name) || (PREVIEWS.test(name) && args['confirm'] !== true)
+  return repeated(repeatable, opts, () => callOnce(name, args, opts, read))
+}
+
+/** Every tool the server offers to this key. */
+export async function listMcpTools(opts: HttpOptions = {}): Promise<McpTool[]> {
+  const tools: McpTool[] = []
+  let cursor: string | undefined
+  do {
+    const page = await repeated(true, opts, () => rpc<{ tools?: McpTool[]; nextCursor?: string }>('tools/list', cursor === undefined ? {} : { cursor }, opts, true))
+    if (!Array.isArray(page.tools)) throw invalidResponse()
+    tools.push(...page.tools)
+    // A server that keeps giving the same page must not hold the command for ever.
+    cursor = page.nextCursor === cursor ? undefined : page.nextCursor
+  } while (cursor)
+  return tools
+}
+
+async function repeated<T>(repeatable: boolean, opts: HttpOptions, send: () => Promise<T>): Promise<T> {
   const attempts = !repeatable || opts.retry === false ? 1 : (opts.maxRetries ?? 3)
   for (let attempt = 1; ; attempt++) {
     try {
-      return await callOnce(name, args, opts, read)
+      return await send()
     } catch (error) {
       // Only what may pass by itself. A timeout is not: such a tool is slow, and a third minute of waiting helps nobody.
       const passing = error instanceof NetworkError ? error.name !== 'TimeoutError'
@@ -82,6 +110,13 @@ export async function callMcpBlocks(name: string, args: Record<string, unknown>,
 }
 
 async function callOnce(name: string, args: Record<string, unknown>, opts: HttpOptions, read: boolean): Promise<string[]> {
+  const result = await rpc<ToolAnswer>('tools/call', { name, arguments: args }, opts, read)
+  const blocks = (result.content ?? []).map((part) => part.text ?? '').filter((text, i) => i === 0 || !text.startsWith(UNTRUSTED_MARK))
+  if (result.isError) throw new McpToolError(blocks.join('\n') || 'Ismeretlen hiba', blocks[0])
+  return blocks
+}
+
+async function rpc<T>(method: string, params: object, opts: HttpOptions, read: boolean): Promise<T> {
   const conn = resolveConnection(opts, process.env, opts.readConfig)
   if (!conn.apiKey && !conn.basicAuth) throw new CodedError('Ehhez be kell jelentkezni.', 'unauthenticated')
   if (!isShopToken(conn.apiKey)) {
@@ -98,7 +133,7 @@ async function callOnce(name: string, args: Record<string, unknown>, opts: HttpO
         Accept: 'application/json, text/event-stream',
         Authorization: `Bearer ${conn.apiKey}`,
       },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000),
       redirect: 'manual',
     })
@@ -124,15 +159,13 @@ async function callOnce(name: string, args: Record<string, unknown>, opts: HttpO
   } catch (err) {
     throw read ? new NetworkError(err) : lostWriteError(err)
   }
-  let answer: RpcAnswer
+  let answer: RpcAnswer<T>
   try {
-    answer = parseRpcBody(body) as RpcAnswer
+    answer = parseRpcBody(body) as RpcAnswer<T>
   } catch (err) {
     throw read ? invalidResponse(err) : lostWriteError(err)
   }
   if (answer?.error) throw new McpToolError(answer.error.message ?? 'Ismeretlen hiba')
   if (!answer?.result) throw read ? invalidResponse() : lostWriteError(invalidResponse())
-  const blocks = (answer.result.content ?? []).map((part) => part.text ?? '').filter((text, i) => i === 0 || !text.startsWith(UNTRUSTED_MARK))
-  if (answer.result.isError) throw new McpToolError(blocks.join('\n') || 'Ismeretlen hiba', blocks[0])
-  return blocks
+  return answer.result
 }

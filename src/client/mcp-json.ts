@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto'
 import { CodedError, HasznoApiError, invalidResponse, uncertainWrite } from './error.js'
 import type { HttpOptions } from './http.js'
-import { callMcpBlocks, McpToolError } from './mcp.js'
+import { type CallKind, callMcpBlocks, McpToolError } from './mcp.js'
 
 interface Failure { status?: number; error?: string; code?: string; data?: { error?: string; code?: string } | null }
 
@@ -18,7 +18,7 @@ export const NEEDS_WRITE_KEY = 'Ehhez írási (write) jogú kulcs kell. Ez a kul
 const PREFIXED = /^(?:Hiba|Error) \((\d{3})\): ([\s\S]*)$/
 
 /** A tool's own error keeps its HTTP status and code, so the usual hints and the `status` field work. */
-function apiError(error: unknown): unknown {
+export function apiError(error: unknown): unknown {
   if (!(error instanceof McpToolError)) return error
   if (WRITE_SCOPE.test(error.first)) return new HasznoApiError(403, NEEDS_WRITE_KEY, 'forbidden')
   const [, status, message] = PREFIXED.exec(error.first) ?? []
@@ -36,10 +36,10 @@ function apiError(error: unknown): unknown {
 }
 
 /** The data of a tool: its first text block. `info`: a second JSON block, which some lists add for their total and next page. */
-export async function mcpJsonBlocks<T, I = unknown>(name: string, args: Record<string, unknown>, opts: HttpOptions): Promise<{ data: T; info?: I }> {
+export async function mcpJsonBlocks<T, I = unknown>(name: string, args: Record<string, unknown>, opts: HttpOptions, kind?: CallKind): Promise<{ data: T; info?: I }> {
   let blocks: string[]
   try {
-    blocks = await callMcpBlocks(name, args, opts)
+    blocks = await callMcpBlocks(name, args, opts, kind)
   } catch (error) {
     throw apiError(error)
   }
@@ -57,8 +57,8 @@ export async function mcpJsonBlocks<T, I = unknown>(name: string, args: Record<s
   }
 }
 
-export async function mcpJson<T>(name: string, args: Record<string, unknown>, opts: HttpOptions): Promise<T> {
-  return (await mcpJsonBlocks<T>(name, args, opts)).data
+export async function mcpJson<T>(name: string, args: Record<string, unknown>, opts: HttpOptions, kind?: CallKind): Promise<T> {
+  return (await mcpJsonBlocks<T>(name, args, opts, kind)).data
 }
 
 /**
@@ -126,3 +126,6 @@ const doubtful = (error: unknown) => {
   return error instanceof HasznoApiError ? new HasznoApiError(error.status, uncertainWrite(error.message), error.code)
     : error instanceof CodedError ? new CodedError(uncertainWrite(error.message), error.code) : error
 }
+
+/** The error of a write that was sent once: it says so when the write may have happened. */
+export const writeError = (error: unknown) => (uncertain(error) ? doubtful(error) : error)

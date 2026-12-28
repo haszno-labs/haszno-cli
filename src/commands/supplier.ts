@@ -2,7 +2,7 @@ import { Option, type Command } from 'commander'
 import { failCli } from '../client/cli-error.js'
 import { request, type HttpOptions } from '../client/http.js'
 import { uploadShopImage } from '../client/shop.js'
-import { readJsonArg } from './webshop.js'
+import { readJsonArg } from '../client/tool-args.js'
 
 export function registerSupplierCommands(program: Command, http: HttpOptions): void {
   const supplier = program.command('supplier')

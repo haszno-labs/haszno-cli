@@ -18,7 +18,7 @@
  *   haszno webshop undo                         step the draft back one version
  *   haszno webshop publish --webshop-id … --expected-version … --approval-code - --yes   publish what the owner approved
  *   haszno webshop guide [section]              the site builder guide
- *   haszno webshop tool <name> [--args <json>]  any haszno_webshop_* tool, raw
+ *   haszno webshop tool <name> [--args <json>]  any haszno_webshop_* tool, raw (every tool: haszno tool)
  *
  * Every command but own-designs and templates calls the matching tool of the hosted Haszno MCP server, so the CLI and an MCP client share one
  * behaviour (validation, `baseVersion` conflict rule, version history).
@@ -30,6 +30,7 @@ import { callMcpTool } from '../client/mcp.js'
 import { failCli, writeCliError } from '../client/cli-error.js'
 import { wholeFlag } from '../client/numbers.js'
 import { notOffered } from '../client/text.js'
+import { printToolAnswer, readJsonArg, readObjectArg } from '../client/tool-args.js'
 import { readSecret } from './account.js'
 import { registerStudioCommand } from './studio.js'
 import { registerWebshopOwnDesignsCommands } from './webshop-own-designs.js'
@@ -48,16 +49,6 @@ function isJsonMode(cmd: Command): boolean {
   return false
 }
 
-/** A JSON value given inline, as `@path/to/file.json`, or as `-` (standard input). */
-export function readJsonArg(value: string, label: string): unknown {
-  const raw = value === '-' ? readFileSync(0, 'utf8') : value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value
-  try {
-    return JSON.parse(raw)
-  } catch {
-    throw new Error(`A(z) ${label} nem érvényes JSON.`)
-  }
-}
-
 function wholeNumber(value: string, label: string): number {
   const n = Number(value)
   if (!Number.isInteger(n) || n < 0) throw new Error(`A(z) ${label} nemnegatív egész szám legyen.`)
@@ -67,18 +58,6 @@ function wholeNumber(value: string, label: string): number {
 /** Drops the options the user did not give, so the tool sees only real arguments. */
 const given = (args: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined))
-
-/** Prints a tool's answer: JSON answers pretty-printed (compact with --json, for scripts), text as it is. */
-function print(text: string, json: boolean): void {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    process.stdout.write(json ? JSON.stringify({ text }) + '\n' : text + '\n')
-    return
-  }
-  process.stdout.write(JSON.stringify(parsed, null, json ? 0 : 2) + '\n')
-}
 
 const APPROVAL_HINT = 'A kódot a bejelentkezett tulajdonos adja ki egy konkrét verzióra, öt percig érvényes (https://docs.haszno.com). ' +
   'Kód nélkül a tulajdonos maga teheti közzé a vázlatot a szerkesztőben: https://haszno.com/app/webshop/editor'
@@ -104,7 +83,7 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
   /** Runs one tool call for a command; an error goes to stderr with exit code 1, like every other command. */
   const run = async (cmd: Command, name: string, build: () => Record<string, unknown>): Promise<void> => {
     try {
-      print(await callTool(name, given(build())), isJsonMode(cmd))
+      printToolAnswer(await callTool(name, given(build())), isJsonMode(cmd))
     } catch (err) {
       writeCliError(notOffered(err), { json: isJsonMode(cmd) })
       process.exitCode = 1
@@ -218,7 +197,7 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
   webshop.command('guide [section]').description('Az oldalépítő útmutató (vagy egy fejezete)')
     .action((section: string | undefined, _o, cmd: Command) => run(cmd, 'haszno_site_builder_skill', () => ({ section })))
 
-  webshop.command('tool <name>').description('Bármelyik haszno_webshop_* eszköz hívása nyers argumentumokkal')
+  webshop.command('tool <name>').description('Bármelyik haszno_webshop_* eszköz hívása nyers argumentumokkal; a többi eszköz: haszno tool')
     .option('--args <json>', 'az argumentumok objektuma: JSON, @fájl vagy -', '{}')
     .action((name: string, o: { args: string }, cmd: Command) => {
       if (!/^haszno_(webshop_[a-z_]+|site_builder_skill)$/.test(name)) {
@@ -226,11 +205,7 @@ export function registerWebshopCommands(program: Command, opts: HttpOptions, cal
         process.exitCode = 1
         return
       }
-      return run(cmd, name, () => {
-        const args = readJsonArg(o.args, '--args')
-        if (args === null || typeof args !== 'object' || Array.isArray(args)) throw new Error('A(z) --args objektum legyen.')
-        return args as Record<string, unknown>
-      })
+      return run(cmd, name, () => readObjectArg(o.args, '--args'))
     })
 
   registerWebshopTemplatesCommands(webshop, opts, readJsonArg)

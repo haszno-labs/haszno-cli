@@ -57,6 +57,8 @@ import { registerSzamlazzhuCommands } from './commands/szamlazzhu.js'
 import { registerOneletrajzCommands } from './commands/oneletrajz.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
+import { registerToolCommand } from './commands/tool.js'
+import { registerDeployCommands } from './commands/deploy.js'
 import { registerMailTemplatesCommands } from './commands/mail-templates.js'
 import { registerUploadCommand } from './commands/upload.js'
 import { registerApiCommands } from './commands/api.js'
@@ -149,6 +151,8 @@ registerSzamlazzhuCommands(program, sharedOpts)
 registerOneletrajzCommands(program, sharedOpts)
 registerVaszonCommands(program, sharedOpts, manifest.version)
 registerWebshopCommands(program, sharedOpts)
+registerToolCommand(program, sharedOpts)
+registerDeployCommands(program, sharedOpts)
 registerMailTemplatesCommands(program, sharedOpts)
 registerUploadCommand(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
