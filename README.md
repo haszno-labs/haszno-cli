@@ -183,13 +183,15 @@ haszno stock count 3                            # the open count (shared with yo
 haszno stock count 3 --yes --list-version <v>   # writes the counted numbers into the store; the preview prints this line
 ```
 
-WooCommerce stores only. The separator is `;`, `,` or a tab; with more than two columns a heading has to name the code (`barcode`, `ean`, `sku`) and
-the pieces (`quantity`, `qty`, `count`). Rows with the same code are added up. Codes are looked up among the store's **SKUs**, so a barcode is found
+WooCommerce stores only. The separator is `;`, `,` or a tab; with more than two columns a heading has to name the code (`barcode`, `ean`, `sku`, `product code`) and
+the pieces (`quantity`, `qty`, `count`, `stock`); with two columns one known heading is enough. Rows with the same code are added up. Codes are looked up among the store's **SKUs**, so a barcode is found
 only where it is the SKU. Codes that are unknown, or belong to several products, are listed and never guessed (exit code 1). What you did not count
-is not touched. Do not count pieces that are ordered but still on the shelf: the store has already taken them off.
+is not touched. The rows of a preview stay in the open count, which you share with your colleagues; discard it on https://haszno.com/app/leltar.
+So a save writes only what you were shown: `--yes` needs the `--list-version` of the preview (except to go on with an interrupted save), and is refused when
+the count has changed since. `count.csv --yes` in one step writes nothing when the open count holds anything that is not in the file. Do not count pieces that are ordered but still on the shelf: the store has already taken them off.
 Scans are saved on this machine (`~/.config/haszno/`) before they are sent, and nothing is counted twice: after a closed terminal or a lost
 connection, `--scan` goes on where it stopped. A scan that reaches the server more than a minute late, and differs from the store, has to be counted again,
-because something may have been sold in between. A file carries no times: its numbers are taken as counted now. Undo within 24 hours: https://haszno.com/app/leltar.
+because something may have been sold in between. A lot whose sending was cut off more than 6 days ago is listed instead of being sent again. A file carries no times: its numbers are taken as counted now. Undo within 24 hours: https://haszno.com/app/leltar.
 
 ## Known vulnerabilities, also for CI
 
@@ -203,10 +205,10 @@ haszno security --fail-on high --site 7         # CI: high or critical; `--fail-
 |---|---|
 | 0 | Every site was read and compared, and no such finding is open |
 | 3 | Such a finding is open |
-| 4 | It could not be read, or not completely: no connection, a refused key, a store that did not answer or is not compared yet, a comparison older than 3 days, a finding of unknown severity, an answer that was too long, no watched site. This never means that all is well |
+| 4 | It could not be read, or not completely: no connection, a refused key, a store that did not answer or is not compared yet, a comparison older than 3 days, a package list older than 3 days (WooCommerce, read daily) or 7 days (npm list, sent by your build), packages left out because they are not from the public npm registry, a finding of unknown severity, an answer that was too long, no watched site. This never means that all is well |
 | 2 | Bad flag value |
 
-Packages without any vulnerability data (paid plugins, private packages) cannot be compared: they are counted in the output and do not change the
+An npm list is only as new as the build that sent it: send it before the check. Listed packages without any vulnerability data (paid plugins) cannot be compared: they are counted in the output and do not change the
 exit code. A repair is started by the signed-in owner: https://haszno.com/app/boltbiztonsag.
 
 ## Watchers — what the daily checks found

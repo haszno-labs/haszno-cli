@@ -38,8 +38,11 @@ interface Plan { state: string; items: Item[]; why?: string; reason?: string; au
 const PAGE = 'https://haszno.com/app/boltbiztonsag'
 const FOUND = 3
 const NOT_CHECKED = 4
+const DAY_MS = 86_400_000
 /** Every package is compared daily: an older comparison means that nobody has looked since. */
-const STALE_MS = 72 * 3_600_000
+const COMPARED_DAYS = 3
+/** The server reads a WooCommerce store daily. A list of npm packages only changes when a build sends it, and the server's own lists count for a week. */
+const READ_DAYS = { woocommerce: 3, node: 7 }
 
 const SEVERITY: Record<Severity, string> = { critical: 'kritikus', high: 'magas', moderate: 'közepes', low: 'alacsony', unknown: 'ismeretlen' }
 const FAIL_ON: Record<string, Severity[]> = { critical: ['critical'], high: ['critical', 'high'] }
@@ -47,11 +50,14 @@ const STATE: Record<string, string> = {
   new: 'még nem olvastuk ki', limited: 'a kulcs vagy a csomaglista miatt nem nézhető át teljesen', failed: 'legutóbb nem válaszolt', off: 'a bekötése most nem működik',
 }
 
+const fresh = (at: string | null, days: number) => at !== null && Date.now() - Date.parse(at) < days * DAY_MS
+const readDays = (s: Site) => (s.kind === 'woocommerce' ? READ_DAYS.woocommerce : READ_DAYS.node)
 /** Why the absence of a finding at this site proves nothing; undefined: everything that can be compared was compared. */
 const notChecked = (s: Site): string | undefined => (s.state !== 'ok' ? STATE[s.state] ?? `ismeretlen állapot: ${clean(s.state)}`
   : !s.checkedAt ? 'még nem vetettük össze minden verzióját az ismert hibákkal'
-    : !(Date.now() - Date.parse(s.checkedAt) < STALE_MS) ? `az utolsó összevetés régi: ${localTimeOf(s.checkedAt)}` : undefined)
-const uncomparable = (s: Site) => s.unknownPackages + (s.leftOut ?? 0)
+    : !fresh(s.checkedAt, COMPARED_DAYS) ? `az utolsó összevetés ${COMPARED_DAYS} napnál régebbi: ${localTimeOf(s.checkedAt)}`
+      : !fresh(s.readAt, readDays(s)) ? `a csomagok listája ${readDays(s)} napnál régebbi: ${localTimeOf(s.readAt ?? '')}. ${s.kind === 'woocommerce' ? 'Olvastasd be újra a lapon' : 'Küldd be újra a buildből'}`
+        : s.leftOut ? `${s.leftOut} csomag kimaradt a figyelésből, mert nem a nyilvános npm-ből jön` : undefined)
 const opened = (s: Site) => SEVERITIES.reduce((n, severity) => n + s.counts[severity], 0)
 
 async function loadSites(opts: HttpOptions, only: number | undefined): Promise<Security> {
@@ -87,10 +93,11 @@ function siteLines(s: Site): string[] {
   const total = opened(s)
   return [
     '', `#${s.id}  ${clean(s.name)}  (${s.kind === 'woocommerce' ? 'WooCommerce' : 'csomaglista'}, ${s.packages} csomag)`,
+    `  Csomagok beolvasva: ${localTimeOf(s.readAt ?? '')}, összevetve: ${localTimeOf(s.checkedAt ?? '')}`,
     ...(why ? [`  NEM TELJES: ${why}. Amit itt nem látsz, attól még lehet hibás.`] : []),
     ...(total ? [`  Nyitott: ${SEVERITIES.filter((severity) => s.counts[severity]).map((severity) => `${s.counts[severity]} ${SEVERITY[severity]}`).join(', ')}`]
-      : why ? [] : [`  Nincs ismert sérülékenység az összevetett csomagokban (${localTimeOf(s.checkedAt!)}).`]),
-    ...(uncomparable(s) ? [`  ${uncomparable(s)} csomagról nincs adat, azokat nem tudjuk összevetni.`] : []),
+      : why ? [] : [`  Nincs ismert sérülékenység az összevetett csomagokban.`]),
+    ...(s.unknownPackages ? [`  ${s.unknownPackages} csomagról nincs adat, azokat nem tudjuk összevetni.`] : []),
     ...open.flatMap((f) => [
       `  - [${SEVERITY[f.severity] ?? clean(f.severity)}] ${clean(f.packageTitle) || clean(f.name)} ${clean(f.version)}: ${cut(clean(f.title), 140)}`,
       `      ${f.fixedIn ? `Javítva ebben: ${clean(f.fixedIn)}` : 'Javított verziót még nem ismerünk'}  ${clean(f.cve) || clean(f.id)}  ${clean(f.url)}`,
@@ -159,8 +166,10 @@ export function registerSecurityCommands(program: Command, opts: HttpOptions): v
       '  0  minden oldalt megnéztünk, és nincs nyitott ilyen hiba',
       '  3  van nyitott ilyen hiba',
       '  4  nem sikerült megnézni, vagy nem minden oldalt sikerült (hálózat, kulcs, lassú vagy ki nem olvasott bolt): ez nem jelenti, hogy nincs hiba',
+      `     Ide tartozik a ${COMPARED_DAYS} napnál régebbi összevetés, a WooCommerce-boltnál ${READ_DAYS.woocommerce}, npm-listánál ${READ_DAYS.node} napnál régebbi csomaglista,`,
+      '     és az is, ha a listából csomagok maradtak ki, mert nem a nyilvános npm-ből jönnek',
       '  2  érvénytelen kapcsolóérték', '',
-      'Amelyik csomagról nincs adat (például fizetős bővítmény), azt nem tudjuk összevetni: ezt kiírjuk, de a kódot nem változtatja.'].join('\n'))
+      'Amelyik beolvasott csomagról nincs adat (például fizetős bővítmény), azt nem tudjuk összevetni: ezt kiírjuk, de a kódot nem változtatja.'].join('\n'))
     .action(async (o: { site?: string; failOn?: string }, cmd: Command) => {
       const json = wantsJson(cmd)
       refuseExtraWords(cmd)

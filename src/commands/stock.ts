@@ -4,9 +4,11 @@
  *   haszno stock count <storeId> <file|->     each row: a code and the pieces on the shelf (stock-file.ts)
  *   haszno stock count <storeId> --scan       a scanner is a keyboard: one code per line, a repeated code adds one
  *   haszno stock count <storeId>              the open count compared with the store
- *   … --yes                                   writes the counted numbers into the store
+ *   haszno stock count <storeId> --yes --list-version <v>    writes the list that was shown into the store
+ *   haszno stock count <storeId> <file> --yes                writes the file, if the open count holds nothing else
  *
- * It is the same open count that colleagues see on the page (/api/shop-connections/:id/stock-counts, open to the shop's key).
+ * It is the same open count that colleagues see on the page, so a save may only write what the person was shown or what is in
+ * this very file. The server saves exactly the version it is given, and every added or changed row gives another one (/api/shop-connections/:id/stock-counts, open to the shop's key).
  * The server finds a thing only by its SKU, so a barcode works where it is the SKU. A code of nothing or of several things is
  * listed, never guessed. Scans stay on this machine until the server has them (scan-journal.ts).
  *
@@ -34,7 +36,7 @@ interface Row {
   itemId: number; productId: string; variantId: string | null; name: string; sku: string | null; counted: number; expected: number | null
   status: string; error: string | null; notes?: { message: string }[]
 }
-interface Count { id: string; status: string; savedAt: string | null; version: string | null; items: Row[]; stopped?: { code: string; message: string } }
+interface Count { id: string; status: string; savedAt: string | null; version: string | null; /** Somebody said yes to this version, and its save was interrupted. */ approved?: boolean; items: Row[]; stopped?: { code: string; message: string } }
 interface Overview { store: { id: number; name: string }; supported: boolean; canEdit: boolean; ready: boolean; reading: boolean; open: Count | null; last: Count | null }
 interface Thing { productId: string; variantId: string | null; name: string; sku: string | null }
 interface Coded { code: string; quantity: number }
@@ -52,11 +54,12 @@ const MAX_SAVES = 60
 
 const PAGE = 'https://haszno.com/app/leltar'
 const NOT_PACKED = 'A webshop a megrendelt darabot azonnal levonja. Ami meg van rendelve, de még a polcon áll, azt ne számold bele.'
-const LEFT: Record<LeftOut['reason'], string> = { unknown: 'nincs ilyen cikkszám a boltban', ambiguous: 'több terméknek is ez a cikkszáma', refused: 'a leltár nem vette át' }
+const LEFT: Record<LeftOut['reason'], string> = { unknown: 'nincs ilyen cikkszám a boltban', ambiguous: 'több terméknek is ez a cikkszáma', refused: 'a leltár nem vette át', doubtful: 'nem tudni, bekerült-e: több napja félbeszakadt a küldése. Nézd meg a leltárban, és számold meg újra' }
 
 const say = (line: string): void => { process.stderr.write(`${line}\n`) }
 const sameCode = (sku: string | null, code: string) => sku?.trim().toLowerCase() === code.trim().toLowerCase()
 const keyOf = (thing: { productId: string; variantId: string | null }) => `${thing.productId}/${thing.variantId ?? ''}`
+const names = (rows: { name: string }[]) => `${rows.slice(0, 5).map((r) => clean(r.name)).join(', ')}${rows.length > 5 ? ` és még ${rows.length - 5}` : ''}`
 const leftLine = (l: LeftOut) => `  ${clean(l.code)}  (${whole(l.quantity)} db): ${clean(l.message) || LEFT[l.reason]}`
 
 /** A count that was cut off, and how it goes on. */
@@ -100,10 +103,11 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
 
   /** One item that cannot be counted refuses its whole lot, and nothing of the lot was counted then. */
   const refusedItem = (error: unknown): error is HasznoApiError => error instanceof HasznoApiError && (error.status === 404 || error.status === 422) && error.code !== 'count_full'
-  const single = (item: LotItem): Lot => ({ id: randomUUID(), items: [item] })
+  const single = (item: LotItem): Lot => ({ id: randomUUID(), at: Date.now(), items: [item] })
   const refusal = (item: LotItem, error: HasznoApiError): LeftOut => ({ code: item.code, quantity: item.counted, reason: 'refused', message: error.message })
 
-  async function countFile(storeId: number, counted: Map<string, number>): Promise<LeftOut[]> {
+  /** What the codes of a file stand for in the store. */
+  async function thingsOf(storeId: number, counted: Map<string, number>): Promise<{ things: Map<string, LotItem>; out: LeftOut[] }> {
     const out: LeftOut[] = []
     const things = new Map<string, LotItem>()
     let codes = [...counted].map(([code, quantity]) => ({ code, quantity }))
@@ -118,9 +122,15 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       }
       codes = [...batch.filter((c) => got.later.includes(c.code)), ...codes.slice(MAX_CODES)]
     }
+    return { things, out }
+  }
+
+  /** Puts them into the open count; what the server refuses is taken out of `things`. */
+  async function countThings(storeId: number, things: Map<string, LotItem>): Promise<LeftOut[]> {
+    const out: LeftOut[] = []
     const items = [...things.values()]
     for (let i = 0; i < items.length; i += MAX_ITEMS) {
-      const lots: Lot[] = [{ id: randomUUID(), items: items.slice(i, i + MAX_ITEMS) }]
+      const lots: Lot[] = [{ id: randomUUID(), at: Date.now(), items: items.slice(i, i + MAX_ITEMS) }]
       for (let lot = lots.shift(); lot; lot = lots.shift()) {
         for (const item of lot.items) item.at = Date.now()
         try {
@@ -128,11 +138,28 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
         } catch (error) {
           if (!refusedItem(error)) throw error
           if (lot.items.length > 1) lots.push(...lot.items.map(single))
-          else out.push(refusal(lot.items[0]!, error))
+          else {
+            out.push(refusal(lot.items[0]!, error))
+            things.delete(keyOf(lot.items[0]!))
+          }
         }
       }
     }
     return out
+  }
+
+  /** Rows of the open count that this file did not put there. `other`: its own rows with another number, from somebody else since. */
+  function notOfFile(items: Row[], things: Map<string, LotItem>): { foreign: Row[]; other: Row[] } {
+    const seen = new Set<LotItem>()
+    const [foreign, other]: [Row[], Row[]] = [[], []]
+    for (const row of items) {
+      // The check points the row of a product with one variation at that variation.
+      const mine = things.get(keyOf(row)) ?? things.get(`${row.productId}/`)
+      if (!mine || seen.has(mine)) foreign.push(row)
+      else if (mine.counted !== row.counted) other.push(row)
+      if (mine) seen.add(mine)
+    }
+    return { foreign, other }
   }
 
   /** Sends everything that was scanned so far. What fails stays in the journal. */
@@ -163,7 +190,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       }
       if (found.length) {
         journal.note({
-          t: 'lot', id: randomUUID(), taken: Object.fromEntries(found.map((f) => [f.code, f.quantity])),
+          t: 'lot', id: randomUUID(), at: Date.now(), taken: Object.fromEntries(found.map((f) => [f.code, f.quantity])),
           items: found.map(({ code, quantity, thing }) => ({ productId: thing.productId, variantId: thing.variantId, name: thing.name, code, counted: quantity, at: times.get(code)![0]! })),
         })
       }
@@ -173,7 +200,6 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
   async function scan(storeId: number, open: Count | null): Promise<LeftOut[]> {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig)
     const journal = ScanJournal.open(baseUrl, storeId)
-    if (!journal) throw new CodedError('Ehhez a bolthoz már fut egy beolvasás ezen a gépen. Azt fejezd be előbb.', 'scan_running')
     const goOn = `haszno stock count ${storeId} --scan`
     const interrupted = () => {
       const n = journal.waiting
@@ -183,6 +209,10 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
     }
     process.once('SIGINT', interrupted)
     try {
+      for (const { id, items } of journal.tooOld) {
+        journal.note({ t: 'old', id })
+        for (const { code, counted } of items) say(`\u0007  KIMARADT${leftLine({ code, quantity: counted, reason: 'doubtful' })}`)
+      }
       if (open?.items.length) say(`Megkezdett leltár: ${open.items.length} tétel van benne, a beolvasások ezekhez adódnak hozzá. Ha elölről kezdenéd, előbb dobd el itt: ${PAGE}`)
       if (journal.waiting) say(`${journal.waiting} beolvasás megmaradt a legutóbbi alkalomról, most ezek is felmennek.`)
       say(`Olvasd be a vonalkódokat: minden beolvasás egy darab. Vége: Ctrl+D (Windowson Ctrl+Z, Enter). ${NOT_PACKED}`)
@@ -274,13 +304,15 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
     .description('Leltár fájlból (kód;darab) vagy vonalkódolvasóval (--scan). Kiírja az eltéréseket; a boltba csak a --yes írja be')
     .option('--scan', 'vonalkódolvasóval: soronként egy kód, az ismételt kód eggyel növeli a darabot')
     .option('--yes', 'a megszámolt darabok beírása a bolt készletébe')
-    .option('--list-version <v>', 'a --yes mellé: csak akkor ír, ha a leltár még az a lista, amelyet láttál (az előnézet kiírja)')
+    .option('--list-version <v>', 'a --yes mellé, fájl nélkül: pontosan azt a listát írja be, amelyet az előnézetben láttál (ott van a száma)')
     .addHelpText('after', ['',
       'A storeId a haszno stores azonosítója; csak WooCommerce-bolttal működik.',
       'A fájl CSV: egy kód és egy darabszám soronként, pontosvesszővel, vesszővel vagy tabulátorral elválasztva; a - a szabványos bemenet.',
       'Több oszlopnál fejléc kell (például vonalkód vagy cikkszám, és darab). Az ismételt kód összeadódik.',
       'A kódot a boltban a cikkszámok (SKU) között keressük. Az ismeretlent kiírjuk, és nem találgatunk.',
       'Amit nem számoltál meg, ahhoz a leltár nem nyúl.', NOT_PACKED,
+      `Az előnézet tételei a megkezdett leltárban maradnak, amely a kollégáiddal közös. Eldobni itt lehet: ${PAGE}`,
+      'Fájl és --yes együtt csak akkor ír a boltba, ha a megkezdett leltárban a fájl tételein kívül nincs más.',
       'A félbeszakadt beolvasás ezen a gépen megmarad: a --scan onnan folytatja.', `Ugyanez a leltár a weboldalon, visszavonással együtt: ${PAGE}`].join('\n'))
     .action(async (typedId: string, file: string | undefined, o: { scan?: boolean; yes?: boolean; listVersion?: string }, cmd: Command) => {
       const json = wantsJson(cmd)
@@ -305,7 +337,21 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       requireLogin(opts, json)
 
       const command = `haszno stock count ${storeId}`
+      let things: Map<string, LotItem> | undefined
+      /** With a file, --yes stands for that file alone. */
+      const onlyFile = (items: Row[], mine: Map<string, LotItem>, sent: boolean): void => {
+        const { foreign, other } = notOfFile(items, mine)
+        // Before the file is sent, its own rows may still hold an earlier number.
+        const changed = sent ? other : []
+        const where = sent ? 'A fájl számai már a megkezdett leltárban vannak.' : 'A fájl számai sem kerültek a leltárba.'
+        if (!foreign.length && !changed.length) return
+        throw new Stopped(new CodedError(foreign.length
+          ? `Nem írtunk semmit a boltba: a megkezdett leltárban ${foreign.length} olyan tétel is van, amely nincs a fájlban: ${names(foreign)}. ${where}`
+          : `Nem írtunk semmit a boltba: a leltárban közben más számot írtak ehhez: ${names(changed)}. ${where}`, 'other_rows'),
+        `Az egészet így nézheted át: ${command}. Ha rendben van, az ott kiírt paranccsal (--yes --list-version …) mentsd. Ha nem kell, dobd el: ${PAGE}`)
+      }
       let left: LeftOut[] = []
+      let foreign: Row[] = []
       let store = ''
       let result: Summary
       let count: Count
@@ -318,9 +364,12 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
           if (!now.ready) throw new CodedError(now.reading ? 'A bolt termékeit most olvassuk be. Pár perc múlva kezdheted a leltárt.' : 'A bolt termékeit még nem olvastuk be, vagy a bekötése nem működik. Indíts termékszinkront a Bekötések oldalon.', 'products_not_ready')
         }
         if (fromFile) {
-          left = await countFile(storeId, fromFile.counted).catch((error: unknown) => {
-            throw new Stopped(error, 'A bolt készlete nem változott. Futtasd újra ugyanezt: a fájl számai nem adódnak össze kétszer.')
-          })
+          const again = (error: unknown): never => { throw new Stopped(error, 'A bolt készlete nem változott. Futtasd újra ugyanezt: a fájl számai nem adódnak össze kétszer.') }
+          const known = await thingsOf(storeId, fromFile.counted).catch(again)
+          left = known.out
+          things = known.things
+          if (o.yes && now.open) onlyFile(now.open.items, things, false)
+          left.push(...await countThings(storeId, things).catch(again))
         }
         else if (o.scan) left = await scan(storeId, now.open)
         const counting = fromFile || o.scan
@@ -333,10 +382,18 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
           return printLines([`${store}: nincs megkezdett leltár.`, ...(last ? [`Az utolsót ekkor mentették: ${localTimeOf(last.savedAt)} (${last.items} tétel).`] : []), ...leftLines(left),
             '', `Leltár fájlból: ${command} leltar.csv`, `Vonalkódolvasóval: ${command} --scan`])
         }
-        // Somebody has said yes to this very version, and its save was cut off: checked again it would be another one.
-        const asSeen = !counting && o.yes && open.version && (o.listVersion !== undefined || open.status === 'partial')
+        // Checked again, the list could become another one than the person said yes to.
+        const asSeen = !counting && o.yes
+        if (asSeen && o.listVersion === undefined && !(open.status === 'partial' && open.approved && open.version)) {
+          throw new Stopped(new CodedError('Nem írtunk semmit a boltba: a leltár közös, ezért a --yes mellé kell a --list-version is, annak a listának a száma, amelyet láttál.', 'list_version_required'), `Az eltérések és a mentés parancsa: ${command}`)
+        }
         if (o.listVersion !== undefined && open.version !== o.listVersion) throw new CodedError(`A leltár közben megváltozott, ezért nem írtunk semmit a boltba. Nézd meg újra: ${command}`, 'version_changed')
         count = asSeen ? open : await check(storeId)
+        if (things) {
+          foreign = notOfFile(count.items, things).foreign
+          // Compared with the very list whose version is saved: a row that comes later makes the server refuse it.
+          if (o.yes) onlyFile(count.items, things, true)
+        }
         result = summary(count)
       } catch (caught) {
         // They are nowhere else any more.
@@ -347,14 +404,16 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       if (left.length) process.exitCode = 1
 
       if (!o.yes) {
+        const stays = `Ezek a tételek a megkezdett leltárban maradnak, amely a kollégáiddal közös. Ha nem kellenek, dobd el itt: ${PAGE}`
         const next = `${command} --yes --list-version ${count.version}`
-        if (json) return printJson({ dryRun: true, store: storeId, ...result, ...(left.length && { left }), next })
+        if (json) return printJson({ dryRun: true, store: storeId, ...result, ...(foreign.length && { notInFile: foreign.map(rowView) }), ...(left.length && { left }), next, discard: PAGE })
         const old = writtenAt && Date.now() - writtenAt.getTime() > 3_600_000
         return printLines([
           `${store}: ELŐNÉZET, a bolt készlete nem változott.`, '', ...differenceLines(result), ...leftLines(left),
           ...(fromFile?.repeated.length ? ['', `Többször szerepelt a fájlban, összeadtuk: ${fromFile.repeated.map(clean).join(', ')}`] : []),
           ...(fromFile ? ['', `A fájl számait mostaninak vesszük${old ? `, pedig a fájl régebbi: ${localDateTime(writtenAt!)}` : ''}. Ami a számolás óta fogyott vagy érkezett, az nincs bennük.`] : []),
-          '', NOT_PACKED, `Beírás a boltba: ${next}`,
+          ...(foreign.length ? ['', `FIGYELEM: ${foreign.length} tétel nem ebből a fájlból való, a megkezdett leltárban volt, és a mentés ezt is beírja: ${names(foreign)}`] : []),
+          '', NOT_PACKED, stays, `Beírás a boltba: ${next}`,
         ])
       }
 
@@ -373,7 +432,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       printLines([
         `${finished ? 'Kész, a leltár lezárult.' : 'A mentés nem fejeződött be.'} Beírva a boltba: ${saved}, már eddig is egyezett: ${unchanged}${waiting ? `, még hátravan: ${waiting}` : ''}.`,
         ...reasons('Ezek nem kerültek be:', refused), ...leftLines(left),
-        ...(finished ? [`Visszavonás 24 óráig: ${PAGE}`] : [...(count.stopped ? [clean(count.stopped.message)] : []), `Folytatás: ${command} --yes`]),
+        ...(finished ? [`Visszavonás 24 óráig: ${PAGE}`] : [...(count.stopped ? [clean(count.stopped.message)] : []), `Folytatás: ${command}${count.approved === false ? '' : ' --yes'}`]),
       ])
     })
 }

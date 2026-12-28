@@ -1,5 +1,5 @@
 /** haszno stock count: a stocktake from a file or a scanner, against a stand-in that counts like the server. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -73,7 +73,17 @@ describe('the file of a stocktake', () => {
     expect(parseStockFile('a;1\na;1').repeated).toEqual(['a'])
   })
 
+  it('takes the other column for the other role when one heading of two is known', () => {
+    expect(parse('Cikkszám;Hány van\nA1;7')).toEqual({ A1: 7 })
+    expect(parse('Darab;Jelölés\n7;A1')).toEqual({ A1: 7 })
+    expect(parse('Készlet;Termékkód\n7;A1')).toEqual({ A1: 7 })
+    expect(parse('Megnevezés;EAN kód;Raktárkészlet;Ár\nBögre;599001;7;1990')).toEqual({ 599001: 7 })
+    expect(parse('Jelölés;Hány van\nA1;7')).toEqual({ A1: 7 })
+  })
+
   it.each([
+    ['Cikkszám;Ár\nA1;1990', /nem látszik, melyik oszlop a darabszám/], ['Név;Darab\nBögre;2', /melyik oszlop a kód/], ['Jelölés;Bruttó ár\nA1;1990', /nem látszik/],
+    ['kód;5\nA1;7', /fejléc-e/], ['A1;\nB2;3', /1\. sor: érvénytelen darabszám: ""/], ['A;\nB2;3', /1\. sor/], ['A1;sok\nB2;3', /1\. sor/], ['kód;név;x\nA1;Bögre;3', /fejléc kell/],
     ['', /üres/], ['599001', /oszlopelválasztó/], ['kód;darab', /csak fejléc/], ['a;1,5', /1\. sor: érvénytelen darabszám/], ['a;1\nb;-2', /2\. sor/], ['a;1\nb;', /2\. sor/], [';1', /hiányzik a kód/],
     ['név;ár;db\nx;1;2', /fejléc kell/], ['ean;sku;db\n1;2;3', /Több oszlop is lehet a kód/], ['kód;készlet;számolt;darab\n1;2;3;4', /Több oszlop is lehet a darabszám/], ['5,99E+12;3', /táblázatkezelő/],
   ])('refuses %j', (text, message) => { expect(() => parseStockFile(text)).toThrow(message) })
@@ -128,12 +138,61 @@ describe('haszno stock count from a file', () => {
 
   it('saves the list that was shown, and refuses another one', async () => {
     const { answers } = shop()
-    await run(['3', file('599001;12')], answers)
+    const shown = await run(['3', file('599001;12')], answers)
+    expect(shown.out).toMatch(/megkezdett leltárban maradnak.*https:\/\/haszno\.com\/app\/leltar/)
     const other = await run(['3', '--yes', '--list-version', 'v0'], answers)
     expect([other.exit, writes(other.calls), other.err.includes('közben megváltozott')]).toEqual([1, [], true])
     const same = await run(['3', '--yes', '--list-version', 'v1', '--json'], answers)
     expect(same.calls.map((c) => c.route)).toEqual([`GET ${ROOT}`, `POST ${ROOT}/${COUNT}/save`])
     expect(same.json()).toMatchObject({ finished: true, saved: 1, unchanged: 0, refused: [] })
+  })
+
+  it('with a file and --yes, writes nothing when the open count holds rows of somebody else', async () => {
+    const { answers, counted } = shop()
+    await run(['3', file('ab-2;1')], answers)
+    const { exit, err, calls } = await run(['3', file('599001;12'), '--yes'], answers)
+    expect(exit).toBe(1)
+    expect(calls.map((c) => c.route).filter((r) => r.startsWith('POST'))).toEqual([])
+    expect(err).toContain('1 olyan tétel is van, amely nincs a fájlban: Termék 2')
+    expect(err).toContain('--list-version')
+    expect(counted()).toEqual({ 2: 1 })
+    // The preview names them, and its version stands for the whole list.
+    const preview = await run(['3', file('599001;12')], answers)
+    expect(preview.out).toContain('FIGYELEM: 1 tétel nem ebből a fájlból való')
+    expect((await run(['3', '--yes', '--list-version', 'v1'], answers)).exit).toBe(0)
+  })
+
+  it.each([
+    ['a new row', { items: [{ productId: '2', counted: 1 }] }, 'Termék 2'], ['another number', { items: [{ productId: '1', counted: 1, mode: 'add' }] }, 'más számot írtak ehhez: Bögre'],
+  ])('with a file and --yes, does not write %s that comes before the check', async (_what, theirs, message) => {
+    const { answers } = shop()
+    const check = answers[`POST ${ROOT}/check`] as () => unknown
+    const items = answers[`POST ${ROOT}/items`] as (b: unknown) => unknown
+    answers[`POST ${ROOT}/check`] = () => { items({ ...theirs, requestId: 'theirs' }); return check() }
+    const { exit, err, calls } = await run(['3', file('599001;12'), '--yes'], answers)
+    expect([exit, writes(calls)]).toEqual([1, []])
+    expect(err).toContain(message)
+  })
+
+  it('accepts its own row that the check has pointed at the only variation, and only one', async () => {
+    const { answers } = shop()
+    const row = { ...THINGS[0], itemId: 1, variantId: '71', counted: 12, expected: 10, status: 'counted', error: null }
+    answers[`POST ${ROOT}/check`] = { count: { id: COUNT, status: 'open', version: 'v1', savedAt: null, items: [row] } }
+    expect((await run(['3', file('599001;12'), '--yes'], answers)).exit).toBe(0)
+    answers[`POST ${ROOT}/check`] = { count: { id: COUNT, status: 'open', version: 'v1', savedAt: null, items: [row, { ...row, itemId: 2, variantId: '72' }] } }
+    expect((await run(['3', file('599001;12'), '--yes'], answers)).err).toContain('nincs a fájlban')
+  })
+
+  it('does not save without the version of the list that was shown, only goes on with an interrupted save', async () => {
+    const { answers } = shop()
+    await run(['3', file('599001;12')], answers)
+    const plain = await run(['3', '--yes'], answers)
+    expect([plain.exit, writes(plain.calls)]).toEqual([1, []])
+    expect(plain.err).toContain('--list-version')
+    const overview = (answers[`GET ${ROOT}`] as () => { open: object })()
+    const partial = (approved: boolean) => ({ ...answers, [`GET ${ROOT}`]: { ...overview, open: { ...overview.open, status: 'partial', version: 'v1', approved } } })
+    expect(writes((await run(['3', '--yes'], partial(false))).calls)).toEqual([])
+    expect(writes((await run(['3', '--yes'], partial(true))).calls)).toEqual([{ route: `POST ${ROOT}/${COUNT}/save`, body: { confirm: true, version: 'v1' } }])
   })
 
   it('goes on with a save that ran out of time, and names what the store did not take', async () => {
@@ -262,10 +321,38 @@ describe('haszno stock count --scan', () => {
 
   it('does not run twice for one store', async () => {
     mkdirSync(dirname(JOURNAL), { recursive: true })
-    writeFileSync(`${JOURNAL}.lock`, String(process.pid))
-    const { exit, err } = await run(['3', '--scan'], shop().answers, ['599001\n'])
+    // Another process that is alive, and one that has just made its lock.
+    for (const owner of [String(process.ppid), '']) {
+      writeFileSync(`${JOURNAL}.lock`, owner)
+      const { exit, err } = await run(['3', '--scan'], shop().answers, ['599001\n'])
+      expect(exit).toBe(1)
+      expect(err).toContain('már fut egy beolvasás')
+      expect(err).toContain(`${JOURNAL}.lock`)
+      expect(readFileSync(`${JOURNAL}.lock`, 'utf8')).toBe(owner)
+    }
+  })
+
+  it.each([['an empty lock', ''], ['a lock with something else in it', 'x'], ['its own number from before a restart', String(process.pid)]])('takes over %s', async (_what, owner) => {
+    mkdirSync(dirname(JOURNAL), { recursive: true })
+    writeFileSync(`${JOURNAL}.lock`, owner)
+    const old = new Date(Date.now() - 60_000)
+    utimesSync(`${JOURNAL}.lock`, old, old)
+    expect((await run(['3', '--scan'], shop().answers, ['599001\n'])).exit).toBe(0)
+    expect(readdirSync(dirname(JOURNAL)).filter((f) => f.includes('.lock'))).toEqual([])
+  })
+
+  it('does not send a lot again that the server may have forgotten, and names it', async () => {
+    const lot = (id: string, days: number, code: string, productId: string) => {
+      const at = Date.now() - days * 86_400_000
+      return `${JSON.stringify({ t: 'lot', id, at, taken: {}, items: [{ productId, variantId: null, name: 'Termék', code, counted: 2, at }] })}\n`
+    }
+    mkdirSync(dirname(JOURNAL), { recursive: true })
+    writeFileSync(JOURNAL, lot('old', 6.1, '599001', '1') + lot('new', 5.9, 'AB-2', '2'))
+    const { answers, counted } = shop()
+    const { out, exit, calls } = await run(['3', '--scan'], answers, [])
+    expect(sent(calls).map((b) => b.requestId)).toEqual(['new'])
+    expect(counted()).toEqual({ 2: 2 })
+    expect(out).toContain('599001  (2 db): nem tudni, bekerült-e')
     expect(exit).toBe(1)
-    expect(err).toContain('már fut egy beolvasás')
-    expect(readFileSync(`${JOURNAL}.lock`, 'utf8')).toBe(String(process.pid))
   })
 })
