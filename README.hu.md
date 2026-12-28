@@ -163,12 +163,14 @@ haszno stock count 3                            # a megkezdett leltár (a kollé
 haszno stock count 3 --yes --list-version <v>   # beírja a megszámolt darabokat a boltba; ezt a sort az előnézet írja ki
 ```
 
-Csak WooCommerce-bolttal működik. Az elválasztó `;`, `,` vagy tabulátor; kettőnél több oszlopnál fejléc kell a kódhoz (`vonalkód`, `ean`, `cikkszám`) és a
-darabszámhoz (`darab`, `mennyiség`, `számolt`). Az azonos kódú sorok összeadódnak. A kódot a bolt **cikkszámai (SKU)** között keresi, ezért a vonalkód csak akkor
+Csak WooCommerce-bolttal működik. Az elválasztó `;`, `,` vagy tabulátor; kettőnél több oszlopnál fejléc kell a kódhoz (`vonalkód`, `ean`, `cikkszám`, `termékkód`) és a
+darabszámhoz (`darab`, `mennyiség`, `számolt`, `készlet`); két oszlopnál egy ismert fejléc is elég. Az azonos kódú sorok összeadódnak. A kódot a bolt **cikkszámai (SKU)** között keresi, ezért a vonalkód csak akkor
 található, ha a boltban az a cikkszám. Az ismeretlen vagy több termékhez tartozó kódot kiírja, és nem találgat (1-es kilépési kód). Amit nem számoltál meg, ahhoz
-nem nyúl. A megrendelt, de még a polcon álló darabot ne számold bele: azt a bolt már levonta.
+nem nyúl. Az előnézet tételei a megkezdett leltárban maradnak, amely a kollégáiddal közös; eldobni itt lehet: https://haszno.com/app/leltar.
+Ezért a mentés csak azt írja be, amit láttál: a `--yes` mellé kell az előnézet `--list-version` értéke (kivéve egy félbeszakadt mentés folytatását), és ha a leltár
+azóta megváltozott, semmit nem ír be. A `leltar.csv --yes` egy lépésben csak akkor ír, ha a megkezdett leltárban nincs más, mint ami a fájlban. A megrendelt, de még a polcon álló darabot ne számold bele: azt a bolt már levonta.
 A beolvasásokat küldés előtt elmenti ezen a gépen (`~/.config/haszno/`), és semmit nem számol kétszer: bezárt terminál vagy megszakadt kapcsolat után a `--scan`
-onnan folytatja. Ami egy percnél később ér fel, és eltér a bolttól, azt újra meg kell számolni, mert közben fogyhatott belőle. A fájlban nincs időpont, ezért a számait
+onnan folytatja. Ami egy percnél később ér fel, és eltér a bolttól, azt újra meg kell számolni, mert közben fogyhatott belőle. Aminek a küldése több mint 6 napja szakadt félbe, azt nem küldi újra, hanem kiírja. A fájlban nincs időpont, ezért a számait
 mostaninak veszi. Visszavonás 24 órán belül: https://haszno.com/app/leltar.
 
 ## Ismert sérülékenységek, CI-hez is
@@ -183,10 +185,10 @@ haszno security --fail-on high --site 7         # CI: magas vagy kritikus; `--fa
 |---|---|
 | 0 | Minden oldalt beolvastunk és összevetettünk, és nincs nyitott ilyen hiba |
 | 3 | Van nyitott ilyen hiba |
-| 4 | Nem sikerült megnézni, vagy nem teljesen: nincs kapcsolat, elutasított kulcs, nem válaszoló vagy még össze nem vetett bolt, 3 napnál régebbi összevetés, ismeretlen súlyosságú hiba, túl hosszú válasz, nincs figyelt oldal. Ez sosem jelenti, hogy minden rendben |
+| 4 | Nem sikerült megnézni, vagy nem teljesen: nincs kapcsolat, elutasított kulcs, nem válaszoló vagy még össze nem vetett bolt, 3 napnál régebbi összevetés, 3 napnál (WooCommerce, naponta olvassuk) vagy 7 napnál (npm-lista, a builded küldi) régebbi csomaglista, a figyelésből kimaradt csomag (nem a nyilvános npm-ből jön), ismeretlen súlyosságú hiba, túl hosszú válasz, nincs figyelt oldal. Ez sosem jelenti, hogy minden rendben |
 | 2 | Érvénytelen kapcsolóérték |
 
-Amelyik csomagról nincs sérülékenységi adat (fizetős bővítmény, saját csomag), az nem vethető össze: a kimenet kiírja a számukat, a kilépési kódot nem változtatják.
+Az npm-lista olyan friss, amilyen a build, amelyik beküldte: az ellenőrzés előtt küldd be. Amelyik beolvasott csomagról nincs sérülékenységi adat (fizetős bővítmény), az nem vethető össze: a kimenet kiírja a számukat, a kilépési kódot nem változtatják.
 Javítást a bejelentkezett tulajdonos indíthat: https://haszno.com/app/boltbiztonsag.
 
 ## Figyelők — mit találtak a napi átnézések

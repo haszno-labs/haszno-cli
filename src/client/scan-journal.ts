@@ -4,13 +4,15 @@
  * Every scan is written to the file before anything else happens with it, so a closed terminal or a lost connection loses
  * nothing. A lot is noted with its request id before it is sent: sent again under the same id, the server counts it once.
  */
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { CONFIG_PATH } from './config.js'
+import { CodedError } from './error.js'
 
 export interface LotItem { productId: string; variantId: string | null; counted: number; at: number; code: string; name: string }
-export interface Lot { id: string; items: LotItem[] }
-export interface LeftOut { code: string; quantity: number; reason: 'unknown' | 'ambiguous' | 'refused'; message?: string }
+/** `at`: when it was noted, so before it was first sent. */
+export interface Lot { id: string; at: number; items: LotItem[] }
+export interface LeftOut { code: string; quantity: number; reason: 'unknown' | 'ambiguous' | 'refused' | 'doubtful'; message?: string }
 type Taken = Record<string, number>
 type Entry =
   | { t: 'scan'; code: string; at: number }
@@ -19,7 +21,14 @@ type Entry =
   | { t: 'done'; id: string }
   /** The server refused the lot as a whole, so nothing of it was counted: each item goes on its own. */
   | { t: 'split'; id: string; lots: Lot[] }
+  /** Too old to be sent again: nobody can tell whether it was counted. */
+  | { t: 'old'; id: string }
   | { t: 'left'; taken?: Taken; id?: string; out: LeftOut }
+
+/** The server forgets a request id after 7 days, and would then count the same lot again. */
+const RESEND_MS = 6 * 86_400_000
+/** A lock is empty only for the moment in which its owner writes it. */
+const EMPTY_MS = 10_000
 
 const alive = (pid: number): boolean => {
   try {
@@ -52,23 +61,47 @@ export class ScanJournal {
     if (text && !text.endsWith('\n')) appendFileSync(file, '\n')
   }
 
-  /** undefined: another running command reads into the same file. */
-  static open(baseUrl: string, storeId: number): ScanJournal | undefined {
+  /** Throws while another running command reads into the same file. */
+  static open(baseUrl: string, storeId: number): ScanJournal {
     const file = join(dirname(CONFIG_PATH), `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, '_')}-${storeId}.jsonl`)
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     const lock = `${file}.lock`
-    for (let attempt = 0; ; attempt++) {
+    const busy = () => new CodedError(`Ehhez a bolthoz már fut egy beolvasás ezen a gépen. Azt fejezd be előbb. Ha biztosan nem fut, töröld ezt a fájlt: ${lock}`, 'scan_running')
+    const take = () => writeFileSync(lock, String(process.pid), { flag: 'wx', mode: 0o600 })
+    try {
+      take()
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
       try {
-        const fd = openSync(lock, 'wx', 0o600)
-        writeSync(fd, String(process.pid))
-        closeSync(fd)
-        return new ScanJournal(file)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || attempt) throw error
-        if (alive(Number(readFileSync(lock, 'utf8')) || process.pid)) return undefined
-        rmSync(lock, { force: true })
+        const owner = readFileSync(lock, 'utf8')
+        const pid = Number(owner)
+        // Our own number is left from an earlier process: this one has not locked anything yet.
+        if (pid > 0 ? pid !== process.pid && alive(pid) : Date.now() - statSync(lock).mtimeMs < EMPTY_MS) throw busy()
+        const aside = `${lock}.${process.pid}`
+        renameSync(lock, aside)
+        const moved = readFileSync(aside, 'utf8')
+        rmSync(aside, { force: true })
+        // Another command was quicker and this is its new lock: it goes back.
+        if (moved !== owner) {
+          writeFileSync(lock, moved, { flag: 'wx', mode: 0o600 })
+          throw busy()
+        }
+        take()
+      } catch (again) {
+        throw ['EEXIST', 'ENOENT'].includes((again as NodeJS.ErrnoException).code ?? '') ? busy() : again
       }
     }
+    try {
+      return new ScanJournal(file)
+    } catch (error) {
+      rmSync(lock, { force: true })
+      throw error
+    }
+  }
+
+  /** Lots that must not be sent again. */
+  get tooOld(): Lot[] {
+    return [...this.lots.values()].filter((lot) => !(Date.now() - lot.at < RESEND_MS))
   }
 
   /** Scans that the server has not confirmed. */
@@ -91,6 +124,11 @@ export class ScanJournal {
       this.pending.set(entry.code, [...this.pending.get(entry.code) ?? [], entry.at])
       return
     }
+    if (entry.t === 'old') {
+      for (const { code, counted } of this.lots.get(entry.id)?.items ?? []) this.left.push({ code, quantity: counted, reason: 'doubtful' })
+      this.lots.delete(entry.id)
+      return
+    }
     if (entry.t === 'done' || entry.t === 'split') {
       this.lots.delete(entry.id)
       if (entry.t === 'split') for (const lot of entry.lots) this.lots.set(lot.id, lot)
@@ -101,7 +139,7 @@ export class ScanJournal {
       if (rest.length) this.pending.set(code, rest)
       else this.pending.delete(code)
     }
-    if (entry.t === 'lot') this.lots.set(entry.id, { id: entry.id, items: entry.items })
+    if (entry.t === 'lot') this.lots.set(entry.id, { id: entry.id, at: entry.at, items: entry.items })
     else {
       if (entry.id) this.lots.delete(entry.id)
       this.left.push(entry.out)

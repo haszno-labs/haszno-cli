@@ -17,13 +17,13 @@ const bad = (severity: string) => site({ counts: { ...none, [severity]: 1 }, fin
 
 describe('haszno security', () => {
   it('shows the open findings, and never calls a site safe', async () => {
-    const { out, exit } = await run([], answer(bad('high'), site({ id: 8, name: 'Pékség', unknownPackages: 2, leftOut: 1 })))
+    const { out, exit } = await run([], answer(bad('high'), site({ id: 8, name: 'Pékség', unknownPackages: 2 })))
     expect(exit).toBe(0)
     expect(out).toContain('[magas] Űrlap 3.1.0: Idegen kód futhat')
     expect(out).toContain('Javítva ebben: 3.1.4  CVE-2026-1')
     expect(out).not.toContain('Elengedett')
     expect(out).toContain('Nincs ismert sérülékenység az összevetett csomagokban')
-    expect(out).toContain('3 csomagról nincs adat')
+    expect(out).toContain('2 csomagról nincs adat')
     expect(out).toContain('haszno security plan 7')
     expect(out).not.toMatch(/biztonságos/i)
   })
@@ -36,6 +36,26 @@ describe('haszno security', () => {
 })
 
 describe('haszno security --fail-on', () => {
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+  it.each([
+    ['woocommerce', 2.9, 0], ['woocommerce', 3.1, 4], ['node', 6.9, 0], ['node', 7.1, 4],
+  ])('a package list of a %s site read %d days ago ends with %i', async (kind, days, code) => {
+    const { exit, out } = await run(['--fail-on', 'high'], answer(site({ kind, readAt: daysAgo(days) })))
+    expect(exit).toBe(code)
+    expect(out).toContain('Csomagok beolvasva: 20')
+    if (code) expect(out).toContain('napnál régebbi')
+  })
+
+  it('packages left out of the watch are no pass, and a known finding still decides', async () => {
+    const { exit, out } = await run(['--fail-on', 'high'], answer(site({ kind: 'node', leftOut: 2 })))
+    expect(exit).toBe(4)
+    expect(out).toContain('2 csomag kimaradt a figyelésből')
+    expect(out).not.toContain('Nincs ismert')
+    expect((await run(['--fail-on', 'high'], answer({ ...bad('high'), leftOut: 2 }))).exit).toBe(3)
+    expect((await run(['--fail-on', 'high'], answer(site({ unknownPackages: 2 })))).exit).toBe(0)
+    expect((await run(['--fail-on', 'high'], answer(site({ readAt: null })))).exit).toBe(4)
+  })
+
   it.each([
     ['high', 'high', 3], ['high', 'critical', 3], ['critical', 'critical', 3], ['critical', 'high', 0], ['high', 'moderate', 0],
   ])('%s with an open %s finding ends with %i', async (level, severity, code) => {
