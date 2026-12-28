@@ -14,6 +14,31 @@
 
 ---
 
+## Mit tud?
+
+| Terület | Parancs | Útmutató |
+|---|---|---|
+| Bolt és rendelések | `haszno orders list`, `haszno orders late` | [Webshop](https://docs.haszno.com/hu/webshop.html) |
+| Termékek és árazás | `haszno products price-plan` | [Automatizmusok](https://docs.haszno.com/hu/automations.html) |
+| Beszállítói katalógus | `haszno catalogue search` | [Beszállítók](https://docs.haszno.com/hu/suppliers.html) |
+| Készlet és utánrendelés | `haszno restock`, `haszno stock count` | [Utánrendelés](https://docs.haszno.com/hu/restock.html) |
+| Webshop-szerkesztő | `haszno webshop` | [Webshop](https://docs.haszno.com/hu/webshop.html) |
+| Piaci és SEO-adatok | `haszno data keyword "téli gumi"` | [Adat-API](https://docs.haszno.com/hu/data-api.html) |
+| Marketing | `haszno mail-templates`, `haszno ads` | [Marketing](https://docs.haszno.com/hu/marketing.html) |
+| Levélküldés | `haszno mailer` | [Haszno Mail](https://docs.haszno.com/hu/mail.html) |
+| Stúdió: képek és videók | `haszno media create` | [Stúdió](https://docs.haszno.com/hu/studio.html) |
+| Figyelők és automatizmusok | `haszno watchers`, `haszno rules list` | [Automatizmusok](https://docs.haszno.com/hu/automations.html) |
+| Időpontfoglalás | `haszno booking status` | [Időpontfoglalás](https://docs.haszno.com/hu/booking.html) |
+| Étterem és edzőterem | `haszno restaurant site`; edzőterem: `haszno tool ls fitness` | [Étterem](https://docs.haszno.com/hu/restaurant.html) |
+| Számlák | `haszno szamlazo` (egyelőre tesztszámlák), `haszno szamlazzhu` | [Számlák](https://docs.haszno.com/hu/invoices.html) |
+| Boltbiztonság | `haszno security` | [Boltbiztonság](https://docs.haszno.com/hu/shop-security.html) |
+| Telepítések | `haszno deploy` | [Telepítések](https://docs.haszno.com/hu/deployments.html) |
+
+Kezdd ezzel: `haszno today`. Parancsot keresel? `haszno capabilities "melyik rendelés késik"`. Nincs hozzá saját parancs? A `haszno tool ls <szó>`
+megkeresi a hosztolt MCP-szerver eszközét. Minden, amit a Haszno tud: [Mit tud a Haszno?](https://docs.haszno.com/hu/capabilities.html).
+
+---
+
 ## Telepítés
 
 ### Ajánlott: megosztott telepítő (CLI + MCP + skill egyszerre)
@@ -401,15 +426,16 @@ A CLI automatikusan választja ki a módot a megadott credential alapján.
 
 ### 1. mód — Bolt-token (ügynök-hozzáférés, `haszno_` előtag)
 
-A bolt-tokenek `haszno_` előtaggal kezdődnek, és olvasási hozzáférést adnak a
-termékekhez és megrendelésekhez, valamint lehetővé teszik **árjavaslatok beküldését**.
-Minden más (javaslatok jóváhagyása/elutasítása/visszavonása, automatikák, beállítások,
-feedek, katalóguskezelés, …) azonnal hibát ad, HTTP-hívás nélkül.
+A bolt-tokenek `haszno_` előtaggal kezdődnek. Szinte minden parancs működik velük; a `read` token semmit nem módosíthat.
+Néhány régebbi parancshoz hagyományos kulcs kell, ezek `session_required` hibával azonnal megállnak, HTTP-hívás nélkül: javaslatok
+jóváhagyása, elutasítása és visszavonása (a tulajdonos dönt a https://haszno.com/app/jovahagyas oldalon), `products apply-prices`
+(helyette `price-plan` és `price-apply`), a szabályok és beállítások módosítása, feed-import. A legtöbbre a `haszno tool` ad másik
+utat: [mi működik bolti tokennel](https://docs.haszno.com/hu/cli.html#shop-token).
 
 Bolt-tokent a Haszno webalkalmazásban lehet igényelni: **API-kulcsok**:
-- Hatókörök: `read` (GET) és/vagy `write` (javaslat beküldése)
-- Lejárat: 90 nap; a megújítás emberi jóváhagyást igényel
-- Emberi jóváhagyás kötelező: a bolt tulajdonosának el kell fogadnia minden token-kérelmet
+- Hatókörök: `read`, módosításhoz `write`; a kulcs területekre is szűkíthető
+- Lejárat: 90 nap
+- Minden kulcsot ember hagy jóvá: a böngészőben a `haszno login` közben, vagy az API-kulcsok oldalon
 
 A tokent az **ajánlott** környezeti változóval adja meg:
 
@@ -632,7 +658,7 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno proposals approve --yes` | hagyományos | Összes függő javaslat jóváhagyása |
 | `haszno proposals reject ...` | hagyományos | Javaslatok elutasítása |
 | `haszno proposals rollback ...` | hagyományos | Köteg visszavonása |
-| `haszno rules list` | bolt-token | Automatizálási szabályok |
+| `haszno rules list` | mindkét | Automatizálási szabályok |
 | `haszno rules run <id> --yes` | hagyományos | Szabály manuális futtatása |
 | `haszno feeds import-supplier ...` | hagyományos | Szállítói feed import |
 | `haszno ideas list` | hagyományos | AI termékötletek |
@@ -665,6 +691,8 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno tool ls\|describe`, `haszno tool <név> [név=érték...]` | bolt-token | A hosztolt MCP-szerver bármelyik eszköze; ami módosít, csak `--yes` kapcsolóval fut |
 | `haszno deploy [status\|log]` | bolt-token | A saját Coolify és Vercel alkalmazásai, telepítései és építési naplói |
 | `haszno deploy redeploy <alkalmazás>` | bolt-token (write) | Újraépítés és telepítés; `--yes` nélkül előnézet, a `--wait` megvárja az eredményt |
+| `haszno webshop ...` | bolt-token | A hosztolt webshop szerkesztője: oldalak, widgetek, arculat, ellenőrzés, közzététel |
+| `haszno media`, `haszno media create` | bolt-token (create: write) | Képek és videók Haszno-kreditből |
 | `haszno upload <fájl>` | bolt-token (write) | Kép a bolt képei közé; a címét írja ki |
 | `haszno webshop templates [list\|get]` | bolt-token | Saját oldalsablonok és a kész sablonok |
 | `haszno webshop templates save\|apply\|delete` | bolt-token (write) | Mentés, betétel a vázlatba, törlés; ami meglévőt változtat, `--yes` nélkül csak előnézet; nem tesz közzé |
@@ -1027,8 +1055,8 @@ Ez a három repó együtt alkotja a Haszno agent SDK-t:
 - A **CLI** és az **MCP szerver** ugyanazt az API kulcsot és konfigurációs fájlt
   (`~/.config/haszno/config.json`) használják — egyszeri `haszno login` mindkettőt
   konfigurálja.
-- A **CLI** telepítve van globálisan (`npm i -g github:haszno-labs/haszno-cli`), az **MCP szerver**
-  `npx`-en keresztül fut (`claude mcp add haszno -- npx -y github:haszno-labs/haszno-mcp`).
+- A **CLI** telepítve van globálisan (`npm i -g @haszno/cli`), az **MCP szerver**
+  `npx`-en keresztül fut (`claude mcp add haszno -- npx -y @haszno/mcp`).
 
 ---
 

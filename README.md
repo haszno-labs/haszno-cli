@@ -5,12 +5,37 @@
 [![@haszno/cli on npm](https://img.shields.io/npm/v/%40haszno%2Fcli)](https://www.npmjs.com/package/@haszno/cli)
 [![GitHub stars](https://img.shields.io/github/stars/haszno-labs/haszno-cli)](https://github.com/haszno-labs/haszno-cli)
 
-**Haszno** command-line interface — manage your dropshipping data from the terminal.
+**Haszno** command-line interface — run your shop from the terminal, a script or an AI agent.
 
 > A single `haszno login` configures both the CLI **and** the MCP server.  
 > Website: [haszno.com](https://haszno.com)
 
 [**Haszno Intelligence**](https://haszno.com/en/adat-api) · Explore market prices, price history, search trends and domain data in the Haszno Data API catalogue.
+
+---
+
+## What can it do?
+
+| Area | Command | Guide |
+|---|---|---|
+| Shop and orders | `haszno orders list`, `haszno orders late` | [Webshop](https://docs.haszno.com/en/webshop.html) |
+| Products and pricing | `haszno products price-plan` | [Automations](https://docs.haszno.com/en/automations.html) |
+| Supplier catalogue | `haszno catalogue search` | [Suppliers](https://docs.haszno.com/en/suppliers.html) |
+| Stock and restock | `haszno restock`, `haszno stock count` | [Restocking](https://docs.haszno.com/en/restock.html) |
+| Webshop editor | `haszno webshop` | [Webshop](https://docs.haszno.com/en/webshop.html) |
+| Market and SEO data | `haszno data keyword "téli gumi"` | [Data API](https://docs.haszno.com/en/data-api.html) |
+| Marketing | `haszno mail-templates`, `haszno ads` | [Marketing](https://docs.haszno.com/en/marketing.html) |
+| Sending e-mail | `haszno mailer` | [Haszno Mail](https://docs.haszno.com/en/mail.html) |
+| Studio: pictures and videos | `haszno media create` | [Studio](https://docs.haszno.com/en/studio.html) |
+| Watchers and automations | `haszno watchers`, `haszno rules list` | [Automations](https://docs.haszno.com/en/automations.html) |
+| Booking | `haszno booking status` | [Booking](https://docs.haszno.com/en/booking.html) |
+| Restaurant and gym | `haszno restaurant site`; gym: `haszno tool ls fitness` | [Restaurant](https://docs.haszno.com/en/restaurant.html) |
+| Invoices | `haszno szamlazo` (test invoices for now), `haszno szamlazzhu` | [Invoices](https://docs.haszno.com/en/invoices.html) |
+| Shop security | `haszno security` | [Shop security](https://docs.haszno.com/en/shop-security.html) |
+| Deployments | `haszno deploy` | [Deployments](https://docs.haszno.com/en/deployments.html) |
+
+Start with `haszno today`. Looking for a command? `haszno capabilities "which orders are late"`. No command of its own? `haszno tool ls <word>`
+finds the tool of the hosted MCP server. Everything Haszno does: [What Haszno can do](https://docs.haszno.com/en/capabilities.html).
 
 ---
 
@@ -309,15 +334,16 @@ The CLI selects its mode automatically based on the credential you provide.
 
 ### Mode 1 — Shop token (agent access, `haszno_` prefix)
 
-Shop tokens start with `haszno_` and grant read access to products and orders plus
-the ability to **submit price proposals**. Everything else (approve/reject/rollback
-proposals, automation rules, settings, feeds, catalog management, …) is blocked and
-returns an error immediately with no HTTP call.
+Shop tokens start with `haszno_`. Almost every command works with them; a `read` token cannot change anything.
+Some older commands need a legacy key and stop at once with `session_required`, without an HTTP call: approving, rejecting and
+rolling back proposals (the owner decides at https://haszno.com/app/jovahagyas), `products apply-prices` (use `price-plan` and
+`price-apply`), changing rules and settings, feed imports. For most of these `haszno tool` has another way:
+[what works with a shop token](https://docs.haszno.com/en/cli.html#shop-token).
 
 Shop tokens are issued in the Haszno web app → **API-kulcsok**:
-- Scopes: `read` (GET) and/or `write` (submit proposals)
-- Expiry: 90 days; renewal requires human approval
-- Human-only approval: the shop owner must accept each token request in the web app
+- Scopes: `read`, or `write` for changes; a key can also be limited to areas
+- Expiry: 90 days
+- A person approves every key: in the browser during `haszno login`, or on the API keys page
 
 Set the token with the **preferred** env var:
 
@@ -644,7 +670,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno proposals approve --yes` | legacy | Approve all pending proposals |
 | `haszno proposals reject ...` | legacy | Reject proposals |
 | `haszno proposals rollback ...` | legacy | Roll back a proposal batch |
-| `haszno rules list` | shop token | List automation rules |
+| `haszno rules list` | both | List automation rules |
 | `haszno rules run <id> --yes` | legacy | Run a rule manually |
 | `haszno feeds import-supplier ...` | legacy | Import supplier feed |
 | `haszno ideas list` | legacy | AI product ideas |
@@ -675,6 +701,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno tool ls\|describe`, `haszno tool <name> [key=value...]` | shop token | Any tool of the hosted MCP server; one that writes runs only with `--yes` |
 | `haszno deploy [status\|log]` | shop token | Applications and deployments on your own Coolify and Vercel, build logs |
 | `haszno deploy redeploy <application>` | shop token (write) | Build and deploy again; previews without `--yes`, `--wait` waits for the result |
+| `haszno media`, `haszno media create` | shop token (create: write) | Pictures and videos from your Haszno credits |
 | `haszno upload <file>` | shop token (write) | A picture into the shop's pictures; prints its address |
 | `haszno webshop templates [list\|get]` | shop token | Own page templates, and the ready ones |
 | `haszno webshop templates save\|apply\|delete` | shop token (write) | Save, put into the draft, delete; changes preview without `--yes`, never publishes |
@@ -1157,9 +1184,9 @@ These three repositories together form the Haszno agent SDK:
   the CLI.
 - The **CLI** and the **MCP server** share the same API key and config file
   (`~/.config/haszno/config.json`) — one `haszno login` configures both.
-- The **CLI** is installed globally (`npm i -g github:haszno-labs/haszno-cli`);
+- The **CLI** is installed globally (`npm i -g @haszno/cli`);
   the **MCP server** runs via `npx`
-  (`claude mcp add haszno -- npx -y github:haszno-labs/haszno-mcp`).
+  (`claude mcp add haszno -- npx -y @haszno/mcp`).
 
 ---
 
