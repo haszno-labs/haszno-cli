@@ -18,7 +18,7 @@ export const NEEDS_WRITE_KEY = 'Ehhez írási (write) jogú kulcs kell. Ez a kul
 const PREFIXED = /^(?:Hiba|Error) \((\d{3})\): ([\s\S]*)$/
 
 /** A tool's own error keeps its HTTP status and code, so the usual hints and the `status` field work. */
-function apiError(error: unknown): unknown {
+export function apiError(error: unknown): unknown {
   if (!(error instanceof McpToolError)) return error
   if (WRITE_SCOPE.test(error.first)) return new HasznoApiError(403, NEEDS_WRITE_KEY, 'forbidden')
   const [, status, message] = PREFIXED.exec(error.first) ?? []

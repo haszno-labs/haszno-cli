@@ -34,10 +34,10 @@ export function parseRpcBody(text: string): unknown {
  * Tools that only read. Every other tool counts as a write when its answer is lost. haszno_site_topic and the preview
  * of a text batch change nothing for the shop either, but they start work on the server, so they are sent once.
  */
-const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|designs|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|studio_overview|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings|stores_overview|store_(list_products|get_product|diagnose|get_text_batch)|list_(dispatch_delay_alerts|approvals|returns|reviews)|today|get_order|watchers_list|email_templates_list|email_template_(skill|get|preview|check))$/
+const READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|designs|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|studio_overview|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings|stores_overview|store_(list_products|get_product|diagnose|get_text_batch)|list_(dispatch_delay_alerts|approvals|returns|reviews)|today|get_order|watchers_list|packing_list|labels_today|email_templates_list|email_template_(skill|get|preview|check))$/
 const SENT_ONCE = /^haszno_(site_topic|store_preview_text_batch|studio_get)$/
 /** Without confirm:true these only answer with a preview. */
-const PREVIEWS = /^haszno_(store_update_product_texts|watchers_(set|dismiss|request_action)|email_template_publish|studio_generate)$/
+const PREVIEWS = /^haszno_(store_update_product_texts|watchers_(set|dismiss|request_action)|email_template_publish|studio_generate|packing_mark)$/
 
 /** The block the server adds after an answer that holds other people's text. It is meant for a model and would break the JSON. */
 const UNTRUSTED_MARK = 'Untrusted content: '
