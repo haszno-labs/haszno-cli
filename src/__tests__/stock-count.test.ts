@@ -83,7 +83,7 @@ describe('the file of a stocktake', () => {
     expect(parse('Raktár;Leltár\nA1;7')).toEqual({ A1: 7 })
   })
 
-  it.each(['Cikkszám;Készlet;Számolt\nA1;10;8', 'SKU,Name,Stock,Counted\nA1,Mug,10,8', 'Cikkszám;Raktárkészlet;Leltár\nA1;10;8'])('takes the counted column of a count sheet, not the book stock: %j', (text) => {
+  it.each(['Cikkszám;Készlet;Számolt\nA1;10;8', 'SKU,Name,Stock,Counted\nA1,Mug,10,8', 'Cikkszám;Raktárkészlet;Leltár\nA1;10;8', 'Cikkszám;Nyilvántartott készlet;Leltár db\nA1;10;8'])('takes the counted column of a count sheet, not the book stock: %j', (text) => {
     expect(parse(text)).toEqual({ A1: 8 })
   })
 
@@ -93,7 +93,8 @@ describe('the file of a stocktake', () => {
 
   it.each([
     // What the books say, a price, a weight or a minimum must never be written into the store as counted.
-    ['Cikkszám;Készlet;Darab\nA1;10;8', /Több oszlop is lehet a darabszám/], ['Cikkszám;Mennyiség;Polcon\nA1;10;8', /Több oszlop is lehet a darabszám/], ['Sorszám;Db\n1;8', /melyik oszlop a kód/], [';;\n;', /üres/],
+    ['Cikkszám;Készlet;Darab\nA1;10;8', /Több oszlop is lehet a darabszám/], ['Cikkszám;Mennyiség;Polcon\nA1;10;8', /Több oszlop is lehet a darabszám/], ['Sorszám;Db\n1;8', /melyik oszlop a kód/], ['Készlet;Számolt\n10;8', /melyik oszlop a kód/], ['Leltár;Készlet\n8;10', /melyik oszlop a kód/],
+    ['Cikkszám;Nyilvántartott készlet\nA1;10', /nem a megszámolt/], ['Cikkszám;Könyv szerinti készlet\nA1;10', /nem a megszámolt/], ['sku,book stock\nA1,10', /nem a megszámolt/], ['Cikkszám;Leltárkészlet;Név\nA1;10;x', /nyilvántartott/], [';;\n;', /üres/],
     ['Cikkszám;Készlet;Hány van\nA1;10;8', /„Készlet” oszlop.*nyilvántartott/], ['sku;name;stock\nA1;x;10', /„stock” oszlop/],
     ['Cikkszám;Egységár\nA1;2990', /„Egységár” oszlop/], ['Cikkszám;Súly (g)\nA1;250', /„Súly \(g\)” oszlop/], ['Cikkszám;Min. készlet\nA1;3', /„Min\. készlet” oszlop/], ['Jelölés;Hány van\nA1;7', /melyik oszlop a kód és melyik/],
     ['Vételár;Darab\n990;2', /melyik oszlop a kód/], ['Cikkszám;Ár\nA1;1990', /„Ár” oszlop/], ['Név;Darab\nBögre;2', /melyik oszlop a kód/], ['Jelölés;Bruttó ár\nA1;1990', /nem látszik/],

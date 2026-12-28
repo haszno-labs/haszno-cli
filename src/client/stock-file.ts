@@ -6,9 +6,11 @@ export const MAX_PIECES = 1_000_000
 const CODE = /^(?:(?:vonal|ean|termek|cikk|aru)?kod(?:ja)?|cikkszama?|ean(?:13|8)?|gtin(?:13|14)?|upc|(?:bar|item|product|ean)?code|sku(?:kod)?)$/
 const UNIT = '(?:darab(?:szam)?|mennyiseg|keszlet)?(?:db)?'
 /** Says by itself that somebody counted it. */
-const COUNTED = new RegExp(`^(?:(?:leltar(?:ozott)?|(?:meg)?(?:szamolt|szamlalt|talalt)|tenyleges|valos|polcon)${UNIT}|(?:counted|actual|found)(?:quantity|qty|stock)?|(?:quantity|qty|stock)counted|count)$`)
+const COUNTED = new RegExp(`^(?:leltar(?:darab(?:szam)?|mennyiseg)?(?:db)?|(?:leltarozott|(?:meg)?(?:szamolt|szamlalt|talalt)|tenyleges|valos|polcon)${UNIT}|(?:counted|actual|found)(?:quantity|qty|stock)?|(?:quantity|qty|stock)counted|count)$`)
 /** On a count sheet these can be what the books say, not what was counted. */
-const BOOK = /^(?:(?:raktar|bolti|leltari|nyilvantartott|konyv(?:szerinti)?)?keszlet(?:darab(?:szam)?|mennyiseg)?(?:db)?|(?:book)?stock(?:quantity|qty)?)$/
+const BOOK = /^(?:(?:raktar|bolti|leltari?|nyilvantartott|konyv(?:szerinti)?)?keszlet(?:darab(?:szam)?|mennyiseg)?(?:db)?|(?:book)?stock(?:quantity|qty)?)$/
+/** Says by itself that nobody counted it. */
+const BOOKED = /^(?:nyilvantartott|konyv|book)/
 const PLAIN = /^(?:mennyiseg(?:db)?|darab(?:szam)?(?:db)?|db|quantity|qty|pieces|pcs)$/
 const isQuantity = (name: string) => COUNTED.test(name) || BOOK.test(name) || PLAIN.test(name)
 /** Surely no code. */
@@ -58,6 +60,7 @@ export function parseStockFile(text: string): { counted: Map<string, number>; re
     return found[0] ?? -1
   }
   let [code, quantity] = [column((name) => CODE.test(name), 'kód'), column(isQuantity, 'darabszám')]
+  if (quantity >= 0 && BOOKED.test(header[quantity]!)) throw new Error(`A(z) „${titles[quantity]}” oszlop a nyilvántartott készlet, nem a megszámolt darab. A megszámolt darabok oszlopának adj „darab” vagy „számolt” nevet.`)
   if (code >= 0 && quantity >= 0) {
     if (header.length > 2 && BOOK.test(header[quantity]!)) throw new Error(`Nem látszik, hogy a(z) „${titles[quantity]}” oszlop a megszámolt darab vagy a nyilvántartott készlet. A megszámolt darabok oszlopának adj „darab” vagy „számolt” nevet, vagy hagyj csak két oszlopot a fájlban.`)
     heading()
@@ -67,7 +70,7 @@ export function parseStockFile(text: string): { counted: Map<string, number>; re
     if (/^\d*$/.test(other)) throw new Error('Nem dönthető el, hogy az első sor fejléc-e. Adj mindkét oszlopnak nevet, például: cikkszám;darab')
     // Whatever else it is (a price, a weight, a minimum), it must not be written into the stock.
     if (code >= 0) throw new Error(`Nem látszik, hogy a(z) „${titles[1 - code]}” oszlop a megszámolt darab. Ha az, nevezd át erre: darab`)
-    if (OTHER.test(other)) throw new Error('A fejlécből nem látszik, melyik oszlop a kód. Két ilyen oszlop kell, például: cikkszám;darab')
+    if (OTHER.test(other) || isQuantity(other)) throw new Error('A fejlécből nem látszik, melyik oszlop a kód. Két ilyen oszlop kell, például: cikkszám;darab')
     code = 1 - quantity
     heading()
   } else if (header.length === 2) {

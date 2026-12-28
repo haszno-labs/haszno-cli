@@ -3901,8 +3901,9 @@ var ScanJournal = class _ScanJournal {
 var MAX_PIECES = 1e6;
 var CODE = /^(?:(?:vonal|ean|termek|cikk|aru)?kod(?:ja)?|cikkszama?|ean(?:13|8)?|gtin(?:13|14)?|upc|(?:bar|item|product|ean)?code|sku(?:kod)?)$/;
 var UNIT2 = "(?:darab(?:szam)?|mennyiseg|keszlet)?(?:db)?";
-var COUNTED = new RegExp(`^(?:(?:leltar(?:ozott)?|(?:meg)?(?:szamolt|szamlalt|talalt)|tenyleges|valos|polcon)${UNIT2}|(?:counted|actual|found)(?:quantity|qty|stock)?|(?:quantity|qty|stock)counted|count)$`);
-var BOOK = /^(?:(?:raktar|bolti|leltari|nyilvantartott|konyv(?:szerinti)?)?keszlet(?:darab(?:szam)?|mennyiseg)?(?:db)?|(?:book)?stock(?:quantity|qty)?)$/;
+var COUNTED = new RegExp(`^(?:leltar(?:darab(?:szam)?|mennyiseg)?(?:db)?|(?:leltarozott|(?:meg)?(?:szamolt|szamlalt|talalt)|tenyleges|valos|polcon)${UNIT2}|(?:counted|actual|found)(?:quantity|qty|stock)?|(?:quantity|qty|stock)counted|count)$`);
+var BOOK = /^(?:(?:raktar|bolti|leltari?|nyilvantartott|konyv(?:szerinti)?)?keszlet(?:darab(?:szam)?|mennyiseg)?(?:db)?|(?:book)?stock(?:quantity|qty)?)$/;
+var BOOKED = /^(?:nyilvantartott|konyv|book)/;
 var PLAIN = /^(?:mennyiseg(?:db)?|darab(?:szam)?(?:db)?|db|quantity|qty|pieces|pcs)$/;
 var isQuantity = (name) => COUNTED.test(name) || BOOK.test(name) || PLAIN.test(name);
 var OTHER = /price|netto|brutto|osszeg|(?<!lelt|rakt)ar(?:ft|huf|eur)?$|nev$|name$|megnevezes|sorszam|suly|weight/;
@@ -3951,6 +3952,7 @@ function parseStockFile(text) {
     return found[0] ?? -1;
   };
   let [code, quantity] = [column((name) => CODE.test(name), "k\xF3d"), column(isQuantity, "darabsz\xE1m")];
+  if (quantity >= 0 && BOOKED.test(header[quantity])) throw new Error(`A(z) \u201E${titles[quantity]}\u201D oszlop a nyilv\xE1ntartott k\xE9szlet, nem a megsz\xE1molt darab. A megsz\xE1molt darabok oszlop\xE1nak adj \u201Edarab\u201D vagy \u201Esz\xE1molt\u201D nevet.`);
   if (code >= 0 && quantity >= 0) {
     if (header.length > 2 && BOOK.test(header[quantity])) throw new Error(`Nem l\xE1tszik, hogy a(z) \u201E${titles[quantity]}\u201D oszlop a megsz\xE1molt darab vagy a nyilv\xE1ntartott k\xE9szlet. A megsz\xE1molt darabok oszlop\xE1nak adj \u201Edarab\u201D vagy \u201Esz\xE1molt\u201D nevet, vagy hagyj csak k\xE9t oszlopot a f\xE1jlban.`);
     heading();
@@ -3958,7 +3960,7 @@ function parseStockFile(text) {
     const other = header[code >= 0 ? 1 - code : 1 - quantity];
     if (/^\d*$/.test(other)) throw new Error("Nem d\xF6nthet\u0151 el, hogy az els\u0151 sor fejl\xE9c-e. Adj mindk\xE9t oszlopnak nevet, p\xE9ld\xE1ul: cikksz\xE1m;darab");
     if (code >= 0) throw new Error(`Nem l\xE1tszik, hogy a(z) \u201E${titles[1 - code]}\u201D oszlop a megsz\xE1molt darab. Ha az, nevezd \xE1t erre: darab`);
-    if (OTHER.test(other)) throw new Error("A fejl\xE9cb\u0151l nem l\xE1tszik, melyik oszlop a k\xF3d. K\xE9t ilyen oszlop kell, p\xE9ld\xE1ul: cikksz\xE1m;darab");
+    if (OTHER.test(other) || isQuantity(other)) throw new Error("A fejl\xE9cb\u0151l nem l\xE1tszik, melyik oszlop a k\xF3d. K\xE9t ilyen oszlop kell, p\xE9ld\xE1ul: cikksz\xE1m;darab");
     code = 1 - quantity;
     heading();
   } else if (header.length === 2) {
@@ -13425,7 +13427,7 @@ function registerDeployCommands(program2, opts, deps = realDeps) {
       ...f.partial && !(f.connections.length === 1 && hits.every((a) => a.on === f.on)) ? [`${NAMES2[f.on]}: nem minden projekt`] : []
     ]);
     const far = hits.filter((a) => a.on === "vercel" && !all.some((b) => b.id === a.id));
-    const list2 = hits.map((a) => `${NAMES2[a.on]} ${clean(a.name)} (${a.id})${far.includes(a) ? " (ez csak a Vercel oldal\xE1n ind\xEDthat\xF3)" : ""}`).join(", ");
+    const list2 = hits.map((a) => `${NAMES2[a.on]} ${clean(a.name)} (${a.id})${far.includes(a) ? " (azonos\xEDt\xF3val innen nem ind\xEDthat\xF3)" : ""}`).join(", ");
     if (hits.length && unseen.length) {
       throw new CodedError(`Nem indult el semmi: a n\xE9v nem el\xE9g, mert most nem olvashat\xF3 mindenhol, van-e m\xE9g ilyen nev\u0171 alkalmaz\xE1s. Nem olvashat\xF3: ${unseen.join(", ")}. ${far.length === hits.length ? "Innen most nem ind\xEDthat\xF3, a Vercel oldal\xE1n ind\xEDtsd el." : "Add meg az azonos\xEDt\xF3j\xE1t."} Amit tal\xE1ltunk: ${list2}.`, "ambiguous");
     }

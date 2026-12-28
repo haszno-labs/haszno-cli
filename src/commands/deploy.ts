@@ -159,7 +159,7 @@ export function registerDeployCommands(program: Command, opts: HttpOptions, deps
     ])
     // The server looks for projects by name only: an id beyond the first hundred would not be found.
     const far = hits.filter((a) => a.on === 'vercel' && !all.some((b) => b.id === a.id))
-    const list = hits.map((a) => `${NAMES[a.on]} ${clean(a.name)} (${a.id})${far.includes(a) ? ' (ez csak a Vercel oldalán indítható)' : ''}`).join(', ')
+    const list = hits.map((a) => `${NAMES[a.on]} ${clean(a.name)} (${a.id})${far.includes(a) ? ' (azonosítóval innen nem indítható)' : ''}`).join(', ')
     if (hits.length && unseen.length) {
       throw new CodedError(`Nem indult el semmi: a név nem elég, mert most nem olvasható mindenhol, van-e még ilyen nevű alkalmazás. Nem olvasható: ${unseen.join(', ')}. ` +
         `${far.length === hits.length ? 'Innen most nem indítható, a Vercel oldalán indítsd el.' : 'Add meg az azonosítóját.'} Amit találtunk: ${list}.`, 'ambiguous')
