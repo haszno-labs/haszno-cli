@@ -3900,9 +3900,12 @@ var ScanJournal = class _ScanJournal {
 // src/client/stock-file.ts
 var MAX_PIECES = 1e6;
 var CODE = /^(?:(?:vonal|ean|termek|cikk|aru)?kod(?:ja)?|cikkszama?|ean(?:13|8)?|gtin(?:13|14)?|upc|(?:bar|item|product|ean)?code|sku(?:kod)?)$/;
-var QUANTITY = /^(?:(?:mennyiseg|(?:raktar|tenyleges|valos|bolti)?keszlet|leltar(?:ozott)?|(?:meg)?(?:szamolt|talalt)|tenyleges|valos)(?:darab(?:szam)?|mennyiseg)?(?:db)?|darab(?:szam)?|db|quantity|qty|(?:stock|counted)(?:quantity|qty)|stock|count|counted|pieces|pcs)$/;
-var BOOK = /^(?:(?:raktar|bolti)?keszlet(?:darab(?:szam)?|mennyiseg)?(?:db)?|stock(?:quantity|qty)?)$/;
-var OTHER = /price|netto|brutto|osszeg|(?<!lelt|rakt)ar(?:ft|huf|eur)?$|nev$|name$|megnevezes/;
+var UNIT2 = "(?:darab(?:szam)?|mennyiseg|keszlet)?(?:db)?";
+var COUNTED = new RegExp(`^(?:(?:leltar(?:ozott)?|(?:meg)?(?:szamolt|szamlalt|talalt)|tenyleges|valos|polcon)${UNIT2}|(?:counted|actual|found)(?:quantity|qty|stock)?|(?:quantity|qty|stock)counted|count)$`);
+var BOOK = /^(?:(?:raktar|bolti|leltari|nyilvantartott|konyv(?:szerinti)?)?keszlet(?:darab(?:szam)?|mennyiseg)?(?:db)?|(?:book)?stock(?:quantity|qty)?)$/;
+var PLAIN = /^(?:mennyiseg(?:db)?|darab(?:szam)?(?:db)?|db|quantity|qty|pieces|pcs)$/;
+var isQuantity = (name) => COUNTED.test(name) || BOOK.test(name) || PLAIN.test(name);
+var OTHER = /price|netto|brutto|osszeg|(?<!lelt|rakt)ar(?:ft|huf|eur)?$|nev$|name$|megnevezes|sorszam|suly|weight/;
 var plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 function cells(line, separator) {
   const row = [];
@@ -3930,19 +3933,24 @@ function parseStockFile(text) {
   const first = lines2[0].line;
   const separator = [";", "	", ","].find((s) => first.includes(s));
   if (!separator) throw new Error("Nem tal\xE1ltunk oszlopelv\xE1laszt\xF3t az els\u0151 sorban. Soronk\xE9nt egy k\xF3d \xE9s egy darabsz\xE1m kell, p\xE9ld\xE1ul: 5991234567890;12");
-  const titles = cells(first, separator);
+  const table4 = lines2.map(({ line, no }) => ({ row: cells(line, separator), no })).filter(({ row }) => row.some(Boolean));
+  if (!table4.length) throw new Error("A f\xE1jl \xFCres.");
+  const width = Math.max(2, ...table4.map(({ row }) => row.reduce((last, cell3, at) => cell3 ? at + 1 : last, 0)));
+  const titles = Array.from({ length: Math.min(width, Math.max(table4[0].row.length, 2)) }, (_, at) => table4[0].row[at] ?? "");
   const header = titles.map(plain);
   let columns;
   const heading = () => {
     columns = { code: titles[code], pieces: titles[quantity] };
-    lines2.shift();
+    table4.shift();
   };
   const column = (names3, what) => {
-    const found = header.flatMap((name, i) => names3.test(name) ? [i] : []);
+    let found = header.flatMap((name, i) => names3(name) ? [i] : []);
+    const counted2 = found.filter((i) => COUNTED.test(header[i]));
+    if (counted2.length === 1 && found.every((i) => i === counted2[0] || BOOK.test(header[i]))) found = counted2;
     if (found.length > 1) throw new Error(`T\xF6bb oszlop is lehet a ${what}: ${found.map((i) => header[i]).join(", ")}. Csak egyet hagyj meg a f\xE1jlban.`);
     return found[0] ?? -1;
   };
-  let [code, quantity] = [column(CODE, "k\xF3d"), column(QUANTITY, "darabsz\xE1m")];
+  let [code, quantity] = [column((name) => CODE.test(name), "k\xF3d"), column(isQuantity, "darabsz\xE1m")];
   if (code >= 0 && quantity >= 0) {
     if (header.length > 2 && BOOK.test(header[quantity])) throw new Error(`Nem l\xE1tszik, hogy a(z) \u201E${titles[quantity]}\u201D oszlop a megsz\xE1molt darab vagy a nyilv\xE1ntartott k\xE9szlet. A megsz\xE1molt darabok oszlop\xE1nak adj \u201Edarab\u201D vagy \u201Esz\xE1molt\u201D nevet, vagy hagyj csak k\xE9t oszlopot a f\xE1jlban.`);
     heading();
@@ -3960,8 +3968,7 @@ function parseStockFile(text) {
   } else throw new Error("Kett\u0151n\xE9l t\xF6bb oszlop eset\xE9n fejl\xE9c kell, amelyb\u0151l l\xE1tszik, melyik a k\xF3d (vonalk\xF3d, ean, sku, cikksz\xE1m) \xE9s melyik a darabsz\xE1m (darab, mennyis\xE9g, sz\xE1molt).");
   const counted = /* @__PURE__ */ new Map();
   const repeated2 = /* @__PURE__ */ new Set();
-  for (const { line, no } of lines2) {
-    const row = cells(line, separator);
+  for (const { row, no } of table4) {
     const [key, typed] = [row[code] ?? "", row[quantity] ?? ""];
     if (!key) throw new Error(`${no}. sor: hi\xE1nyzik a k\xF3d.`);
     if (/^\d(?:[.,]\d+)?E\+\d+$/i.test(key)) throw new Error(`${no}. sor: a t\xE1bl\xE1zatkezel\u0151 elrontotta a vonalk\xF3dot (${key}). \xC1ll\xEDtsd az oszlopot sz\xF6veg form\xE1tum\xFAra, \xE9s mentsd \xFAjra a f\xE1jlt.`);
@@ -4362,7 +4369,7 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
     const refused = [...of("failed"), ...of("changed")].map(rowView);
     const finished = count3.status === "saved";
     if (!finished || refused.length) process.exitCode = 1;
-    if (json) return printJson3({ store: storeId, countId: count3.id, status: count3.status, finished, saved, unchanged, waiting, refused, ...left.length && { left }, ...count3.stopped && { stopped: count3.stopped } });
+    if (json) return printJson3({ store: storeId, countId: count3.id, status: count3.status, ...fromFile?.columns && { columns: fromFile.columns }, finished, saved, unchanged, waiting, refused, ...left.length && { left }, ...count3.stopped && { stopped: count3.stopped } });
     printLines([
       `${finished ? "K\xE9sz, a lelt\xE1r lez\xE1rult." : "A ment\xE9s nem fejez\u0151d\xF6tt be."} Be\xEDrva a boltba: ${saved}, m\xE1r eddig is egyezett: ${unchanged}${waiting ? `, m\xE9g h\xE1travan: ${waiting}` : ""}.`,
       ...reasons("Ezek nem ker\xFCltek be:", refused),
@@ -13417,15 +13424,16 @@ function registerDeployCommands(program2, opts, deps = realDeps) {
       // A project name is there only once in a Vercel team, so with one team its own hit is enough.
       ...f.partial && !(f.connections.length === 1 && hits.every((a) => a.on === f.on)) ? [`${NAMES2[f.on]}: nem minden projekt`] : []
     ]);
+    const far = hits.filter((a) => a.on === "vercel" && !all.some((b) => b.id === a.id));
+    const list2 = hits.map((a) => `${NAMES2[a.on]} ${clean(a.name)} (${a.id})${far.includes(a) ? " (ez csak a Vercel oldal\xE1n ind\xEDthat\xF3)" : ""}`).join(", ");
     if (hits.length && unseen.length) {
-      const far = hits.filter((a) => a.on === "vercel" && !all.some((b) => b.id === a.id));
-      throw new CodedError(`Nem indult el semmi: a n\xE9v nem el\xE9g, mert most nem olvashat\xF3 mindenhol, van-e m\xE9g ilyen nev\u0171 alkalmaz\xE1s. Nem olvashat\xF3: ${unseen.join(", ")}. ${far.length === hits.length ? "Innen most nem ind\xEDthat\xF3, a Vercel oldal\xE1n ind\xEDtsd el." : "Add meg az azonos\xEDt\xF3j\xE1t."} Amit tal\xE1ltunk: ${hits.map((a) => `${NAMES2[a.on]} ${clean(a.name)} (${a.id})${far.includes(a) && far.length < hits.length ? " (ez csak a Vercel oldal\xE1n ind\xEDthat\xF3)" : ""}`).join(", ")}.`, "ambiguous");
+      throw new CodedError(`Nem indult el semmi: a n\xE9v nem el\xE9g, mert most nem olvashat\xF3 mindenhol, van-e m\xE9g ilyen nev\u0171 alkalmaz\xE1s. Nem olvashat\xF3: ${unseen.join(", ")}. ${far.length === hits.length ? "Innen most nem ind\xEDthat\xF3, a Vercel oldal\xE1n ind\xEDtsd el." : "Add meg az azonos\xEDt\xF3j\xE1t."} Amit tal\xE1ltunk: ${list2}.`, "ambiguous");
     }
     if (hits.length === 1) return hits[0];
     if (hits.length) {
       const both = new Set(hits.map((a) => a.on)).size > 1;
-      const how = both ? "Add meg, melyikre gondolsz: --on coolify vagy --on vercel." : "A neve helyett add meg az azonos\xEDt\xF3j\xE1t.";
-      throw new CodedError(`T\xF6bb ilyen nev\u0171 alkalmaz\xE1s van: ${hits.map((a) => `${NAMES2[a.on]} ${clean(a.name)} (${a.id})`).join(", ")}. ${how}`, "ambiguous");
+      const how = far.length === hits.length ? "Innen most egyik sem ind\xEDthat\xF3." : both ? "Add meg, melyikre gondolsz: --on coolify vagy --on vercel." : "A neve helyett add meg az azonos\xEDt\xF3j\xE1t.";
+      throw new CodedError(`T\xF6bb ilyen nev\u0171 alkalmaz\xE1s van: ${list2}. ${how}`, "ambiguous");
     }
     const near = all.filter((a) => {
       const [x, y] = [a.name.toLowerCase(), typed.toLowerCase()];

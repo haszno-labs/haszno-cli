@@ -164,7 +164,7 @@ haszno stock count 3 --yes --list-version <v>   # beírja a megszámolt daraboka
 ```
 
 Csak WooCommerce-bolttal működik. Az elválasztó `;`, `,` vagy tabulátor; kettőnél több oszlopnál fejléc kell a kódhoz (`vonalkód`, `ean`, `cikkszám`, `termékkód`) és a
-megszámolt darabhoz (`darab`, `mennyiség`, `számolt`, `talált`). Két oszlopnál elég, ha a darabszám fejléce ismert, és ott a `készlet` is jó: több oszlopnál az lehet a nyilvántartott készlet is, ezért azt nem fogadjuk el. A kimenet kiírja, melyik oszlopot olvastuk be. Az azonos kódú sorok összeadódnak. A kódot a bolt **cikkszámai (SKU)** között keresi, ezért a vonalkód csak akkor
+megszámolt darabhoz (`darab`, `mennyiség`, `számolt`, `talált`). Két oszlopnál elég, ha a darabszám fejléce ismert, és ott a `készlet` is jó: több oszlopnál az lehet a nyilvántartott készlet is, ezért ott a `számolt` oszlopot olvassuk be mellőle, és ha nincs ilyen, a fájlt nem fogadjuk el. A kimenet kiírja, melyik oszlopot olvastuk be. Az azonos kódú sorok összeadódnak. A kódot a bolt **cikkszámai (SKU)** között keresi, ezért a vonalkód csak akkor
 található, ha a boltban az a cikkszám. Az ismeretlen vagy több termékhez tartozó kódot kiírja, és nem találgat (1-es kilépési kód). Amit nem számoltál meg, ahhoz
 nem nyúl. Az előnézet tételei a megkezdett leltárban maradnak, amely a kollégáiddal közös; eldobni itt lehet: https://haszno.com/app/leltar.
 Ezért a mentés csak azt írja be, amit láttál: a `--yes` mellé kell az előnézet `--list-version` értéke (kivéve egy félbeszakadt mentés folytatását), és ha a leltár

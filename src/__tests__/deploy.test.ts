@@ -182,6 +182,9 @@ describe('haszno deploy redeploy', () => {
       expect(err).toContain('a Vercel oldalán indítsd el')
       expect(err).not.toContain('Add meg az azonosítóját')
       expect(of('haszno_vercel_redeploy')).toEqual([])
+      // One of two is beyond them: only the other one can be started by id.
+      const two = ({ name }: { name?: string }) => ({ connections: [{ id: 5 }, { id: 2 }], projects: name ? [project, { ...project, id: 'prj_110', connectionId: 2 }] : [project], total: name ? 2 : 110, partial: false })
+      expect((await run(['deploy', 'redeploy', 'web', '--yes'], { haszno_vercel_overview: two })).err).toMatch(/\(prj_1\), .*\(prj_110\) \(ez csak a Vercel oldalán indítható\)/)
     })
 
     it('starts by id, and by name when only something else was not read', async () => {

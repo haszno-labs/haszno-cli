@@ -4,11 +4,15 @@ import { parseWhole } from './numbers.js'
 export const MAX_PIECES = 1_000_000
 
 const CODE = /^(?:(?:vonal|ean|termek|cikk|aru)?kod(?:ja)?|cikkszama?|ean(?:13|8)?|gtin(?:13|14)?|upc|(?:bar|item|product|ean)?code|sku(?:kod)?)$/
-const QUANTITY = /^(?:(?:mennyiseg|(?:raktar|tenyleges|valos|bolti)?keszlet|leltar(?:ozott)?|(?:meg)?(?:szamolt|talalt)|tenyleges|valos)(?:darab(?:szam)?|mennyiseg)?(?:db)?|darab(?:szam)?|db|quantity|qty|(?:stock|counted)(?:quantity|qty)|stock|count|counted|pieces|pcs)$/
+const UNIT = '(?:darab(?:szam)?|mennyiseg|keszlet)?(?:db)?'
+/** Says by itself that somebody counted it. */
+const COUNTED = new RegExp(`^(?:(?:leltar(?:ozott)?|(?:meg)?(?:szamolt|szamlalt|talalt)|tenyleges|valos|polcon)${UNIT}|(?:counted|actual|found)(?:quantity|qty|stock)?|(?:quantity|qty|stock)counted|count)$`)
 /** On a count sheet these can be what the books say, not what was counted. */
-const BOOK = /^(?:(?:raktar|bolti)?keszlet(?:darab(?:szam)?|mennyiseg)?(?:db)?|stock(?:quantity|qty)?)$/
+const BOOK = /^(?:(?:raktar|bolti|leltari|nyilvantartott|konyv(?:szerinti)?)?keszlet(?:darab(?:szam)?|mennyiseg)?(?:db)?|(?:book)?stock(?:quantity|qty)?)$/
+const PLAIN = /^(?:mennyiseg(?:db)?|darab(?:szam)?(?:db)?|db|quantity|qty|pieces|pcs)$/
+const isQuantity = (name: string) => COUNTED.test(name) || BOOK.test(name) || PLAIN.test(name)
 /** Surely no code. */
-const OTHER = /price|netto|brutto|osszeg|(?<!lelt|rakt)ar(?:ft|huf|eur)?$|nev$|name$|megnevezes/
+const OTHER = /price|netto|brutto|osszeg|(?<!lelt|rakt)ar(?:ft|huf|eur)?$|nev$|name$|megnevezes|sorszam|suly|weight/
 const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
 function cells(line: string, separator: string): string[] {
@@ -33,20 +37,27 @@ export function parseStockFile(text: string): { counted: Map<string, number>; re
   const first = lines[0]!.line
   const separator = [';', '\t', ','].find((s) => first.includes(s))
   if (!separator) throw new Error('Nem találtunk oszlopelválasztót az első sorban. Soronként egy kód és egy darabszám kell, például: 5991234567890;12')
-  const titles = cells(first, separator)
+  // A spreadsheet saves its empty rows and last columns too.
+  const table = lines.map(({ line, no }) => ({ row: cells(line, separator), no })).filter(({ row }) => row.some(Boolean))
+  if (!table.length) throw new Error('A fájl üres.')
+  const width = Math.max(2, ...table.map(({ row }) => row.reduce((last, cell, at) => (cell ? at + 1 : last), 0)))
+  const titles = Array.from({ length: Math.min(width, Math.max(table[0]!.row.length, 2)) }, (_, at) => table[0]!.row[at] ?? '')
   const header = titles.map(plain)
   let columns: { code: string; pieces: string } | undefined
   const heading = () => {
     columns = { code: titles[code]!, pieces: titles[quantity]! }
-    lines.shift()
+    table.shift()
   }
-  const column = (names: RegExp, what: string): number => {
-    const found = header.flatMap((name, i) => (names.test(name) ? [i] : []))
+  const column = (names: (name: string) => boolean, what: string): number => {
+    let found = header.flatMap((name, i) => (names(name) ? [i] : []))
+    // The usual count sheet: what the books say beside what was counted.
+    const counted = found.filter((i) => COUNTED.test(header[i]!))
+    if (counted.length === 1 && found.every((i) => i === counted[0] || BOOK.test(header[i]!))) found = counted
     // Taking the wrong one would write wrong numbers into the shop.
     if (found.length > 1) throw new Error(`Több oszlop is lehet a ${what}: ${found.map((i) => header[i]).join(', ')}. Csak egyet hagyj meg a fájlban.`)
     return found[0] ?? -1
   }
-  let [code, quantity] = [column(CODE, 'kód'), column(QUANTITY, 'darabszám')]
+  let [code, quantity] = [column((name) => CODE.test(name), 'kód'), column(isQuantity, 'darabszám')]
   if (code >= 0 && quantity >= 0) {
     if (header.length > 2 && BOOK.test(header[quantity]!)) throw new Error(`Nem látszik, hogy a(z) „${titles[quantity]}” oszlop a megszámolt darab vagy a nyilvántartott készlet. A megszámolt darabok oszlopának adj „darab” vagy „számolt” nevet, vagy hagyj csak két oszlopot a fájlban.`)
     heading()
@@ -67,8 +78,7 @@ export function parseStockFile(text: string): { counted: Map<string, number>; re
 
   const counted = new Map<string, number>()
   const repeated = new Set<string>()
-  for (const { line, no } of lines) {
-    const row = cells(line, separator)
+  for (const { row, no } of table) {
     const [key, typed] = [row[code] ?? '', row[quantity] ?? '']
     if (!key) throw new Error(`${no}. sor: hiányzik a kód.`)
     // A spreadsheet has rounded this barcode: the real one cannot be known.

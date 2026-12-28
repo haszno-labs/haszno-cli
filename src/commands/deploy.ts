@@ -157,17 +157,18 @@ export function registerDeployCommands(program: Command, opts: HttpOptions, deps
       // A project name is there only once in a Vercel team, so with one team its own hit is enough.
       ...(f.partial && !(f.connections.length === 1 && hits.every((a) => a.on === f.on)) ? [`${NAMES[f.on]}: nem minden projekt`] : []),
     ])
+    // The server looks for projects by name only: an id beyond the first hundred would not be found.
+    const far = hits.filter((a) => a.on === 'vercel' && !all.some((b) => b.id === a.id))
+    const list = hits.map((a) => `${NAMES[a.on]} ${clean(a.name)} (${a.id})${far.includes(a) ? ' (ez csak a Vercel oldalán indítható)' : ''}`).join(', ')
     if (hits.length && unseen.length) {
-      // The server looks for projects by name only: an id beyond the first hundred would not be found.
-      const far = hits.filter((a) => a.on === 'vercel' && !all.some((b) => b.id === a.id))
       throw new CodedError(`Nem indult el semmi: a név nem elég, mert most nem olvasható mindenhol, van-e még ilyen nevű alkalmazás. Nem olvasható: ${unseen.join(', ')}. ` +
-        `${far.length === hits.length ? 'Innen most nem indítható, a Vercel oldalán indítsd el.' : 'Add meg az azonosítóját.'} Amit találtunk: ${hits.map((a) => `${NAMES[a.on]} ${clean(a.name)} (${a.id})${far.includes(a) && far.length < hits.length ? ' (ez csak a Vercel oldalán indítható)' : ''}`).join(', ')}.`, 'ambiguous')
+        `${far.length === hits.length ? 'Innen most nem indítható, a Vercel oldalán indítsd el.' : 'Add meg az azonosítóját.'} Amit találtunk: ${list}.`, 'ambiguous')
     }
     if (hits.length === 1) return hits[0]!
     if (hits.length) {
       const both = new Set(hits.map((a) => a.on)).size > 1
-      const how = both ? 'Add meg, melyikre gondolsz: --on coolify vagy --on vercel.' : 'A neve helyett add meg az azonosítóját.'
-      throw new CodedError(`Több ilyen nevű alkalmazás van: ${hits.map((a) => `${NAMES[a.on]} ${clean(a.name)} (${a.id})`).join(', ')}. ${how}`, 'ambiguous')
+      const how = far.length === hits.length ? 'Innen most egyik sem indítható.' : both ? 'Add meg, melyikre gondolsz: --on coolify vagy --on vercel.' : 'A neve helyett add meg az azonosítóját.'
+      throw new CodedError(`Több ilyen nevű alkalmazás van: ${list}. ${how}`, 'ambiguous')
     }
     const near = all.filter((a) => { const [x, y] = [a.name.toLowerCase(), typed.toLowerCase()]; return x.includes(y) || y.includes(x) || distance(x, y) <= 2 }).slice(0, 5)
     const problems = found.flatMap((f) => f.problems)

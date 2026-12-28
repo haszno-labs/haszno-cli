@@ -430,7 +430,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       const refused = [...of('failed'), ...of('changed')].map(rowView)
       const finished = count.status === 'saved'
       if (!finished || refused.length) process.exitCode = 1
-      if (json) return printJson({ store: storeId, countId: count.id, status: count.status, finished, saved, unchanged, waiting, refused, ...(left.length && { left }), ...(count.stopped && { stopped: count.stopped }) })
+      if (json) return printJson({ store: storeId, countId: count.id, status: count.status, ...(fromFile?.columns && { columns: fromFile.columns }), finished, saved, unchanged, waiting, refused, ...(left.length && { left }), ...(count.stopped && { stopped: count.stopped }) })
       printLines([
         `${finished ? 'Kész, a leltár lezárult.' : 'A mentés nem fejeződött be.'} Beírva a boltba: ${saved}, már eddig is egyezett: ${unchanged}${waiting ? `, még hátravan: ${waiting}` : ''}.`,
         ...reasons('Ezek nem kerültek be:', refused), ...leftLines(left),
