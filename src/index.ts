@@ -35,6 +35,9 @@ import { registerOrdersCommands } from './commands/orders.js'
 import { registerStoresCommands } from './commands/stores.js'
 import { registerRestockCommands } from './commands/restock.js'
 import { registerWatchersCommands } from './commands/watchers.js'
+import { registerPackCommands } from './commands/pack.js'
+import { registerStockCommands } from './commands/stock.js'
+import { registerSecurityCommands } from './commands/security.js'
 import { registerIdeasCommands } from './commands/ideas.js'
 import { registerGoogleCommands } from './commands/google.js'
 import { registerFeedsCommands } from './commands/feeds.js'
@@ -126,6 +129,9 @@ registerTodayCommands(program, sharedOpts)
 registerStoresCommands(program, sharedOpts)
 registerRestockCommands(program, sharedOpts)
 registerWatchersCommands(program, sharedOpts)
+registerPackCommands(program, sharedOpts)
+registerStockCommands(program, sharedOpts)
+registerSecurityCommands(program, sharedOpts)
 registerReturnsCommands(program, sharedOpts)
 registerIdeasCommands(program, client)
 registerFeedsCommands(program, client)

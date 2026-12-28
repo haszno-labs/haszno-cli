@@ -160,6 +160,55 @@ product changed in the shop since it was read. `restock` with a token does not i
 A long list is read page by page. What still does not fit (a very long list or purchase order) is marked in the output, and
 `--json` has `"incomplete": true`; `draft --yes --json` always answers `"created": true` when the drafts exist.
 
+## The packing day
+
+```bash
+haszno pack                                     # orders to pack, oldest first, who has one open, and what was packed today
+haszno pack labels                              # labels to print, printed today, and orders without a label
+haszno pack labels --print [--yes]              # up to 50 labels in one PDF, marked as printed; prints the address of the file
+haszno pack done 1201 1202 [--yes]              # packed; `undo` puts them back
+haszno pack close mpl [--yes]                   # end of the day with a carrier that asks for it (MPL); cannot be undone
+```
+
+`done` and `undo` take the ID of the first column, not the order number. They change no order status and tell nobody. A key cannot download the
+PDFs: their addresses open in the browser where you are signed in to Haszno. Every write is a preview without `--yes`, is sent once, and ends
+with exit code 1 when something was left out. No command here orders or cancels a label.
+
+## Stocktaking
+
+```bash
+haszno stock count 3 count.csv                  # code;pieces per row: shows the differences, the store does not change
+haszno stock count 3 --scan                     # barcode scanner: one code per line, a repeated code adds one; Ctrl+D ends
+haszno stock count 3                            # the open count (shared with your colleagues and the web page) against the store
+haszno stock count 3 --yes --list-version <v>   # writes the counted numbers into the store; the preview prints this line
+```
+
+WooCommerce stores only. The separator is `;`, `,` or a tab; with more than two columns a heading has to name the code (`barcode`, `ean`, `sku`) and
+the pieces (`quantity`, `qty`, `count`). Rows with the same code are added up. Codes are looked up among the store's **SKUs**, so a barcode is found
+only where it is the SKU. Codes that are unknown, or belong to several products, are listed and never guessed (exit code 1). What you did not count
+is not touched. Do not count pieces that are ordered but still on the shelf: the store has already taken them off.
+Scans are saved on this machine (`~/.config/haszno/`) before they are sent, and nothing is counted twice: after a closed terminal or a lost
+connection, `--scan` goes on where it stopped. A scan that reaches the server more than a minute late, and differs from the store, has to be counted again,
+because something may have been sold in between. A file carries no times: its numbers are taken as counted now. Undo within 24 hours: https://haszno.com/app/leltar.
+
+## Known vulnerabilities, also for CI
+
+```bash
+haszno security                                 # watched sites and their open findings
+haszno security plan 7                          # what could be updated on site 7, and how the last repair went
+haszno security --fail-on high --site 7         # CI: high or critical; `--fail-on critical`: only critical
+```
+
+| Exit code with `--fail-on` | Meaning |
+|---|---|
+| 0 | Every site was read and compared, and no such finding is open |
+| 3 | Such a finding is open |
+| 4 | It could not be read, or not completely: no connection, a refused key, a store that did not answer or is not compared yet, a comparison older than 3 days, a finding of unknown severity, an answer that was too long, no watched site. This never means that all is well |
+| 2 | Bad flag value |
+
+Packages without any vulnerability data (paid plugins, private packages) cannot be compared: they are counted in the output and do not change the
+exit code. A repair is started by the signed-in owner: https://haszno.com/app/boltbiztonsag.
+
 ## Watchers — what the daily checks found
 
 ```bash
@@ -610,6 +659,10 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno stores texts bulk preview\|save\|status\|undo` | shop token (write, status: read) | Texts of up to 50 products; saves only with `--yes` |
 | `haszno restock`, `haszno restock orders` | shop token | What to reorder; purchase orders |
 | `haszno restock draft <id[=qty]...>` | shop token (write) | Purchase-order draft; previews without `--yes` |
+| `haszno pack [list\|labels]` | shop token | Orders to pack; parcel labels of the day |
+| `haszno pack labels --print`, `haszno pack done\|undo\|close` | shop token (write with `--yes`) | One PDF of the labels, packed, end of the day; preview without `--yes` |
+| `haszno stock count <storeId> [file]` | shop token (write) | Stocktaking from a file or `--scan`; writes into the store only with `--yes` |
+| `haszno security`, `haszno security plan <site>` | shop token | Known vulnerabilities; `--fail-on` for CI |
 | `haszno watchers` | shop token | What the daily checks found, which are on, and the costs |
 | `haszno watchers on\|off\|costs\|dismiss` | shop token (write) | Settings and "not now"; previews without `--yes` |
 | `haszno watchers run` | shop token (write) | Look now |
@@ -965,6 +1018,7 @@ Every API error is written to **stderr** and exits with a non-zero code:
 | 0 | Done, a preview, or a "no" typed at a confirmation prompt |
 | 1 | API error (401, 403, 404, 409, 422, 429, 5xx), no connection (`network_error`), an answer that is no JSON (`invalid_response`), no sign-in (`unauthenticated`) or a key of the wrong kind (`shop_token_required`, `session_required`), a write without `--yes` without a terminal, where nobody can be asked (`confirmation_required`; a few older commands use 2), a write waiting for the owner (`approval_pending`), or a command line that cannot be parsed (unknown command or flag, missing required argument) |
 | 2 | A value the command refuses (`invalid_input`), before anything is sent |
+| 3, 4 | Only `haszno security --fail-on`: such a finding is open; the check could not be done |
 
 Prices, quantities and ids are whole numbers without separators: `25000`, not `25.000` or `25 000 Ft`.
 
