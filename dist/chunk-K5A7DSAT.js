@@ -7,7 +7,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-PGDBW6VQ.js";
+} from "./chunk-HBJUV5WX.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -65,6 +65,14 @@ var WORDS = {
   restock: "keszlet keszleten raktar raktaron utanrendeles kifogy elfogy elfogyott fogy hiany potlas beszerzes rendeljek stock inventory reorder",
   "restock orders": "beszerzes beszerzesek beszallitoi piszkozat megrendelve keszlet purchase",
   "restock draft": "beszerzes piszkozat utanrendeles keszlet rendeljek purchase reorder",
+  "pack list": "csomagolas csomagolni csomagolnom becsomagolni becsomagol raktar pakolni pakolas rendeles packing parcel box",
+  "pack labels": "csomagcimke cimke cimkek cimkeket nyomtat nyomtatas kinyomtat futar foxpost gls mpl label print",
+  "pack done": "becsomagolva becsomagoltam csomag kesz packed",
+  "pack undo": "becsomagolva megsem visszavon csomag unpacked",
+  "pack close": "napi zaras lezaras mpl posta futar feladojegyzek manifest",
+  "stock count": "leltar leltarozas leltarozni megszamol szamolas vonalkod vonalkodolvaso szkenner csv keszletfeltoltes stocktake inventory barcode scanner",
+  "security list": "biztonsag boltbiztonsag serulekeny serulekenyseg sebezheto sebezhetoseg feltores hacker bovitmeny plugin vulnerability cve ci",
+  "security plan": "biztonsag serulekenyseg javitas frissites bovitmeny plugin update repair fix",
   watchers: "figyelo figyelok riasztas eszrevetel talalat monitor watcher alert",
   "watchers list": "figyelo figyelok dragulas elfekvo szezon kategoria kepleiras hianyzo eredmeny riasztas talalat watcher alert findings",
   "watchers on": "figyelo figyelok bekapcsolas bekapcsol enable",
@@ -111,6 +119,11 @@ var WORDS = {
   "webshop templates save": "sajat sablon minta mentes elmentes oldal vazlat save template",
   "webshop templates apply": "sajat sablon minta alkalmazas betesz vazlat apply template",
   "webshop templates delete": "sajat sablon minta torles template",
+  "deploy status": "telepites telepitesek telepult kiment eles coolify vercel szerver hosting tarhely alkalmazas fut deployment",
+  "deploy log": "telepites telepitesi naplo miert hibas epult build coolify vercel failed",
+  "deploy redeploy": "ujratelepites ujratelepit telepitsd ujraepit ujrainditas coolify vercel rebuild",
+  "tool ls": "mcp eszkoz eszkozok eszkozei tools",
+  "tool describe": "mcp eszkoz adatai bemenet leiras inputs schema",
   upload: "kep kepet kepek foto fenykep fajl feltoltes feltolt picture image photo",
   "webshop pages": "weboldal oldal szerkesztes honlap site page",
   "ads campaigns list": "hirdetes kampany google reklam campaign",
@@ -2130,13 +2143,15 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-HWUR62JI.js");
+    const { runAdsMcp } = await import("./ads-mcp-PUTLQK4E.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
 
 export {
   searchCommands,
+  SECRET_NAME,
+  distance,
   closest,
   commandNames,
   shellQuote,
@@ -2206,4 +2221,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-37HQXD6A.js.map
+//# sourceMappingURL=chunk-K5A7DSAT.js.map

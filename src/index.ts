@@ -35,6 +35,9 @@ import { registerOrdersCommands } from './commands/orders.js'
 import { registerStoresCommands } from './commands/stores.js'
 import { registerRestockCommands } from './commands/restock.js'
 import { registerWatchersCommands } from './commands/watchers.js'
+import { registerPackCommands } from './commands/pack.js'
+import { registerStockCommands } from './commands/stock.js'
+import { registerSecurityCommands } from './commands/security.js'
 import { registerIdeasCommands } from './commands/ideas.js'
 import { registerGoogleCommands } from './commands/google.js'
 import { registerFeedsCommands } from './commands/feeds.js'
@@ -57,6 +60,8 @@ import { registerSzamlazzhuCommands } from './commands/szamlazzhu.js'
 import { registerOneletrajzCommands } from './commands/oneletrajz.js'
 import { registerVaszonCommands } from './commands/vaszon.js'
 import { registerWebshopCommands } from './commands/webshop.js'
+import { registerToolCommand } from './commands/tool.js'
+import { registerDeployCommands } from './commands/deploy.js'
 import { registerMailTemplatesCommands } from './commands/mail-templates.js'
 import { registerUploadCommand } from './commands/upload.js'
 import { registerApiCommands } from './commands/api.js'
@@ -124,6 +129,9 @@ registerTodayCommands(program, sharedOpts)
 registerStoresCommands(program, sharedOpts)
 registerRestockCommands(program, sharedOpts)
 registerWatchersCommands(program, sharedOpts)
+registerPackCommands(program, sharedOpts)
+registerStockCommands(program, sharedOpts)
+registerSecurityCommands(program, sharedOpts)
 registerReturnsCommands(program, sharedOpts)
 registerIdeasCommands(program, client)
 registerFeedsCommands(program, client)
@@ -149,6 +157,8 @@ registerSzamlazzhuCommands(program, sharedOpts)
 registerOneletrajzCommands(program, sharedOpts)
 registerVaszonCommands(program, sharedOpts, manifest.version)
 registerWebshopCommands(program, sharedOpts)
+registerToolCommand(program, sharedOpts)
+registerDeployCommands(program, sharedOpts)
 registerMailTemplatesCommands(program, sharedOpts)
 registerUploadCommand(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
