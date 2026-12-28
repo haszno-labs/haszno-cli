@@ -427,7 +427,7 @@ A CLI automatikusan választja ki a módot a megadott credential alapján.
 ### 1. mód — Bolt-token (ügynök-hozzáférés, `haszno_` előtag)
 
 A bolt-tokenek `haszno_` előtaggal kezdődnek. Szinte minden parancs működik velük; a `read` token semmit nem módosíthat.
-Néhány régebbi parancshoz hagyományos kulcs kell, ezek `session_required` hibával azonnal megállnak, HTTP-hívás nélkül: javaslatok
+Néhány régebbi parancshoz hagyományos kulcs kell, ezek `session_required` hibával azonnal megállnak, HTTP-hívás nélkül. Ilyen például: javaslatok
 jóváhagyása, elutasítása és visszavonása (a tulajdonos dönt a https://haszno.com/app/jovahagyas oldalon), `products apply-prices`
 (helyette `price-plan` és `price-apply`), a szabályok és beállítások módosítása, feed-import. A legtöbbre a `haszno tool` ad másik
 utat: [mi működik bolti tokennel](https://docs.haszno.com/hu/cli.html#shop-token).
@@ -435,7 +435,7 @@ utat: [mi működik bolti tokennel](https://docs.haszno.com/hu/cli.html#shop-tok
 Bolt-tokent a Haszno webalkalmazásban lehet igényelni: **API-kulcsok**:
 - Hatókörök: `read`, módosításhoz `write`; a kulcs területekre is szűkíthető
 - Lejárat: 90 nap
-- Minden kulcsot ember hagy jóvá: a böngészőben a `haszno login` közben, vagy az API-kulcsok oldalon
+- Kulcsot a böngészőben a `haszno login` közben, az API-kulcsok oldalon, vagy e-mail-címmel és jelszóval (`haszno login --password`) hozhat létre
 
 A tokent az **ajánlott** környezeti változóval adja meg:
 

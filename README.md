@@ -335,7 +335,7 @@ The CLI selects its mode automatically based on the credential you provide.
 ### Mode 1 — Shop token (agent access, `haszno_` prefix)
 
 Shop tokens start with `haszno_`. Almost every command works with them; a `read` token cannot change anything.
-Some older commands need a legacy key and stop at once with `session_required`, without an HTTP call: approving, rejecting and
+Some older commands need a legacy key and stop at once with `session_required`, without an HTTP call. For example: approving, rejecting and
 rolling back proposals (the owner decides at https://haszno.com/app/jovahagyas), `products apply-prices` (use `price-plan` and
 `price-apply`), changing rules and settings, feed imports. For most of these `haszno tool` has another way:
 [what works with a shop token](https://docs.haszno.com/en/cli.html#shop-token).
@@ -343,7 +343,7 @@ rolling back proposals (the owner decides at https://haszno.com/app/jovahagyas),
 Shop tokens are issued in the Haszno web app → **API-kulcsok**:
 - Scopes: `read`, or `write` for changes; a key can also be limited to areas
 - Expiry: 90 days
-- A person approves every key: in the browser during `haszno login`, or on the API keys page
+- You create a key in the browser during `haszno login`, on the API keys page, or with your e-mail and password (`haszno login --password`)
 
 Set the token with the **preferred** env var:
 
