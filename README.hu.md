@@ -140,6 +140,55 @@ termék a beolvasás óta megváltozott a boltban. A `restock` tokennel nem tart
 A hosszú listát lapokban olvassa be. Ami így sem fér bele (nagyon hosszú lista vagy beszerzés), azt a kimenet kiírja, a `--json`
 pedig `"incomplete": true` mezőt ad; a `draft --yes --json` mindig `"created": true` választ ad, ha a piszkozatok létrejöttek.
 
+## A napi csomagolás
+
+```bash
+haszno pack                                     # csomagolásra váró rendelések, a legrégebbi elöl, kinél van nyitva, és mi készült el
+haszno pack labels                              # nyomtatásra váró címkék, a ma kinyomtatottak, és a címke nélküli rendelések
+haszno pack labels --print [--yes]              # legfeljebb 50 címke egy PDF-ben, kinyomtatottnak jelölve; kiírja a fájl címét
+haszno pack done 1201 1202 [--yes]              # becsomagolva; az `undo` visszateszi őket
+haszno pack close mpl [--yes]                   # napi zárás annál a futárnál, amelyik kéri (MPL); nem vonható vissza
+```
+
+A `done` és az `undo` az első oszlop azonosítóját kéri, nem a rendelésszámot. A rendelés állapota nem változik, és senki nem kap értesítést. A PDF-eket
+kulccsal nem lehet letölteni: a kiírt cím abban a böngészőben nyílik meg, ahol be vagy jelentkezve a Hasznóba. Minden írás `--yes` nélkül csak előnézet,
+egyszer megy el, és 1-es kilépési kóddal végződik, ha valami kimaradt. Ezek a parancsok címkét nem rendelnek és nem törölnek.
+
+## Leltár
+
+```bash
+haszno stock count 3 leltar.csv                 # soronként kód;darab: kiírja az eltéréseket, a bolt nem változik
+haszno stock count 3 --scan                     # vonalkódolvasóval: soronként egy kód, az ismételt kód eggyel több; vége: Ctrl+D
+haszno stock count 3                            # a megkezdett leltár (a kollégáiddal és a weboldallal közös) a bolthoz mérve
+haszno stock count 3 --yes --list-version <v>   # beírja a megszámolt darabokat a boltba; ezt a sort az előnézet írja ki
+```
+
+Csak WooCommerce-bolttal működik. Az elválasztó `;`, `,` vagy tabulátor; kettőnél több oszlopnál fejléc kell a kódhoz (`vonalkód`, `ean`, `cikkszám`) és a
+darabszámhoz (`darab`, `mennyiség`, `számolt`). Az azonos kódú sorok összeadódnak. A kódot a bolt **cikkszámai (SKU)** között keresi, ezért a vonalkód csak akkor
+található, ha a boltban az a cikkszám. Az ismeretlen vagy több termékhez tartozó kódot kiírja, és nem találgat (1-es kilépési kód). Amit nem számoltál meg, ahhoz
+nem nyúl. A megrendelt, de még a polcon álló darabot ne számold bele: azt a bolt már levonta.
+A beolvasásokat küldés előtt elmenti ezen a gépen (`~/.config/haszno/`), és semmit nem számol kétszer: bezárt terminál vagy megszakadt kapcsolat után a `--scan`
+onnan folytatja. Ami egy percnél később ér fel, és eltér a bolttól, azt újra meg kell számolni, mert közben fogyhatott belőle. A fájlban nincs időpont, ezért a számait
+mostaninak veszi. Visszavonás 24 órán belül: https://haszno.com/app/leltar.
+
+## Ismert sérülékenységek, CI-hez is
+
+```bash
+haszno security                                 # a figyelt oldalak és a nyitott hibáik
+haszno security plan 7                          # mi frissíthető a 7-es oldalon, és hogyan sikerült az utolsó javítás
+haszno security --fail-on high --site 7         # CI: magas vagy kritikus; `--fail-on critical`: csak kritikus
+```
+
+| Kilépési kód a `--fail-on` mellett | Jelentés |
+|---|---|
+| 0 | Minden oldalt beolvastunk és összevetettünk, és nincs nyitott ilyen hiba |
+| 3 | Van nyitott ilyen hiba |
+| 4 | Nem sikerült megnézni, vagy nem teljesen: nincs kapcsolat, elutasított kulcs, nem válaszoló vagy még össze nem vetett bolt, 3 napnál régebbi összevetés, ismeretlen súlyosságú hiba, túl hosszú válasz, nincs figyelt oldal. Ez sosem jelenti, hogy minden rendben |
+| 2 | Érvénytelen kapcsolóérték |
+
+Amelyik csomagról nincs sérülékenységi adat (fizetős bővítmény, saját csomag), az nem vethető össze: a kimenet kiírja a számukat, a kilépési kódot nem változtatják.
+Javítást a bejelentkezett tulajdonos indíthat: https://haszno.com/app/boltbiztonsag.
+
 ## Figyelők — mit találtak a napi átnézések
 
 ```bash
@@ -559,6 +608,7 @@ A régi `availableCommandGroups` és `blockedForShopToken` mezők kompatibilitá
 | 0 | Kész, előnézet, vagy a megerősítő kérdésre adott „nem” |
 | 1 | API-hiba, nincs kapcsolat (`network_error`), nem JSON a válasz (`invalid_response`), nincs bejelentkezés (`unauthenticated`) vagy nem megfelelő fajtájú a kulcs (`shop_token_required`, `session_required`), `--yes` nélküli írás terminál nélkül, amikor nincs kit megkérdezni (`confirmation_required`; néhány régebbi parancsnál 2), a tulajdonosra váró írás (`approval_pending`), vagy értelmezhetetlen parancssor (ismeretlen parancs vagy kapcsoló, hiányzó kötelező argumentum) |
 | 2 | A parancs nem fogadja el a megadott értéket (`invalid_input`); semmi nem ment el |
+| 3, 4 | Csak a `haszno security --fail-on` parancsnál: van nyitott ilyen hiba; nem sikerült megnézni |
 
 Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25000`, nem `25.000` vagy `25 000 Ft`.
 
@@ -597,6 +647,10 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno stores texts bulk preview\|save\|status\|undo` | bolt-token (write, a status: read) | Akár 50 termék szövegei; csak `--yes` kapcsolóval ment |
 | `haszno restock`, `haszno restock orders` | bolt-token | Mit rendelj utána; beszerzések |
 | `haszno restock draft <id[=db]...>` | bolt-token (write) | Beszerzési piszkozat; `--yes` nélkül csak előnézet |
+| `haszno pack [list\|labels]` | bolt-token | Csomagolandó rendelések; a nap csomagcímkéi |
+| `haszno pack labels --print`, `haszno pack done\|undo\|close` | bolt-token (`--yes` mellett írási) | Címkék egy PDF-ben, becsomagolva, napi zárás; `--yes` nélkül előnézet |
+| `haszno stock count <storeId> [fájl]` | bolt-token (írási) | Leltár fájlból vagy `--scan`; a boltba csak `--yes` mellett ír |
+| `haszno security`, `haszno security plan <oldal>` | bolt-token | Ismert sérülékenységek; CI-hez `--fail-on` |
 | `haszno watchers` | bolt-token | Mit találtak a figyelők, melyik van bekapcsolva, és a költségek |
 | `haszno watchers on\|off\|costs\|dismiss` | bolt-token (write) | Beállítások és „most nem”; `--yes` nélkül csak előnézet |
 | `haszno watchers run` | bolt-token (write) | Átnézés most |

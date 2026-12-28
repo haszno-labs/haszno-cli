@@ -8,6 +8,7 @@ const examples = [
   { command: 'haszno today', description: 'Mi a teendőd ma az összes boltodban?' },
   { command: 'haszno stores', description: 'Nézd meg egyben, hogy mennek a bekötött webshopjaid.' },
   { command: 'haszno restock', description: 'Mi fogy ki, és mennyit érdemes utánrendelni?' },
+  { command: 'haszno pack', description: 'Mit kell ma becsomagolni, és melyik címke vár nyomtatásra?' },
   { command: 'haszno watchers', description: 'Mit találtak a figyelők: drágulás, veszteséges hirdetés, elakadt csomag?' },
   { command: 'haszno capabilities késik a rendelés', description: 'Keress parancsot a saját szavaiddal (kapcsolat nélkül is).' },
   { command: 'haszno products list --json', description: 'Listázd a saját bolt termékeit.' },

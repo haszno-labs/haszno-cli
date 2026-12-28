@@ -34,6 +34,7 @@ describe('command search', () => {
     ['visszaküldések', 'returns'], ['vevői vélemények', 'reviews'], ['tömeges termékleírás', 'stores texts bulk preview'],
     ['figyelők', 'watchers'], ['figyelő kikapcsolása', 'watchers off'], ['levélsablonjaim', 'mail-templates list'], ['webshop dizájnok', 'webshop designs'],
     ['kép feltöltése', 'upload'], ['saját sablonjaim', 'webshop templates list'], ['saját html dizájn feltöltése', 'webshop own-designs upload'],
+    ['leltár', 'stock count'], ['mit kell becsomagolni', 'pack list'], ['csomagcímkék nyomtatása', 'pack labels'], ['sérülékeny bővítmények', 'security list'],
   ])('%s → %s', (query, path) => {
     expect(searchCommands(root, query)[0]?.path).toBe(path)
   })
