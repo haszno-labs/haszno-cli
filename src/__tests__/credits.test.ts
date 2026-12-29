@@ -54,7 +54,7 @@ describe('haszno credits', () => {
 
   it.each(['20000', '20_000', '20 000'])('tightens directly for %s', async (amount) => {
     const { calls, out } = await run(['limit', 'set', 'blue:voice', amount, '--json'], saved())
-    expect(calls).toEqual([{ method: 'POST', path: route, body: { part: 'blue:voice', credits: 20000, userId: null, period: 'month', stop: true } }])
+    expect(calls).toEqual([{ method: 'POST', path: route, body: { part: 'blue:voice', credits: 20000, userId: null, period: 'month' } }])
     expect(JSON.parse(out).changed).toBe(true)
   })
 
@@ -97,6 +97,12 @@ describe('haszno credits', () => {
     const { calls, out } = await run(['limit', 'set', 'blue', '20\u00a0000'], Response.json({ changed: true, limits: [{ credits: 20000, period: 'month' }] }))
     expect(calls[0].body.credits).toBe(20000)
     expect(out).toContain('mentve: havi 20')
+  })
+
+  it('says whether the limit stops only when asked to', async () => {
+    expect((await run(['limit', 'set', 'blue', '5', '--stop'], saved())).calls[0].body.stop).toBe(true)
+    expect((await run(['limit', 'off', 'blue'], saved())).calls[0].body).toEqual({ part: 'blue', userId: null, period: 'month', credits: 0 })
+    expect(await run(['limit', 'set', 'blue', '5', '--stop', '--watch'])).toMatchObject({ calls: [], exit: 2 })
   })
 
   it('uses the setting forms and sends zero for off', async () => {

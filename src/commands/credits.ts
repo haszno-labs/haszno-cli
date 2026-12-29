@@ -67,7 +67,7 @@ function overview(data: Overview): string[] {
   return lines
 }
 
-interface Options { per?: string; person?: string; watch?: boolean }
+interface Options { per?: string; person?: string; watch?: boolean; stop?: boolean }
 interface Saved { changed: boolean; limits?: { credits: number; period: 'day' | 'month' }[] }
 interface Approval { pending: boolean; approvalUrl?: string | null; actionId?: number; status?: string }
 
@@ -158,7 +158,8 @@ export function registerCreditsCommands(program: Command, opts: HttpOptions): vo
     }
     const setting = part === 'agents' ? 'agentDailyCap' as const : part === 'paid' ? 'dailyPaidCap' as const : undefined
     if (o.per !== undefined && o.per !== 'day' && o.per !== 'month') return invalid('A --per értéke day vagy month lehet.')
-    if (setting && (o.per === 'month' || o.person !== undefined || o.watch)) return invalid('Az agents és a paid csak napi korlát lehet, --person és --watch nélkül.')
+    if (setting && (o.per === 'month' || o.person !== undefined || o.watch || o.stop)) return invalid('Az agents és a paid csak napi korlát lehet, --person, --watch és --stop nélkül.')
+    if (o.watch && o.stop) return invalid('A --watch és a --stop közül csak az egyik adható meg.')
     if (o.person !== undefined && !o.person.trim()) return invalid('A --person után adj meg azonosítót vagy nevet.')
     const submit = async () => {
       const target: Target = setting ? { setting } : {
@@ -168,7 +169,7 @@ export function registerCreditsCommands(program: Command, opts: HttpOptions): vo
         await assertExists(target, opts)
         return queue({ action: 'remove', ...target }, opts)
       }
-      return save({ ...target, credits: Number(amount.replace(/[ _]/g, '')), ...(!setting && { stop: !o.watch }) }, opts)
+      return save({ ...target, credits: Number(amount.replace(/[ _]/g, '')), ...(!setting && (o.watch || o.stop) && { stop: !o.watch }) }, opts)
     }
     await answer(cmd, opts, () => submit().catch(serverError), resultLines)
   }
@@ -176,6 +177,7 @@ export function registerCreditsCommands(program: Command, opts: HttpOptions): vo
   command('set', 'Kreditkorlát beállítása. A szigorítás azonnali, az enyhítéshez tulajdonosi jóváhagyás kell.')
     .argument('<credits...>', 'egész szám, például 20 000')
     .option('--watch', 'csak figyelmeztessen, ne állítsa le a költést')
+    .option('--stop', 'álljon le, ha betelt (új korlátnál ez az alap, a meglévő enélkül marad, amilyen)')
     .action((part: string, amount: string[], o: Options, cmd: Command) => change(cmd, part, amount.join(' ').replace(/[\u00a0\u202f]/g, ' '), o))
   command('remove', 'Kreditkorlát törlésének kérése a tulajdonostól')
     .action((part: string, o: Options, cmd: Command) => change(cmd, part, null, o))

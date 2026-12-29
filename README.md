@@ -260,7 +260,7 @@ exit code. A repair is started by the signed-in owner: https://haszno.com/app/bo
 Run `haszno credits limits` to see process IDs, monthly usage, limits and reset times. Add `--json` to any command.
 Changes require `billing.manage`. Tightening takes effect immediately. For increases, switching to warning only or removing a limit, give the owner the printed approval link. The change stays pending until approved.
 
-Limits default to a month. Use `--per day` for a daily limit and `--watch` to warn without stopping spending.
+Limits default to a month. Use `--per day` for a daily limit and `--watch` to warn without stopping spending or `--stop` to stop it. Without either, an existing limit keeps its way and a new one stops.
 Use `--person` with an ID or a unique name. Omit it for everyone.
 `all` covers all credits. `agents` and `paid` are shop-wide daily caps. `off` sets zero.
 

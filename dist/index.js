@@ -4107,7 +4107,8 @@ function registerCreditsCommands(program2, opts) {
     }
     const setting = part === "agents" ? "agentDailyCap" : part === "paid" ? "dailyPaidCap" : void 0;
     if (o.per !== void 0 && o.per !== "day" && o.per !== "month") return invalid2("A --per \xE9rt\xE9ke day vagy month lehet.");
-    if (setting && (o.per === "month" || o.person !== void 0 || o.watch)) return invalid2("Az agents \xE9s a paid csak napi korl\xE1t lehet, --person \xE9s --watch n\xE9lk\xFCl.");
+    if (setting && (o.per === "month" || o.person !== void 0 || o.watch || o.stop)) return invalid2("Az agents \xE9s a paid csak napi korl\xE1t lehet, --person, --watch \xE9s --stop n\xE9lk\xFCl.");
+    if (o.watch && o.stop) return invalid2("A --watch \xE9s a --stop k\xF6z\xFCl csak az egyik adhat\xF3 meg.");
     if (o.person !== void 0 && !o.person.trim()) return invalid2("A --person ut\xE1n adj meg azonos\xEDt\xF3t vagy nevet.");
     const submit = async () => {
       const target2 = setting ? { setting } : {
@@ -4119,11 +4120,11 @@ function registerCreditsCommands(program2, opts) {
         await assertExists(target2, opts);
         return queue({ action: "remove", ...target2 }, opts);
       }
-      return save({ ...target2, credits: Number(amount2.replace(/[ _]/g, "")), ...!setting && { stop: !o.watch } }, opts);
+      return save({ ...target2, credits: Number(amount2.replace(/[ _]/g, "")), ...!setting && (o.watch || o.stop) && { stop: !o.watch } }, opts);
     };
     await answer(cmd, opts, () => submit().catch(serverError), resultLines2);
   }
-  command("set", "Kreditkorl\xE1t be\xE1ll\xEDt\xE1sa. A szigor\xEDt\xE1s azonnali, az enyh\xEDt\xE9shez tulajdonosi j\xF3v\xE1hagy\xE1s kell.").argument("<credits...>", "eg\xE9sz sz\xE1m, p\xE9ld\xE1ul 20 000").option("--watch", "csak figyelmeztessen, ne \xE1ll\xEDtsa le a k\xF6lt\xE9st").action((part, amount2, o, cmd) => change2(cmd, part, amount2.join(" ").replace(/[\u00a0\u202f]/g, " "), o));
+  command("set", "Kreditkorl\xE1t be\xE1ll\xEDt\xE1sa. A szigor\xEDt\xE1s azonnali, az enyh\xEDt\xE9shez tulajdonosi j\xF3v\xE1hagy\xE1s kell.").argument("<credits...>", "eg\xE9sz sz\xE1m, p\xE9ld\xE1ul 20 000").option("--watch", "csak figyelmeztessen, ne \xE1ll\xEDtsa le a k\xF6lt\xE9st").option("--stop", "\xE1lljon le, ha betelt (\xFAj korl\xE1tn\xE1l ez az alap, a megl\xE9v\u0151 en\xE9lk\xFCl marad, amilyen)").action((part, amount2, o, cmd) => change2(cmd, part, amount2.join(" ").replace(/[\u00a0\u202f]/g, " "), o));
   command("remove", "Kreditkorl\xE1t t\xF6rl\xE9s\xE9nek k\xE9r\xE9se a tulajdonost\xF3l").action((part, o, cmd) => change2(cmd, part, null, o));
   command("off", "K\xF6lt\xE9s le\xE1ll\xEDt\xE1sa nulla kredites korl\xE1ttal").action((part, o, cmd) => change2(cmd, part, "0", o));
 }
