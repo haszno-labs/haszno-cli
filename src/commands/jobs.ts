@@ -215,12 +215,15 @@ const PERIODS: Record<string, string> = { ora: 'óra', nap: 'nap', ho: 'hó', ev
 
 function jobLines(job: BoardJob, chance?: JobChance): string {
   const { min, max, currency, period } = job.salary ?? {}
-  const pay = [...new Set([min, max].filter((n): n is number => n != null))].map((n) => n.toLocaleString('hu-HU')).join('–')
+  const amount = (n: number) => n.toLocaleString('hu-HU')
+  const pay = min != null && max != null
+    ? (min === max ? amount(min) : `${amount(min)}–${amount(max)}`)
+    : min != null ? `legalább ${amount(min)}` : max != null ? `legfeljebb ${amount(max)}` : ''
   const facts = [
     said(job.company),
     `${said(job.location.text ?? job.location.countries.join(', '))}${job.distanceKm != null ? ` (${job.distanceKm} km)` : ''}`,
     job.location.remote ? 'távmunka' : '',
-    pay ? `${pay} ${currency}${period ? ` / ${PERIODS[period] ?? period}` : ''}` : '',
+    pay ? `${pay} ${said(currency ?? '')}${period ? ` / ${PERIODS[period] ?? said(period)}` : ''}` : '',
     `megbízhatóság ${job.trust.score}/100`,
   ].filter(Boolean)
   return `  #${job.id}  ${said(job.title)}${chance ? `  — illik: ${chance.score}/100 (${LEVELS[chance.level] ?? chance.level})` : ''}\n`
@@ -245,13 +248,15 @@ function searchCommand(params: Record<string, string>): string | null {
   return words.join(' ')
 }
 
+const NO_CV = 'Ehhez önéletrajz vagy készségek kellenek a profilodban: https://haszno.com/oneletrajzom (vagy: haszno oneletrajz set --help)\n'
+
 /** A server from before these two routes takes „best” for a job id, and has nothing at /chance. */
 function notServedYet(err: unknown): never {
   if (err instanceof HasznoApiError && (err.status === 404 ? !/^(?:Állás nem található|Job not found)/.test(err.message) : err.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(err.message))) {
     failCli('A Haszno szervere ezt a parancsot még nem ismeri. Addig: haszno jobs search\n', 1)
   }
   if (err instanceof HasznoApiError && err.code === 'no_cv') {
-    failCli('Ehhez önéletrajz vagy készségek kellenek a profilodban: https://haszno.com/oneletrajzom (vagy: haszno oneletrajz set --help)\n', 1)
+    failCli(NO_CV, 1)
   }
   return handleError(err)
 }
@@ -285,6 +290,7 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
           printJson(r)
           return
         }
+        if (params.place && !r.understood) process.stderr.write('A Haszno szervere a települést még nem tudja szűrni: ezek az állások bárhol lehetnek.\n')
         if (r.understood) process.stdout.write(`Keresés: ${r.understood.q ?? 'minden állás'} · ${r.understood.place} és ${r.understood.km} km-es környéke\n`)
         process.stdout.write(r.total ? `${r.total} állás\n\n` : 'Nincs találat.\n')
         for (const job of r.items) process.stdout.write(jobLines(job))
@@ -305,7 +311,7 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
           printJson(r)
           return
         }
-        if (!r.items.length) process.stdout.write('Nincs az önéletrajzodhoz illő állás ezekkel a szűrőkkel.\n')
+        if (!r.items.length) process.stdout.write(r.hasCv === false ? NO_CV : 'Nincs az önéletrajzodhoz illő állás ezekkel a szűrőkkel.\n')
         for (const { chance, ...job } of r.items) process.stdout.write(jobLines(job, chance))
         if (r.items.length) process.stdout.write(`\n${CHANCE_NOTE}Részletek: haszno jobs chance <id>\n`)
       } catch (err) {

@@ -19,7 +19,9 @@ function setup(routes: Record<string, unknown>) {
     calls.push({ url: u, method, body: init?.body ? JSON.parse(init.body as string) : undefined })
     const key = `${method} ${u}`
     if (!(key in routes)) return new Response(JSON.stringify({ error: 'nincs' }), { status: 404 })
-    return new Response(JSON.stringify(routes[key]), { status: 200 })
+    const route = routes[key]
+    const { status, body } = typeof route === 'function' ? (route as () => { status: number; body: unknown })() : { status: 200, body: route }
+    return new Response(JSON.stringify(body), { status })
   }) as unknown as typeof fetch
   const sc = createShopClient({ baseUrl: BASE, apiKey: TOKEN, fetch: fn, readConfig: () => ({}) })
   const prog = new Command().name('haszno').option('--json').exitOverride()
@@ -264,5 +266,24 @@ describe('haszno jobs search / best / chance', () => {
     const r = await run({}, 'chance', '7')
     expect(r.failed).toBe(true)
     expect(r.err).toContain('még nem ismeri')
+  })
+  it('tells a missing job, a missing CV and an old server apart', async () => {
+    const said = async (status: number, body: unknown, ...args: string[]) => {
+      const path = args[0] === 'best' ? '/best?limit=10' : '/7/chance'
+      const r = await run({ [`GET /api/v1/shop/agent/jobs${path}`]: () => ({ status, body }) }, ...args)
+      expect(r.failed).toBe(true)
+      return r.err
+    }
+    const gone = await said(404, { error: 'Állás nem található.' }, 'chance', '7')
+    expect(gone).toContain('Állás nem található')
+    expect(gone).not.toContain('még nem ismeri')
+    expect(await said(400, { error: 'Érvénytelen állás.' }, 'best')).toContain('még nem ismeri')
+    expect(await said(409, { error: 'x', code: 'no_cv' }, 'best')).toContain('haszno.com/oneletrajzom')
+  })
+
+  it('says when the server did not use the town', async () => {
+    const r = await run({ 'GET /api/v1/shop/agent/jobs?place=Gyula&pageSize=10': { items: [job()], total: 1, page: 1 } }, 'search', '--place', 'Gyula')
+    expect(r.err).toContain('bárhol lehetnek')
+    expect(r.out).toContain('legalább 400')
   })
 })
