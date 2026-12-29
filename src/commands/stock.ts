@@ -27,7 +27,7 @@ import { resolveConnection } from '../client/config.js'
 import { CodedError, HasznoApiError, NetworkError } from '../client/error.js'
 import { get, post, type HttpOptions } from '../client/http.js'
 import { parseWhole } from '../client/numbers.js'
-import { type LeftOut, type Lot, type LotItem, ScanJournal } from '../client/scan-journal.js'
+import type { LeftOut, Lot, LotItem, ScanJournal } from '../client/scan-journal.js'
 import { parseStockFile } from '../client/stock-file.js'
 import { clean, cut, printJson, printLines, requireLogin, table, wantsJson, whole } from '../client/text.js'
 import { localDateTime, localTimeOf } from '../client/time.js'
@@ -204,6 +204,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
 
   async function withoutPendingScans<T>(storeId: number, work: () => Promise<T>): Promise<T> {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig)
+    const { ScanJournal } = await import('../client/scan-journal.js')
     const journal = ScanJournal.open(baseUrl, storeId, true)
     try {
       if (journal.waiting) throw new CodedError(`Előbb fejezd be a beolvasást: ${countCommand(storeId)} --scan`, 'scan_pending')
@@ -213,6 +214,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
 
   async function scan(storeId: number, open: Count | null): Promise<LeftOut[]> {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig)
+    const { ScanJournal } = await import('../client/scan-journal.js')
     const journal = ScanJournal.open(baseUrl, storeId)
     const goOn = countCommand(storeId) + ' --scan'
     const interrupted = () => {
