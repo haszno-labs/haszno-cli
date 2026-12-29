@@ -1174,7 +1174,7 @@ function registerTodayCommands(program2, opts) {
 function registerOperations(program2, client2, opts, profile2) {
   const shop = isShopToken(resolveConnection(opts).apiKey);
   const json = () => Boolean(program2.opts().json);
-  const line = (s) => console.log(truncate(sanitize(s), process.stdout.columns || 120));
+  const line = (s) => console.log(sanitize(s));
   const profiles = program2.command("profiles").alias("profile").description("Saved logins: use --profile NAME login to create one");
   function list2() {
     const names3 = existsSync(profilesDir) ? readdirSync(profilesDir, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== "default" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(d.name)).map((d) => d.name).filter((name) => {
@@ -1644,7 +1644,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
       changes,
       receipt,
       rollback,
-      ...plan.kind === "prices" && { undoOf: plan.preview.undoOf, skipped: plan.preview.skipped },
+      ...plan.kind === "prices" && { operationId: plan.preview.operationId, undoOf: plan.preview.undoOf, skipped: plan.preview.skipped },
       ...plan.kind === "proposals" && { approval: "IDs only, not price-locked. Requires --accept-current and --yes." }
     }, program2.opts().json ? 0 : 2));
   }
@@ -1680,12 +1680,13 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
       if (!plan) throw new Error("Plan not found in this profile and connection.");
       const applied = load(id, "applied") || plan.kind === "prices" && load(id, "reconciled");
       const rollback = load(id, "undone");
-      const status = rollback ? rollback.rolledBack === applied.applied ? "undone" : "undo_incomplete" : load(id, "undoing") ? "undo_unknown" : applied && plan.kind === "proposals" && applied.applied !== plan.changes.length ? "apply_incomplete" : applied ? "applied" : load(id, "applying") ? "apply_unknown" : "preview";
+      const status = rollback ? rollback.rolledBack === applied.applied ? "undone" : "undo_incomplete" : load(id, "undoing") ? "undo_unknown" : applied && plan.kind === "proposals" && (!applied.batchId || applied.applied !== plan.changes.length) ? "apply_incomplete" : applied ? "applied" : load(id, "applying") ? "apply_unknown" : "preview";
       if (verb === "diff" || dryRun) return show3(id, plan, status);
       if (verb === "resume" || resume) {
         if (plan.kind === "prices") {
           const live = await client2.products.pricePlanStatus(plan.preview.operationId);
           if (!matches(live, plan.preview) || !["preview", "applied", "expired"].includes(live.status)) throw new Error("Price plan mismatch.");
+          if (applied && live.status !== "applied") throw new Error("Price plan status conflicts with local receipt.");
           if (live.status === "applied" && !applied) {
             try {
               save(id, "reconciled", true);
@@ -1701,9 +1702,12 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
       if (verb === "undo" && plan.kind === "prices") {
         if (status !== "applied") throw new Error("Only applied prices can be reversed. Check resume first.");
         const source = plan.preview;
+        const live = await client2.products.pricePlanStatus(source.operationId);
+        if (live.status !== "applied" || !matches(live, source)) throw new Error("Price plan status conflicts with local receipt.");
         const reversal = await client2.products.previewPrices({ undoOf: source.operationId });
         priceOperationId(reversal.operationId);
-        if (reversal.status !== "preview" || reversal.shopId !== source.shopId || reversal.undoOf !== source.operationId || reversal.operationId === source.operationId || !(Date.parse(reversal.expiresAt) > Date.now()) || !Array.isArray(reversal.changes) || new Set(reversal.changes.map((c) => c.productId)).size !== reversal.changes.length || !reversal.changes.every((c) => source.changes.some((p) => p.productId === c.productId && p.newPriceGross === c.oldPriceGross && p.oldPriceGross === c.newPriceGross))) throw new Error("Invalid reversal preview.");
+        const covered = [...reversal.changes, ...reversal.skipped ?? []].map((c) => c.productId);
+        if (reversal.status !== "preview" || reversal.shopId !== source.shopId || reversal.undoOf !== source.operationId || covered.length !== source.changes.length || !source.changes.every((c) => covered.includes(c.productId)) || reversal.operationId === source.operationId || !(Date.parse(reversal.expiresAt) > Date.now()) || !Array.isArray(reversal.changes) || new Set(reversal.changes.map((c) => c.productId)).size !== reversal.changes.length || !reversal.changes.every((c) => source.changes.some((p) => p.productId === c.productId && p.newPriceGross === c.oldPriceGross && p.oldPriceGross === c.newPriceGross))) throw new Error("Invalid reversal preview.");
         if (!reversal.changes.length) return console.log(terminalJson({ status: "nothing_to_reverse", skipped: reversal.skipped }));
         const next = randomUUID2();
         const undo = { kind: "prices", preview: reversal };
@@ -1748,7 +1752,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
           throw new Error("Approval returned but local storage failed. Do not retry.");
         }
         if (result.applied !== ids2.length) throw new Error("Incomplete approval. Check resume for the batch receipt.");
-        if (!result.batchId?.trim()) process.stderr.write("No rollback batch returned. Undo unavailable.\n");
+        if (!result.batchId?.trim()) throw new Error("Approval recorded without rollback ID. Undo unavailable; do not retry.");
       }
       show3(id, plan, "applied");
     });
@@ -1822,8 +1826,7 @@ function filterOutput(text, fields, warn, compact = false) {
     return text;
   }
   const { value, missing, available } = fields.length ? pickFields(data, fields) : { value: data, missing: [], available: [] };
-  if (missing.length) warn(`Figyelmeztet\xE9s: nincs ilyen mez\u0151 a v\xE1laszban: ${missing.join(", ")}. El\xE9rhet\u0151 mez\u0151k: ${available.join(", ")}
-`);
+  if (missing.length) warn(sanitize(`Figyelmeztet\xE9s: nincs ilyen mez\u0151 a v\xE1laszban: ${missing.join(", ")}. El\xE9rhet\u0151 mez\u0151k: ${available.join(", ")}`) + "\n");
   return terminalJson(value, !compact && text.trim().includes("\n") ? 2 : 0) + (text.endsWith("\n") ? "\n" : "");
 }
 function filterStdout(fields, stdout = process.stdout, compact = false) {
@@ -4725,7 +4728,8 @@ function registerStockCommands(program2, opts) {
   async function scan(storeId, open) {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig);
     const journal = ScanJournal.open(baseUrl, storeId);
-    const goOn = `haszno stock count ${storeId} --scan`;
+    const profile2 = program2.opts().profile ?? process.env.HASZNO_PROFILE;
+    const goOn = `haszno${profile2 ? " --profile " + profile2 : ""} stock count ${storeId} --scan`;
     const interrupted = () => {
       const n2 = journal.waiting;
       journal.close(false);
@@ -15265,15 +15269,15 @@ function runNpm(prefix, args, timeout) {
     throw new Error(`Az npm friss\xEDt\xE9si m\u0171velet nem siker\xFClt (${detail}). A figyel\u0151 k\xE9s\u0151bb \xFAjra ellen\u0151rzi.`);
   }
 }
-async function checkForUpdate(version, run2, getDigest) {
-  const latest = JSON.parse(run2(["view", packageName + "@latest", "version", "--json"], 4e4));
+async function checkForUpdate(version, run2, getDigest, component = packageName) {
+  const latest = JSON.parse(run2(["view", component + "@latest", "version", "--json"], 4e4));
   if (!newerStableVersion(version, latest)) return null;
   const expected = (await getDigest(latest)).trim();
   if (!/^[a-f0-9]{128}$/.test(expected)) throw new Error("Hi\xE1nyzik a k\xE9zbes\xEDtett kiad\xE1s \xE9rv\xE9nyes SHA-512 ellen\u0151rz\u0151\xF6sszege.");
   const stage = mkdtempSync(join12(tmpdir(), "haszno-cli-update-"));
   try {
-    run2(["pack", packageName + "@" + latest, "--pack-destination", stage], 6e4);
-    const archive = join12(stage, `haszno-cli-${latest}.tgz`);
+    run2(["pack", component + "@" + latest, "--pack-destination", stage], 6e4);
+    const archive = join12(stage, `haszno-${component.split("/")[1]}-${latest}.tgz`);
     const actual = createHash2("sha512").update(readFileSync21(archive)).digest("hex");
     if (actual !== expected) throw new Error("A let\xF6lt\xF6tt csomag SHA-512 ellen\u0151rz\u0151\xF6sszege elt\xE9r a hivatalos kiad\xE1st\xF3l.");
     run2(["install", archive], 9e4);
@@ -15282,23 +15286,22 @@ async function checkForUpdate(version, run2, getDigest) {
     rmSync3(stage, { recursive: true, force: true });
   }
 }
-async function officialDigest(version) {
-  const response = await fetch(`${releaseBase}v${version}/npm-sha512.txt`, { signal: AbortSignal.timeout(15e3) });
+async function officialDigest(version, base = releaseBase) {
+  const response = await fetch(`${base}v${version}/npm-sha512.txt`, { signal: AbortSignal.timeout(15e3) });
   if (!response.ok) throw new Error(`A GitHub-kiad\xE1s ellen\u0151rz\u0151\xF6sszege nem el\xE9rhet\u0151 (HTTP ${response.status}); nincs telep\xEDt\xE9s.`);
   return response.text();
 }
 function systemctl(...args) {
   execFileSync2("systemctl", ["--user", ...args], { timeout: 15e3, stdio: "inherit" });
 }
-function updateMcp(prefix, install, run2) {
+async function updateMcp(prefix, install, run2) {
   const dir = join12(prefix, "lib/node_modules/@haszno/mcp");
   if (!existsSync6(dir) || realpathSync3(dir) !== dir || statSync7(dir).uid !== process.getuid?.()) return null;
   const { name, version } = JSON.parse(readFileSync21(join12(dir, "package.json"), "utf8"));
   if (name !== "@haszno/mcp" || typeof version !== "string" || !stableVersion.test(version)) return null;
-  const latest = JSON.parse(run2(["view", "@haszno/mcp@latest", "version", "--json"], 4e4));
+  const latest = install ? await checkForUpdate(version, run2, (v) => officialDigest(v, "https://github.com/haszno-labs/haszno-mcp/releases/download/"), "@haszno/mcp") : JSON.parse(run2(["view", "@haszno/mcp@latest", "version", "--json"], 4e4));
   const available = newerStableVersion(version, latest) ? latest : null;
   if (install && available) {
-    run2(["install", "@haszno/mcp@" + available], 9e4);
     if (JSON.parse(readFileSync21(join12(dir, "package.json"), "utf8")).version !== available) throw new Error("MCP update not confirmed.");
   }
   return { version, available, installed: Boolean(install && available) };
@@ -15332,7 +15335,7 @@ function registerUpdateCommands(program2) {
     const run2 = (args, timeout) => runNpm(prefix, args, timeout);
     const latest = yes ? await checkForUpdate(version, run2, officialDigest) : JSON.parse(run2(["view", packageName + "@latest", "version", "--json"], 4e4));
     const available = newerStableVersion(version, latest) ? latest : null;
-    const mcp = updateMcp(prefix, Boolean(yes), run2);
+    const mcp = await updateMcp(prefix, Boolean(yes), run2);
     const skill = updateSkill(Boolean(yes));
     const result = { packageName, version, available, installed: Boolean(yes && available), mcp, skill };
     console.log(JSON.stringify(result, null, program2.opts().json ? 0 : 2));
@@ -17620,7 +17623,7 @@ try {
 } catch (error) {
   failCli(error, 2);
 }
-if (profile !== "default" && (argvFlag("--api-key") || process.env.HASZNO_API_TOKEN || process.env.HASZNO_API_KEY || process.env.HASZNO_BASIC || process.env.ARFUTAR_API_KEY || process.env.ARFUTAR_BASIC)) {
+if (profile !== "default" && (argvFlag("--admin-token") !== void 0 || process.env.HASZNO_ADMIN_TOKEN || argvFlag("--api-key") !== void 0 || process.env.HASZNO_API_TOKEN || process.env.HASZNO_API_KEY || process.env.HASZNO_BASIC || process.env.ARFUTAR_API_KEY || process.env.ARFUTAR_BASIC)) {
   failCli("Named profiles require a saved login. Remove API credential overrides first.", 2);
 }
 await expandSecretFlag(process.argv);
