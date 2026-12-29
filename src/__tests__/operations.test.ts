@@ -97,6 +97,8 @@ it('rejects unknown plan kinds and receipts from a different plan', async () => 
   const { id } = await run('plan proposals --ids 7')
   const dir = dirs.at(-1)!
   const base = join(dir, readdirSync(dir)[0], id)
+  writeFileSync(base + '.applied', 'null')
+  await expect(run('apply ' + id + ' --yes --accept-current')).rejects.toThrow('receipt')
   writeFileSync(base + '.applied', JSON.stringify({ planId: 'other', batchId: 'batch', applied: 1 }))
   await expect(run('undo ' + id + ' --yes')).rejects.toThrow('receipt')
   expect(proposals.rollback).not.toHaveBeenCalled()

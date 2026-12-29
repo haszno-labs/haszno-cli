@@ -17,11 +17,11 @@ function matches(a: RecommendedPricePlan, b: RecommendedPricePlan) {
     a.undoOf === b.undoOf && isDeepStrictEqual(a.changes, b.changes) && isDeepStrictEqual(a.skipped, b.skipped)
 }
 
-function validPreview(preview: RecommendedPricePlan, ids?: number[]) {
+function validPreview(preview: RecommendedPricePlan, ids?: number[], allowAllSkipped = false) {
   const skipped = preview?.skipped ?? []
   if (preview?.status !== 'preview' || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 ||
       typeof preview.expiresAt !== 'string' || !Number.isFinite(Date.parse(preview.expiresAt)) ||
-      !Array.isArray(preview.changes) || !preview.changes.length || !Array.isArray(skipped) ||
+      !Array.isArray(preview.changes) || (!allowAllSkipped && !preview.changes.length) || !Array.isArray(skipped) ||
       skipped.some(c => typeof c?.reason !== 'string' || !c.reason.trim()) ||
       preview.changes.some(c => !Number.isFinite(c?.oldPriceGross) || !Number.isFinite(c?.newPriceGross) ||
         c.oldPriceGross < 0 || c.newPriceGross < 0)) return false
@@ -137,7 +137,8 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
     cmd.action(async (id: string, { yes, acceptCurrent, dryRun, resume, recover }) => {
       const plan: Plan = load(id, 'json')
       if (!plan) throw new Error('Plan not found in this profile and connection.')
-      const applied = load(id, 'applied') ?? (plan.kind === 'prices' ? load(id, 'reconciled') : undefined)
+      const saved = load(id, 'applied')
+      const applied = saved === undefined && plan.kind === 'prices' ? load(id, 'reconciled') : saved
       const rollback = load(id, 'undone')
       if (plan.kind === 'prices') {
         if (!isShopToken(connection.apiKey) || !validPreview(plan.preview) ||
@@ -163,7 +164,7 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         })
         if ((applied !== undefined && !receipt.safeParse(applied).success) ||
             (rollback !== undefined && (!applied || !z.strictObject({
-              rolledBack: z.int().min(0).max(applied.applied),
+              planId: z.literal(id), batchId: z.literal(applied.batchId), rolledBack: z.int().min(0).max(applied.applied),
             }).safeParse(rollback).success))) throw new Error('Invalid proposal receipt.')
       }
       const status = rollback ? (rollback.rolledBack === applied.applied ? 'undone' : 'undo_incomplete')
@@ -193,11 +194,9 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         if (live.status !== 'applied' || !matches(live, source)) throw new Error('Price plan status conflicts with local receipt.')
         const reversal = await client.products.previewPrices({ undoOf: source.operationId })
         priceOperationId(reversal.operationId)
-        const covered = [...reversal.changes, ...(reversal.skipped ?? [])].map(c => c.productId)
-        if (reversal.status !== 'preview' || reversal.shopId !== source.shopId || reversal.undoOf !== source.operationId ||
-            covered.length !== source.changes.length || !source.changes.every(c => covered.includes(c.productId)) ||
+        if (!validPreview(reversal, source.changes.map(c => c.productId), true) ||
+            reversal.shopId !== source.shopId || reversal.undoOf !== source.operationId ||
             reversal.operationId === source.operationId || !(Date.parse(reversal.expiresAt) > Date.now()) ||
-            !Array.isArray(reversal.changes) || new Set(reversal.changes.map(c => c.productId)).size !== reversal.changes.length ||
             !reversal.changes.every(c => source.changes.some(p => p.productId === c.productId &&
               p.newPriceGross === c.oldPriceGross && p.oldPriceGross === c.newPriceGross))) throw new Error('Invalid reversal preview.')
         if (!reversal.changes.length) return console.log(terminalJson({ status: 'nothing_to_reverse', skipped: reversal.skipped }))
@@ -215,7 +214,7 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         if (!Number.isSafeInteger(result.rolledBack) || result.rolledBack < 0 || result.rolledBack > applied.applied) {
           throw new Error('Invalid rollback receipt. Inspect proposals before proceeding.')
         }
-        try { save(id, 'undone', { rolledBack: result.rolledBack }) } catch {
+        try { save(id, 'undone', { planId: id, batchId: applied.batchId, rolledBack: result.rolledBack }) } catch {
           process.stderr.write('Rollback receipt could not be saved. Keep for manual recovery: ' +
             terminalJson({ batchId: applied.batchId, rolledBack: result.rolledBack, expected: applied.applied }) + '\n')
           throw new Error('Rollback returned but local storage failed. Do not retry.')

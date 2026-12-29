@@ -346,6 +346,7 @@ describe('haszno stock count --scan', () => {
     for (const events of [
       [scan, lot, { t: 'done', id: 'one' }, scan, lot],
       [scan, { ...lot, at: Date.now() + 86_400_000 }],
+      [scan, { ...lot, at: Date.now() }, { t: 'old', id: 'one' }],
       [scan, { ...lot, items: [{ ...item, at: 2 }] }],
       [scan, { ...lot, at: 0 }],
     ]) {

@@ -303,6 +303,7 @@ export class ScanJournal {
     } else if (entry.id) {
       const parent = this.lots.get(entry.id)
       if (!parent) throw corrupt()
+      if (entry.t === 'old' && Date.now() - parent.at < RESEND_MS) throw corrupt()
       if (entry.t === 'split' && (new Set(entry.lots.map(l => l.id)).size !== parent.items.length ||
         entry.lots.length !== parent.items.length ||
         entry.lots.some((l, i) => this.issued.has(l.id) || l.at < parent.at || l.at > Date.now() ||
