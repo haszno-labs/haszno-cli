@@ -14,7 +14,7 @@ type Plan = { kind: 'prices'; preview: RecommendedPricePlan } | { kind: 'proposa
 
 function matches(a: RecommendedPricePlan, b: RecommendedPricePlan) {
   return a.operationId === b.operationId && a.shopId === b.shopId && a.expiresAt === b.expiresAt &&
-    isDeepStrictEqual(a.changes, b.changes)
+    a.undoOf === b.undoOf && isDeepStrictEqual(a.changes, b.changes)
 }
 
 function snapshot(ids: number[], rows: Proposal[]): Change[] {
@@ -75,6 +75,7 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
     const rollback = load(id, 'undone')
     if (status === 'preview' && Date.parse(expiresAt) <= Date.now()) status = 'expired'
     console.log(terminalJson({ id, kind: plan.kind, status, expiresAt, changes, receipt, rollback,
+      ...(plan.kind === 'prices' && { undoOf: plan.preview.undoOf, skipped: plan.preview.skipped }),
       ...(plan.kind === 'proposals' && { approval: 'IDs only, not price-locked. Requires --accept-current and --yes.' }),
     }, program.opts().json ? 0 : 2))
   }
@@ -107,11 +108,13 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
   for (const verb of ['diff', 'resume', 'apply', 'undo']) {
     const cmd = program.command(verb + ' <id>').description({
       diff: 'Show the saved preview', resume: 'Read status without replaying a write',
-      apply: 'Apply a price preview or approve proposal IDs once', undo: 'Roll back a confirmed proposal batch once',
+      apply: 'Apply a price preview or approve proposal IDs once', undo: 'Prepare a price reversal or roll back a proposal batch',
     }[verb]!)
     if (verb === 'apply' || verb === 'undo') cmd.option('--yes', 'Confirm this plan ID')
+      .option('--dry-run', 'Show the local plan only; never submit a change')
+      .option('--resume', 'Check status instead of sending a change')
     if (verb === 'apply') cmd.option('--accept-current', 'Approve proposal IDs at server decision time; prices are not locked')
-    cmd.action(async (id: string, { yes, acceptCurrent }) => {
+    cmd.action(async (id: string, { yes, acceptCurrent, dryRun, resume }) => {
       const plan: Plan = load(id, 'json')
       if (!plan) throw new Error('Plan not found in this profile and connection.')
       const applied = load(id, 'applied') || (plan.kind === 'prices' && load(id, 'reconciled'))
@@ -120,8 +123,8 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         : load(id, 'undoing') ? 'undo_unknown'
         : applied && plan.kind === 'proposals' && applied.applied !== plan.changes.length ? 'apply_incomplete'
         : applied ? 'applied' : load(id, 'applying') ? 'apply_unknown' : 'preview'
-      if (verb === 'diff') return show(id, plan, status)
-      if (verb === 'resume') {
+      if (verb === 'diff' || dryRun) return show(id, plan, status)
+      if (verb === 'resume' || resume) {
         if (plan.kind === 'prices') {
           const live = await client.products.pricePlanStatus(plan.preview.operationId)
           if (!matches(live, plan.preview) || !['preview', 'applied', 'expired'].includes(live.status)) throw new Error('Price plan mismatch.')
@@ -135,6 +138,22 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         return show(id, plan, status)
       }
       if (!yes) throw new Error('Review with diff first, then confirm with --yes.')
+      if (verb === 'undo' && plan.kind === 'prices') {
+        if (status !== 'applied') throw new Error('Only applied prices can be reversed. Check resume first.')
+        const source = plan.preview
+        const reversal = await client.products.previewPrices({ undoOf: source.operationId })
+        priceOperationId(reversal.operationId)
+        if (reversal.status !== 'preview' || reversal.shopId !== source.shopId || reversal.undoOf !== source.operationId ||
+            reversal.operationId === source.operationId || !(Date.parse(reversal.expiresAt) > Date.now()) ||
+            !Array.isArray(reversal.changes) || new Set(reversal.changes.map(c => c.productId)).size !== reversal.changes.length ||
+            !reversal.changes.every(c => source.changes.some(p => p.productId === c.productId &&
+              p.newPriceGross === c.oldPriceGross && p.oldPriceGross === c.newPriceGross))) throw new Error('Invalid reversal preview.')
+        if (!reversal.changes.length) return console.log(terminalJson({ status: 'nothing_to_reverse', skipped: reversal.skipped }))
+        const next = randomUUID()
+        const undo: Plan = { kind: 'prices', preview: reversal }
+        save(next, 'json', undo)
+        return show(next, undo, 'preview')
+      }
       if (verb === 'undo') {
         if (plan.kind !== 'proposals' || !['applied', 'apply_incomplete'].includes(status) ||
             !(applied.applied > 0) || typeof applied.batchId !== 'string' || !applied.batchId.trim()) {

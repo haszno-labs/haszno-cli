@@ -87,6 +87,23 @@ it('retains the partial batch without claiming a partial rollback succeeded', as
   expect((await run('resume ' + id)).status).toBe('undo_incomplete')
 })
 
+it('keeps dry-run and resume read-only and requires a separate reversed price plan', async () => {
+  const { shop, products, preview } = fixture()
+  const { id } = await shop('plan prices --ids 7')
+  await shop('apply ' + id + ' --yes --dry-run')
+  await shop('apply ' + id + ' --yes --resume')
+  expect(products.applyPricePlan).not.toHaveBeenCalled()
+  await shop('apply ' + id + ' --yes')
+  const reverse = { ...preview, undoOf: preview.operationId, operationId: '01234567-1234-4234-8234-123456789abc',
+    changes: [{ productId: 7, oldPriceGross: 12, newPriceGross: 10 }] }
+  products.previewPrices.mockResolvedValueOnce({ ...reverse, shopId: 2 }).mockResolvedValueOnce(reverse)
+  await expect(shop('undo ' + id + ' --yes')).rejects.toThrow('Invalid reversal')
+  const next = await shop('undo ' + id + ' --yes')
+  expect(next.id).not.toBe(id)
+  expect(next.status).toBe('preview')
+  expect(products.applyPricePlan).toHaveBeenCalledTimes(1)
+})
+
 it('applies matching shop prices only once despite reordered object keys', async () => {
   const { shop, products, preview } = fixture()
   const { id } = await shop('plan prices --ids 7')

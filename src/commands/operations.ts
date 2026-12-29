@@ -1,6 +1,7 @@
 import type { Command } from 'commander'
 import { existsSync, readdirSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { createInterface } from 'node:readline'
 import { type HasznoClient, type HttpOptions, isShopToken } from '../client/index.js'
 import { profilesDir, readConfigObject, resolveConnection } from '../client/config.js'
 import { join } from 'node:path'
@@ -29,8 +30,7 @@ export function registerOperations(program: Command, client: HasznoClient, opts:
   profiles.action(list)
   profiles.command('list').action(list)
 
-  program.command('status').alias('dashboard').description('Shop priorities or account statistics (read only)')
-    .action(async () => {
+  async function status() {
       if (shop) {
         const data = await mcpJson<Parameters<typeof todayLines>[0]>('haszno_today', {}, { ...opts, timeoutMs: 120_000 })
         if (json()) console.log(terminalJson(data))
@@ -40,6 +40,30 @@ export function registerOperations(program: Command, client: HasznoClient, opts:
         if (json()) console.log(terminalJson(data))
         else for (const [name, value] of Object.entries(data)) line(name + ': ' + value)
       }
+  }
+  program.command('status').description('Shop priorities or account statistics (read only)').action(status)
+  program.command('dashboard').description('Shop dashboard: refresh on Enter, q to quit').action(async () => {
+    await status()
+    if (json() || !process.stdin.isTTY || !process.stdout.isTTY) return
+    const ui = createInterface({ input: process.stdin, output: process.stdout })
+    ui.setPrompt('Enter: frissítés · q: kilépés > ')
+    try {
+      ui.prompt()
+      for await (const input of ui) {
+        if (input.trim().toLowerCase() === 'q') break
+        if (!input.trim()) await status()
+        ui.prompt()
+      }
+    } finally { ui.close() }
+  })
+
+  program.command('diagnose <area>').description('Check checkout readiness in the saved webshop draft, without a test payment')
+    .option('--slug <slug>', 'Webshop slug')
+    .action(async (area: string, { slug }) => {
+      if (area !== 'checkout' || !shop) throw new Error('Use diagnose checkout with a shop token.')
+      const health = await mcpJson<{ readiness?: unknown }>('haszno_webshop_health', { slug, outside: false }, opts)
+      if (health?.readiness == null) throw new Error('Checkout readiness unavailable.')
+      console.log(terminalJson({ readiness: health.readiness, livePaymentTested: false }, json() ? 0 : 2))
     })
 
   program.command('logs').description('Recent shop actions or account rule runs (read only)')

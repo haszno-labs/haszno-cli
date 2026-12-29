@@ -199,7 +199,7 @@ export interface HasznoClient {
     setListing(id: number, body: { listed: boolean }): Promise<Product>
     generateAiDescription(id: number): Promise<{ text: string }>
     applyPrices(body?: { ids?: number[] }): Promise<ApplyPricesResult>
-    previewPrices(body?: { ids?: number[]; supplier?: number[] }): Promise<RecommendedPricePlan>
+    previewPrices(body?: { ids?: number[]; supplier?: number[] } | { undoOf: string }): Promise<RecommendedPricePlan>
     applyPricePlan(operationId: string): Promise<RecommendedPricePlan>
     pricePlanStatus(operationId: string): Promise<RecommendedPricePlan>
   }

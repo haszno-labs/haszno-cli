@@ -16,12 +16,14 @@ Combine `--compact --fields id,status` for JSON records. Add `--explain` to show
 Discover current hosted operations with `tools ls <keyword>` and `tools describe <name>`.
 
 `doctor --all` includes the hosted list probe and previews local fixes. `repair` previews; `repair --yes` confirms eligible local fixes (including agent MCP configuration).
-`update --all` checks the CLI-managed package only; `--yes` installs a verified compatible update. It does not update independent agents or skills.
+`update --all` checks the global CLI, its sibling global MCP package and the default standalone skill's pending updates. Add `--yes` to install compatible npm updates and run the standalone skill's own updater now. A null result means the component is not managed here. Plugin managers and linked checkouts are left alone.
 
 1. Use `plan prices --ids 12,13` with a shop token, or `plan proposals --ids 42,43` with an account key (pending proposal IDs, 15-minute preview).
 2. Review `diff <id>` before `apply <id> --yes`. Proposals also require `--accept-current`: the CLI rechecks pending values but the server approves **IDs**, not locked prices, so concurrent changes can still be approved. Plans are private local files scoped to profile, server and credentials. Keep the same credentials.
 3. `resume <id>` checks server price status or the local proposal receipt without replaying. For an unknown outcome inspect the server before taking further action.
-4. `undo <id> --yes` only rolls back the returned proposal batch. Price plans have no rollback API.
+4. `undo <id> --yes` rolls back a recorded proposal batch. For applied prices it creates a **new reversal preview** instead: review its changes and skipped products before approving the new ID. `apply` and `undo` accept `--dry-run` for the local record or `--resume` for status without submitting the action.
+
+`dashboard` refreshes with Enter and exits with q in a terminal; JSON and pipes return one snapshot. `diagnose checkout --slug my-shop` reads draft readiness without testing a live payment.
 
 > A single `haszno login` configures both the CLI **and** the MCP server.  
 > Website: [haszno.com](https://haszno.com)

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants, accessSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { constants, accessSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Command } from 'commander'
@@ -116,9 +116,45 @@ function systemctl(...args: string[]) {
   execFileSync('systemctl', ['--user', ...args], { timeout: 15_000, stdio: 'inherit' })
 }
 
+// Only an existing sibling npm installation, never a project dependency or a linked checkout.
+export function updateMcp(prefix: string, install: boolean, run: (args: string[], timeout: number) => string) {
+  const dir = join(prefix, 'lib/node_modules/@haszno/mcp')
+  if (!existsSync(dir) || realpathSync(dir) !== dir || statSync(dir).uid !== process.getuid?.()) return null
+  const { name, version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  if (name !== '@haszno/mcp' || typeof version !== 'string' || !stableVersion.test(version)) return null
+  const latest = JSON.parse(run(['view', '@haszno/mcp@latest', 'version', '--json'], 40_000))
+  const available = newerStableVersion(version, latest) ? latest : null
+  if (install && available) {
+    run(['install', '@haszno/mcp@' + available], 90_000)
+    if (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version !== available) throw new Error('MCP update not confirmed.')
+  }
+  return { version, available, installed: Boolean(install && available) }
+}
+
+// Plugin managers own their copies. Only the standalone installer supplies this versioned updater.
+function updateSkill(install: boolean) {
+  const link = join(homedir(), '.claude/skills/haszno')
+  if (!existsSync(link)) return null
+  const dir = realpathSync(link)
+  if (dirname(dir) !== join(homedir(), '.haszno/skill/versions') || statSync(dir).uid !== process.getuid?.()) return null
+  const record = JSON.parse(readFileSync(join(dir, '.haszno-release.json'), 'utf8'))
+  const updater = join(dir, 'update/update.mjs')
+  if (realpathSync(updater) !== updater || statSync(updater).uid !== process.getuid?.() ||
+      createHash('sha256').update(readFileSync(updater)).digest('hex') !== record.files?.['update/update.mjs']) {
+    throw new Error('The standalone skill updater was modified.')
+  }
+  const run = (action: string) => execFileSync(process.execPath, [updater, action], {
+    cwd: homedir(), env: { HOME: homedir(), PATH: '/usr/bin:/bin' }, timeout: 90_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const before = JSON.parse(run('status'))
+  if (install) run('now')
+  const version = install ? JSON.parse(run('status')).version : before.version
+  return { version, installed: before.version !== version, waiting: before.waiting }
+}
+
 export function registerUpdateCommands(program: Command) {
   const update = program.command('update').description('Manage background Haszno CLI updates (Linux with systemd)')
-    .option('--all', 'Check all CLI-managed packages (currently @haszno/cli only)')
+    .option('--all', 'Check the CLI, sibling global MCP and installer-managed skill')
     .option('--yes', 'Install the verified compatible update')
     .action(async ({ all, yes }) => {
       if (!all) return update.help()
@@ -128,8 +164,10 @@ export function registerUpdateCommands(program: Command) {
         ? await checkForUpdate(version, run, officialDigest)
         : JSON.parse(run(['view', packageName + '@latest', 'version', '--json'], 40_000))
       const available = newerStableVersion(version, latest) ? latest : null
-      console.log(program.opts().json ? JSON.stringify({ packageName, version, available, installed: Boolean(yes && available) })
-        : `${packageName} ${version}: ${available ? (yes ? 'installed ' : 'available ') + available : 'no compatible update'}`)
+      const mcp = updateMcp(prefix, Boolean(yes), run)
+      const skill = updateSkill(Boolean(yes))
+      const result = { packageName, version, available, installed: Boolean(yes && available), mcp, skill }
+      console.log(JSON.stringify(result, null, program.opts().json ? 0 : 2))
     })
   update.command('enable').description('Enable automatic stable updates').action(() => {
     const { cli } = installedCli()
