@@ -65,7 +65,7 @@ export class ScanJournal {
   }
 
   /** Throws while another running command reads into the same file. */
-  static open(baseUrl: string, storeId: number): ScanJournal {
+  static open(baseUrl: string, storeId: number, inspectOnly = false): ScanJournal {
     const name = `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, '_')}-${storeId}.jsonl`
     const file = join(dirname(CONFIG_PATH), name)
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
@@ -106,12 +106,12 @@ export class ScanJournal {
       }
       if (dirs.some(dir => {
         const other = join(dir, name)
-        if (other === file || !existsSync(other)) return false
+        if (other === file) return false
         try { return new ScanJournal(other, lock, true).waiting > 0 } catch { return true }
       })) {
         throw new CodedError('Egy másik profilban félbemaradt a beolvasás. Előbb ott fejezd be a --scan paranccsal.', 'scan_pending')
       }
-      return new ScanJournal(file, lock)
+      return new ScanJournal(file, lock, inspectOnly)
     } catch (error) {
       rmSync(lock, { force: true })
       throw error

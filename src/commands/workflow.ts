@@ -99,7 +99,7 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
       if (kind === 'prices' && isShopToken(connection.apiKey)) {
         const preview = await client.products.previewPrices({ ids })
         priceOperationId(preview.operationId)
-        if (preview.status !== 'preview' || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 ||
+        if (preview.status !== 'preview' || preview.undoOf != null || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 ||
             !(Date.parse(preview.expiresAt) > Date.now()) || !Array.isArray(preview.changes) || !preview.changes.length ||
             new Set(preview.changes.map(c => c.productId)).size !== preview.changes.length ||
             preview.changes.some(c => !ids.includes(c.productId) || !Number.isFinite(c.oldPriceGross) ||

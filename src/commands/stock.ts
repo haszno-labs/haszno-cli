@@ -204,7 +204,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
 
   async function withoutPendingScans<T>(storeId: number, work: () => Promise<T>): Promise<T> {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig)
-    const journal = ScanJournal.open(baseUrl, storeId)
+    const journal = ScanJournal.open(baseUrl, storeId, true)
     try {
       if (journal.waiting) throw new CodedError(`Előbb fejezd be a beolvasást: ${countCommand(storeId)} --scan`, 'scan_pending')
       return await work()

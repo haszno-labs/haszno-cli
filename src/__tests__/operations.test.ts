@@ -153,6 +153,8 @@ it('rejects expired or changed previews and inconsistent status', async () => {
   preview.changes[0].newPriceGross = -1
   await expect(shop('plan prices --ids 7')).rejects.toThrow('Invalid')
   preview.changes[0].newPriceGross = 12
+  products.previewPrices.mockResolvedValueOnce({ ...preview, ...{ undoOf: preview.operationId } })
+  await expect(shop('plan prices --ids 7')).rejects.toThrow('Invalid')
   const { id } = await shop('plan prices --ids 7')
   preview.shopId++
   await expect(shop('resume ' + id)).rejects.toThrow('mismatch')
