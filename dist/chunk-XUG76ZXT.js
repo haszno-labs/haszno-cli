@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {
   resolveConnection
-} from "./chunk-UETAKHYL.js";
+} from "./chunk-PQOAEPGR.js";
 
 // src/client/error.ts
 var HasznoApiError = class extends Error {
@@ -312,4 +312,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-AXXXV5R7.js.map
+//# sourceMappingURL=chunk-XUG76ZXT.js.map

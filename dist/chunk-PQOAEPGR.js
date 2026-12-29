@@ -4,9 +4,9 @@
 import { existsSync, readFileSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
-var root = join(homedir(), ".config", "haszno");
-var profilesDir = join(root, "profiles");
-var defaultPath = join(root, "config.json");
+var configRoot = join(homedir(), ".config", "haszno");
+var profilesDir = join(configRoot, "profiles");
+var defaultPath = join(configRoot, "config.json");
 var CONFIG_PATH = defaultPath;
 function selectProfile(name) {
   if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(name)) throw new Error("Invalid profile name (use lowercase letters, digits, _ or -).");
@@ -77,6 +77,7 @@ function resolveConnection(opts = {}, env = process.env, readConfig = readConfig
 }
 
 export {
+  configRoot,
   profilesDir,
   CONFIG_PATH,
   selectProfile,
@@ -87,4 +88,4 @@ export {
   sameOrigin,
   resolveConnection
 };
-//# sourceMappingURL=chunk-UETAKHYL.js.map
+//# sourceMappingURL=chunk-PQOAEPGR.js.map

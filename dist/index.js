@@ -26,10 +26,11 @@ import {
   szamlazoHint,
   szamlazzhuHint,
   writeCliError
-} from "./chunk-CKASFECD.js";
+} from "./chunk-PLQQRCOK.js";
 import {
   CLI_VERSION,
   CodedError,
+  DAILY_LIMIT_CODES,
   HasznoApiError,
   MAX_RETRY_AFTER_MS,
   NetworkError,
@@ -51,17 +52,18 @@ import {
   retryAfterMs,
   setCurrentCommandPath,
   uncertainWrite
-} from "./chunk-AXXXV5R7.js";
+} from "./chunk-XUG76ZXT.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
+  configRoot,
   profilesDir,
   readConfigFile,
   readConfigObject,
   resolveConnection,
   sameOrigin,
   selectProfile
-} from "./chunk-UETAKHYL.js";
+} from "./chunk-PQOAEPGR.js";
 
 // src/index.ts
 import { Command as Command3, CommanderError } from "commander";
@@ -815,6 +817,48 @@ function createLegacyClient(opts, signedOut) {
 // src/commands/operations.ts
 import { existsSync, readdirSync } from "fs";
 import { setTimeout as sleep2 } from "timers/promises";
+import { join } from "path";
+
+// src/client/text.ts
+import { stripVTControlCharacters } from "util";
+var clean = (value) => typeof value === "string" || typeof value === "number" ? stripVTControlCharacters(String(value)).replace(/[\p{Cc}\p{Cf}]/gu, " ").trim() : "";
+var cut = (value, max) => value.length > max ? `${value.slice(0, max - 1)}\u2026` : value;
+var whole = (n2) => Math.round(n2).toLocaleString("hu-HU");
+var wantsJson = (cmd) => cmd.optsWithGlobals().json === true;
+var terminalJson = (value, indent = 0) => JSON.stringify(value, null, indent).replace(/[\x7f-\x9f]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`);
+var printJson = (value) => {
+  process.stdout.write(terminalJson(value, 2) + "\n");
+};
+var printLines = (lines2) => {
+  process.stdout.write(lines2.join("\n") + "\n");
+};
+function table(header, rows3) {
+  const widths = header.map((name, i) => Math.max(name.length, ...rows3.map((row) => row[i].length)));
+  const line = (row) => row.map((cell3, i) => cell3.padEnd(widths[i])).join(" | ").trimEnd();
+  return [line(header), widths.map((w) => "-".repeat(w)).join("-+-"), ...rows3.map(line)];
+}
+function refuseExtraWords(cmd) {
+  if (!cmd.args.length) return;
+  if (cmd.parent.args[0] === cmd.name()) failCli(`Felesleges sz\xF3 a parancs v\xE9g\xE9n: "${cmd.args[0]}". S\xFAg\xF3: haszno help ${cmd.parent.name()} ${cmd.name()}`, 2, { json: wantsJson(cmd) });
+  cmd.parent.unknownCommand();
+}
+function requireLogin(opts, json) {
+  const { apiKey: apiKey2, basicAuth: basicAuth2 } = resolveConnection(opts, process.env, opts.readConfig);
+  if (!apiKey2 && !basicAuth2) failCli("Ehhez be kell jelentkezni.", 1, { json, code: "unauthenticated", hint: "Futtasd: haszno login" });
+}
+var notOffered = (error) => error instanceof McpToolError && /^(?:MCP error -32602: )?Tool \w+ (?:not found|disabled)/.test(error.message) ? new CodedError("Ezt a szerver ennek a kulcsnak nem k\xEDn\xE1lja. Lehet, hogy a szerver m\xE9g nem ismeri, vagy a kulcs csak m\xE1s ter\xFCletekhez val\xF3: haszno account me", "not_available") : error;
+async function answer(cmd, opts, load, lines2, hintFor) {
+  const json = wantsJson(cmd);
+  requireLogin(opts, json);
+  let value;
+  try {
+    value = await load();
+  } catch (error) {
+    return failCli(notOffered(error), 1, { json, hint: hintFor?.(error) });
+  }
+  if (json) printJson(value);
+  else printLines(lines2(value));
+}
 
 // src/tui/screen.ts
 var ANSI = {
@@ -1038,47 +1082,6 @@ function render(state, cols, rows3, opts = {}) {
   return out;
 }
 
-// src/client/text.ts
-import { stripVTControlCharacters } from "util";
-var clean = (value) => typeof value === "string" || typeof value === "number" ? stripVTControlCharacters(String(value)).replace(/[\p{Cc}\p{Cf}]/gu, " ").trim() : "";
-var cut = (value, max) => value.length > max ? `${value.slice(0, max - 1)}\u2026` : value;
-var whole = (n2) => Math.round(n2).toLocaleString("hu-HU");
-var wantsJson = (cmd) => cmd.optsWithGlobals().json === true;
-var terminalJson = (value, indent = 0) => JSON.stringify(value, null, indent).replace(/[\x7f-\x9f]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`);
-var printJson = (value) => {
-  process.stdout.write(terminalJson(value, 2) + "\n");
-};
-var printLines = (lines2) => {
-  process.stdout.write(lines2.join("\n") + "\n");
-};
-function table(header, rows3) {
-  const widths = header.map((name, i) => Math.max(name.length, ...rows3.map((row) => row[i].length)));
-  const line = (row) => row.map((cell3, i) => cell3.padEnd(widths[i])).join(" | ").trimEnd();
-  return [line(header), widths.map((w) => "-".repeat(w)).join("-+-"), ...rows3.map(line)];
-}
-function refuseExtraWords(cmd) {
-  if (!cmd.args.length) return;
-  if (cmd.parent.args[0] === cmd.name()) failCli(`Felesleges sz\xF3 a parancs v\xE9g\xE9n: "${cmd.args[0]}". S\xFAg\xF3: haszno help ${cmd.parent.name()} ${cmd.name()}`, 2, { json: wantsJson(cmd) });
-  cmd.parent.unknownCommand();
-}
-function requireLogin(opts, json) {
-  const { apiKey: apiKey2, basicAuth: basicAuth2 } = resolveConnection(opts, process.env, opts.readConfig);
-  if (!apiKey2 && !basicAuth2) failCli("Ehhez be kell jelentkezni.", 1, { json, code: "unauthenticated", hint: "Futtasd: haszno login" });
-}
-var notOffered = (error) => error instanceof McpToolError && /^(?:MCP error -32602: )?Tool \w+ (?:not found|disabled)/.test(error.message) ? new CodedError("Ezt a szerver ennek a kulcsnak nem k\xEDn\xE1lja. Lehet, hogy a szerver m\xE9g nem ismeri, vagy a kulcs csak m\xE1s ter\xFCletekhez val\xF3: haszno account me", "not_available") : error;
-async function answer(cmd, opts, load, lines2, hintFor) {
-  const json = wantsJson(cmd);
-  requireLogin(opts, json);
-  let value;
-  try {
-    value = await load();
-  } catch (error) {
-    return failCli(notOffered(error), 1, { json, hint: hintFor?.(error) });
-  }
-  if (json) printJson(value);
-  else printLines(lines2(value));
-}
-
 // src/commands/today.ts
 var SITE = "https://haszno.com";
 var SLOW_MS = 12e4;
@@ -1173,7 +1176,10 @@ function registerOperations(program2, client2, opts, profile2) {
   const line = (s) => console.log(truncate(sanitize(s), process.stdout.columns || 120));
   const profiles = program2.command("profiles").alias("profile").description("Saved logins: use --profile NAME login to create one");
   function list2() {
-    const names3 = existsSync(profilesDir) ? readdirSync(profilesDir, { withFileTypes: true }).filter((d) => d.isDirectory() && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(d.name)).map((d) => d.name) : [];
+    const names3 = existsSync(profilesDir) ? readdirSync(profilesDir, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== "default" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(d.name)).map((d) => d.name).filter((name) => {
+      const config = readConfigObject(join(profilesDir, name, "config.json"));
+      return config.apiKey || config.basicAuth || config.adminToken;
+    }) : [];
     const profiles2 = ["default", ...names3];
     if (json()) console.log(JSON.stringify({ active: profile2, profiles: profiles2 }));
     else for (const name of profiles2) line((profile2 === name ? "* " : "  ") + name);
@@ -1183,21 +1189,21 @@ function registerOperations(program2, client2, opts, profile2) {
   program2.command("status").alias("dashboard").description("Shop priorities or account statistics (read only)").action(async () => {
     if (shop) {
       const data = await mcpJson("haszno_today", {}, { ...opts, timeoutMs: 12e4 });
-      if (json()) console.log(JSON.stringify(data));
+      if (json()) console.log(terminalJson(data));
       else todayLines(data).forEach(line);
     } else {
       const data = await client2.stats.get();
-      if (json()) console.log(JSON.stringify(data));
+      if (json()) console.log(terminalJson(data));
       else for (const [name, value] of Object.entries(data)) line(name + ": " + value);
     }
   });
   program2.command("logs").description("Recent shop actions or account rule runs (read only)").option("--follow", "Poll every 30 seconds; Ctrl-C to stop").action(async ({ follow }) => {
     let seen = /* @__PURE__ */ new Set();
-    do {
+    async function poll() {
       const rows3 = shop ? (await client2.manager.listActions({ limit: 50 })).map(({ id, status, createdAt }) => ({ id, status, at: createdAt })) : (await client2.rules.listRuns({ limit: 50 })).map(({ id, at, summary }) => ({ id, at, summary }));
       const next = /* @__PURE__ */ new Set();
       for (const row of rows3.reverse()) {
-        const key = JSON.stringify(row);
+        const key = terminalJson(row);
         if (!seen.has(key)) {
           if (json()) console.log(key);
           else line(row.at + " #" + row.id + " " + ("status" in row ? row.status : row.summary));
@@ -1205,15 +1211,26 @@ function registerOperations(program2, client2, opts, profile2) {
         next.add(key);
       }
       seen = next;
-      if (follow) await sleep2(3e4);
+    }
+    do {
+      let delay = 3e4;
+      try {
+        await poll();
+      } catch (error) {
+        const temporary2 = error instanceof NetworkError || error instanceof HasznoApiError && (error.status >= 500 || error.status === 429 && !DAILY_LIMIT_CODES.includes(error.code ?? ""));
+        if (!follow || !temporary2) throw error;
+        if (error instanceof HasznoApiError) delay = Math.max(delay, error.retryAfterMs ?? 0);
+        process.stderr.write("Temporary log retrieval failure; waiting before retry.\n");
+      }
+      if (follow) await sleep2(delay);
     } while (follow);
   });
 }
 
 // src/commands/workflow.ts
 import { createHash, randomUUID as randomUUID2 } from "crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "fs";
-import { dirname, join } from "path";
+import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "fs";
+import { dirname, join as join2 } from "path";
 import { isDeepStrictEqual } from "util";
 
 // src/client/numbers.ts
@@ -1538,16 +1555,33 @@ function snapshot(ids2, rows3) {
     return { proposalId, productId: row.productId, oldPriceGross: row.oldPriceGross, newPriceGross: row.proposedPriceGross };
   });
 }
-function registerWorkflow(program2, client2, connection2, profile2, root = join(dirname(CONFIG_PATH), "plans")) {
+function registerWorkflow(program2, client2, connection2, profile2, root = join2(dirname(CONFIG_PATH), "plans")) {
   const scope = createHash("sha256").update(JSON.stringify([profile2, connection2.baseUrl, connection2.apiKey, connection2.basicAuth])).digest("hex");
-  const dir = join(root, scope);
+  const dir = join2(root, scope);
   const file = (id, suffix) => {
     if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)) throw new Error("Invalid plan ID.");
-    return join(dir, id + "." + suffix);
+    return join2(dir, id + "." + suffix);
   };
   function save(id, suffix, data) {
     mkdirSync(dir, { recursive: true, mode: 448 });
-    writeFileSync(file(id, suffix), JSON.stringify(data), { flag: "wx", mode: 384 });
+    const temp = file(id, randomUUID2());
+    writeFileSync(temp, JSON.stringify(data), { flag: "wx", mode: 384, flush: true });
+    try {
+      linkSync(temp, file(id, suffix));
+    } finally {
+      unlinkSync(temp);
+    }
+  }
+  async function mutate(id, marker, send2) {
+    save(id, marker, true);
+    try {
+      return await send2();
+    } catch (error) {
+      if (error instanceof HasznoApiError && !error.mayHaveRun && [401, 403, 429].includes(error.status)) {
+        unlinkSync(file(id, marker));
+      }
+      throw error;
+    }
   }
   function load(id, suffix) {
     try {
@@ -1562,7 +1596,8 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join(
     const expiresAt = plan.kind === "prices" ? plan.preview.expiresAt : new Date(plan.expiresAt).toISOString();
     const receipt = plan.kind === "proposals" ? load(id, "applied") : void 0;
     const rollback = load(id, "undone");
-    console.log(JSON.stringify({
+    if (status === "preview" && Date.parse(expiresAt) <= Date.now()) status = "expired";
+    console.log(terminalJson({
       id,
       kind: plan.kind,
       status,
@@ -1571,7 +1606,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join(
       receipt,
       rollback,
       ...plan.kind === "proposals" && { approval: "IDs only, not price-locked. Requires --accept-current and --yes." }
-    }, null, program2.opts().json ? 0 : 2));
+    }, program2.opts().json ? 0 : 2));
   }
   program2.command("plan [kind]").description("Preview recommended prices (shop token) or pending proposals (account key)").requiredOption("--ids <ids>", "Explicit product or proposal IDs").action(async (kind = "prices", { ids: raw }) => {
     if (!connection2.apiKey && !connection2.basicAuth) throw new Error("Login required.");
@@ -1582,7 +1617,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join(
     if (kind === "prices" && isShopToken(connection2.apiKey)) {
       const preview = await client2.products.previewPrices({ ids: ids2 });
       priceOperationId(preview.operationId);
-      if (preview.status !== "preview" || !preview.shopId || !Array.isArray(preview.changes) || preview.changes.some((c) => !ids2.includes(c.productId))) throw new Error("Invalid price preview.");
+      if (preview.status !== "preview" || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 || !(Date.parse(preview.expiresAt) > Date.now()) || !Array.isArray(preview.changes) || !preview.changes.length || new Set(preview.changes.map((c) => c.productId)).size !== preview.changes.length || preview.changes.some((c) => !ids2.includes(c.productId) || !Number.isFinite(c.oldPriceGross) || !Number.isFinite(c.newPriceGross))) throw new Error("Invalid, empty or expired price preview.");
       plan = { kind, preview };
     } else if (kind === "proposals" && !isShopToken(connection2.apiKey)) {
       const changes = snapshot(ids2, await client2.proposals.list({ status: "pending" }));
@@ -1620,19 +1655,17 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join(
         if (plan.kind !== "proposals" || !["applied", "apply_incomplete"].includes(status) || !(applied.applied > 0) || typeof applied.batchId !== "string" || !applied.batchId.trim()) {
           throw new Error("Only a confirmed proposal batch supports undo.");
         }
-        save(id, "undoing", true);
-        const result = await client2.proposals.rollback({ batchId: applied.batchId });
-        save(id, "undone", result);
+        const result = await mutate(id, "undoing", () => client2.proposals.rollback({ batchId: applied.batchId }));
+        save(id, "undone", { rolledBack: result.rolledBack });
         if (result.rolledBack !== applied.applied) throw new Error("Incomplete rollback. Check resume and inspect proposals.");
-        console.log(JSON.stringify(result));
+        console.log(terminalJson({ rolledBack: result.rolledBack }));
         return;
       }
       if (status !== "preview") throw new Error("Already attempted. Check with resume; do not replay.");
       if (plan.kind === "prices") {
         const live = await client2.products.pricePlanStatus(plan.preview.operationId);
         if (live.status !== "preview" || !(Date.parse(live.expiresAt) > Date.now()) || !matches(live, plan.preview)) throw new Error("Expired or changed price plan.");
-        save(id, "applying", true);
-        const result = await client2.products.applyPricePlan(live.operationId);
+        const result = await mutate(id, "applying", () => client2.products.applyPricePlan(live.operationId));
         if (result.status !== "applied" || !matches(result, live)) throw new Error("Apply not confirmed. Check resume.");
         save(id, "applied", true);
       } else {
@@ -1641,8 +1674,10 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join(
         if (!ids2.length || !ids2.every((n2) => Number.isSafeInteger(n2) && n2 > 0) || !(plan.expiresAt > Date.now())) throw new Error("Invalid or expired proposal plan.");
         const live = snapshot(ids2, await client2.proposals.list({ status: "pending" }));
         if (!isDeepStrictEqual(live, plan.changes) || !(plan.expiresAt > Date.now())) throw new Error("Proposals changed or expired. Create a new plan.");
-        save(id, "applying", true);
-        const result = await client2.proposals.approve({ ids: ids2 });
+        const result = await mutate(id, "applying", () => client2.proposals.approve({ ids: ids2 }));
+        if (!Number.isSafeInteger(result.applied) || result.applied < 0 || result.applied > ids2.length || result.batchId !== null && (typeof result.batchId !== "string" || !result.batchId.trim())) {
+          throw new Error("Invalid approval receipt. Inspect proposals before proceeding.");
+        }
         save(id, "applied", { batchId: result.batchId, applied: result.applied });
         if (result.applied !== ids2.length) throw new Error("Incomplete approval. Check resume for the batch receipt.");
         if (!result.batchId?.trim()) process.stderr.write("No rollback batch returned. Undo unavailable.\n");
@@ -1721,7 +1756,7 @@ function filterOutput(text, fields, warn, compact = false) {
   const { value, missing, available } = fields.length ? pickFields(data, fields) : { value: data, missing: [], available: [] };
   if (missing.length) warn(`Figyelmeztet\xE9s: nincs ilyen mez\u0151 a v\xE1laszban: ${missing.join(", ")}. El\xE9rhet\u0151 mez\u0151k: ${available.join(", ")}
 `);
-  return JSON.stringify(value, null, !compact && text.trim().includes("\n") ? 2 : 0) + (text.endsWith("\n") ? "\n" : "");
+  return terminalJson(value, !compact && text.trim().includes("\n") ? 2 : 0) + (text.endsWith("\n") ? "\n" : "");
 }
 function filterStdout(fields, stdout = process.stdout, compact = false) {
   const write = stdout.write.bind(stdout);
@@ -1730,7 +1765,7 @@ function filterStdout(fields, stdout = process.stdout, compact = false) {
 
 // src/client/update-notice.ts
 import { mkdirSync as mkdirSync2, readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "fs";
-import { dirname as dirname2, join as join2 } from "path";
+import { dirname as dirname2, join as join3 } from "path";
 var LATEST_URL = "https://registry.npmjs.org/@haszno/cli/latest";
 var DAY_MS = 24 * 60 * 60 * 1e3;
 var TIMEOUT_MS = 1e3;
@@ -1764,7 +1799,7 @@ function startUpdateNotice(current, options2 = {}) {
       argv = process.argv.slice(2),
       env = process.env,
       isTTY: isTTY3 = Boolean(process.stderr.isTTY),
-      file = join2(dirname2(CONFIG_PATH), "update-notice.json"),
+      file = join3(dirname2(CONFIG_PATH), "update-notice.json"),
       fetch: fetchFn = fetch
     } = options2;
     const json = argv.some((a) => a === "--json" || a === "--fields" || a.startsWith("--fields="));
@@ -1792,7 +1827,7 @@ function startUpdateNotice(current, options2 = {}) {
 
 // src/client/star-notice.ts
 import { mkdirSync as mkdirSync3, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "fs";
-import { dirname as dirname3, join as join3 } from "path";
+import { dirname as dirname3, join as join4 } from "path";
 var RUNS_BEFORE_NOTICE = 10;
 var QUIET = ["completion", "help", "star", "feedback"];
 function starNotice(command, options2 = {}) {
@@ -1801,7 +1836,7 @@ function starNotice(command, options2 = {}) {
       argv = process.argv.slice(2),
       env = process.env,
       isTTY: isTTY3 = Boolean(process.stderr.isTTY && process.stdout.isTTY),
-      file = join3(dirname3(CONFIG_PATH), "star-notice.json")
+      file = join4(dirname3(CONFIG_PATH), "star-notice.json")
     } = options2;
     if (!isTTY3 || env["CI"] || env["HASZNO_NO_STAR_NOTICE"] !== void 0 || !command || QUIET.includes(command.split(".")[0])) return;
     if (argv.some((a) => a === "--json" || a === "--fields" || a.startsWith("--fields="))) return;
@@ -4272,7 +4307,7 @@ import { createInterface } from "readline";
 
 // src/client/scan-journal.ts
 import { appendFileSync, mkdirSync as mkdirSync4, readFileSync as readFileSync6, renameSync, rmSync, statSync, writeFileSync as writeFileSync4 } from "fs";
-import { dirname as dirname4, join as join4 } from "path";
+import { dirname as dirname4, join as join5 } from "path";
 var RESEND_MS = 6 * 864e5;
 var EMPTY_MS = 1e4;
 var alive = (pid) => {
@@ -4308,7 +4343,7 @@ var ScanJournal = class _ScanJournal {
   left = [];
   /** Throws while another running command reads into the same file. */
   static open(baseUrl, storeId) {
-    const file = join4(dirname4(CONFIG_PATH), `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, "_")}-${storeId}.jsonl`);
+    const file = join5(configRoot, `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, "_")}-${storeId}.jsonl`);
     mkdirSync4(dirname4(file), { recursive: true, mode: 448 });
     const lock = `${file}.lock`;
     const busy = () => new CodedError(`Ehhez a bolthoz m\xE1r fut egy beolvas\xE1s ezen a g\xE9pen. Azt fejezd be el\u0151bb. Ha biztosan nem fut, t\xF6r\xF6ld ezt a f\xE1jlt: ${lock}`, "scan_running");
@@ -5991,21 +6026,21 @@ import { chmodSync as chmodSync2, statSync as statSync4 } from "fs";
 // src/client/agents.ts
 import { chmodSync, copyFileSync, existsSync as existsSync2, lstatSync, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync, renameSync as renameSync2, statSync as statSync3, writeFileSync as writeFileSync5 } from "fs";
 import { homedir } from "os";
-import { dirname as dirname5, isAbsolute, join as join5 } from "path";
+import { dirname as dirname5, isAbsolute, join as join6 } from "path";
 var HIDDEN = "Bearer [kitakarva]";
 function detectAgents({ home = homedir(), env = process.env } = {}) {
   const claudeDir = env["CLAUDE_CONFIG_DIR"];
-  const codexDir = env["CODEX_HOME"] || join5(home, ".codex");
-  const cursorDir = join5(home, ".cursor");
+  const codexDir = env["CODEX_HOME"] || join6(home, ".codex");
+  const cursorDir = join6(home, ".cursor");
   const all = [
     {
       id: "claude",
       name: "Claude Code",
-      configPath: join5(claudeDir || home, ".claude.json"),
-      found: existsSync2(join5(claudeDir || home, ".claude.json")) || existsSync2(claudeDir || join5(home, ".claude"))
+      configPath: join6(claudeDir || home, ".claude.json"),
+      found: existsSync2(join6(claudeDir || home, ".claude.json")) || existsSync2(claudeDir || join6(home, ".claude"))
     },
-    { id: "codex", name: "Codex", configPath: join5(codexDir, "config.toml"), found: existsSync2(codexDir) },
-    { id: "cursor", name: "Cursor", configPath: join5(cursorDir, "mcp.json"), found: existsSync2(cursorDir) }
+    { id: "codex", name: "Codex", configPath: join6(codexDir, "config.toml"), found: existsSync2(codexDir) },
+    { id: "cursor", name: "Cursor", configPath: join6(cursorDir, "mcp.json"), found: existsSync2(cursorDir) }
   ];
   return all.filter((a) => a.found).map(({ id, name, configPath }) => ({ id, name, configPath }));
 }
@@ -6478,7 +6513,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-7EWCR4KZ.js");
+        const { post: httpPost } = await import("./http-7GI67JZZ.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -6581,13 +6616,13 @@ Token elmentve: ${configPath}
     }
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
-    const { resolveConnection: resolveConnection2 } = await import("./config-7A7RVCXM.js");
-    const { isShopToken: isShopToken2 } = await import("./http-7EWCR4KZ.js");
+    const { resolveConnection: resolveConnection2 } = await import("./config-KOJYI67Y.js");
+    const { isShopToken: isShopToken2 } = await import("./http-7GI67JZZ.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-7EWCR4KZ.js");
+        const { get: httpGet } = await import("./http-7GI67JZZ.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson4(me);
@@ -6765,7 +6800,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-7EWCR4KZ.js");
+      const { get: httpGet } = await import("./http-7GI67JZZ.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(me);
@@ -6967,7 +7002,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-7EWCR4KZ.js");
+      const { get: httpGet } = await import("./http-7GI67JZZ.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(items);
@@ -7010,7 +7045,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-7EWCR4KZ.js");
+      const { del: httpDel } = await import("./http-7GI67JZZ.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson4(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -8038,7 +8073,7 @@ function registerActionsCommands(program2, client2) {
 // src/commands/shop.ts
 import { createInterface as createInterface5 } from "readline";
 import { readFileSync as readFileSync11, readdirSync as readdirSync2, statSync as statSync5 } from "fs";
-import { join as join6, extname } from "path";
+import { join as join7, extname } from "path";
 function getJsonFlag2(cmd) {
   try {
     return cmd.optsWithGlobals().json === true;
@@ -9050,7 +9085,7 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
         try {
           entries = readdirSync2(source).filter((e) => {
             try {
-              return statSync5(join6(source, e)).isDirectory();
+              return statSync5(join7(source, e)).isDirectory();
             } catch {
               return false;
             }
@@ -9072,7 +9107,7 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
           city: "",
           contact_name: "",
           contact_email: "",
-          images: join6(source, e)
+          images: join7(source, e)
         }));
       } else {
         let csvText;
@@ -9128,7 +9163,7 @@ Feladod mind a ${rows3.length} hirdet\xE9st?`);
             const dirPath = row.images ?? "";
             let imageFiles = [];
             try {
-              imageFiles = readdirSync2(dirPath).filter((f) => [".jpg", ".jpeg", ".png", ".webp"].includes(extname(f).toLowerCase())).map((f) => join6(dirPath, f));
+              imageFiles = readdirSync2(dirPath).filter((f) => [".jpg", ".jpeg", ".png", ".webp"].includes(extname(f).toLowerCase())).map((f) => join7(dirPath, f));
             } catch {
             }
             const imageUrls = [];
@@ -10568,7 +10603,7 @@ ${fmtResource(result)}
 // src/commands/repo.ts
 import { execFileSync } from "child_process";
 import { lstatSync as lstatSync2, readFileSync as readFileSync13, realpathSync as realpathSync2 } from "fs";
-import { join as join7, relative, resolve, sep } from "path";
+import { join as join8, relative, resolve, sep } from "path";
 var maxFiles = 50;
 var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function git(args, cwd = process.cwd()) {
@@ -10608,16 +10643,16 @@ function sourcesFromGit() {
     if (status === "A") {
       if (newMode === "100755") rejectExecutable(path2);
       stagedAdds.push(path2);
-      files.set(path2, { path: path2, localPath: join7(root, path2), compareMode: oldMode });
+      files.set(path2, { path: path2, localPath: join8(root, path2), compareMode: oldMode });
     } else if (status === "D") {
       files.set(path2, { path: path2, compareMode: oldMode });
     } else {
       if (oldMode !== newMode) rejectModeChange(path2, oldMode, newMode);
-      files.set(path2, { path: path2, localPath: join7(root, path2) });
+      files.set(path2, { path: path2, localPath: join8(root, path2) });
     }
   }
   for (const path2 of git(["ls-files", "--others", "--exclude-standard", "-z"], root).split("\0").filter(Boolean)) {
-    files.set(path2, { path: path2, localPath: join7(root, path2), compareMode: files.get(path2)?.compareMode ?? "000000" });
+    files.set(path2, { path: path2, localPath: join8(root, path2), compareMode: files.get(path2)?.compareMode ?? "000000" });
   }
   if (stagedAdds.length > 0 && files.size <= maxFiles) {
     const entries = git(["--literal-pathspecs", "ls-files", "--stage", "-z", "--", ...stagedAdds], root).split("\0");
@@ -11626,8 +11661,7 @@ function registerOneletrajzCommands(program2, opts) {
 // src/commands/vaszon.ts
 import { randomBytes as randomBytes3 } from "crypto";
 import { existsSync as existsSync4, mkdirSync as mkdirSync7, readFileSync as readFileSync15, writeFileSync as writeFileSync9 } from "fs";
-import { homedir as homedir2 } from "os";
-import { join as join8 } from "path";
+import { dirname as dirname7, join as join9 } from "path";
 
 // src/bridge/acp.ts
 import { spawn as spawn2 } from "child_process";
@@ -12157,9 +12191,6 @@ data: ${JSON.stringify(data)}
 
 // src/commands/vaszon.ts
 var DEFAULT_BRIDGE_PORT = 47600;
-var BRIDGE_DIR = join8(homedir2(), ".config", "haszno");
-var PAIRING_PATH = join8(BRIDGE_DIR, "vaszon-bridge.json");
-var WORKDIR = join8(BRIDGE_DIR, "vaszon-workdir");
 var VASZON_SYSTEM_PROMPT = `You are the Haszno canvas agent (V\xE1szon-AI), running as the shop owner's own Claude Code. You help the shop owner manage their shop by calling the Haszno tools.
 
 Who you talk to: a webshop owner managing their shop through the V\xE1szon canvas page on haszno.com.
@@ -12206,7 +12237,7 @@ function allowedOriginsFor(baseUrl, extra = []) {
   for (const o of extra) add(o);
   return [...out];
 }
-function loadOrCreatePairingToken(path2 = PAIRING_PATH) {
+function loadOrCreatePairingToken(path2 = join9(dirname7(CONFIG_PATH), "vaszon-bridge.json")) {
   try {
     if (existsSync4(path2)) {
       const parsed = JSON.parse(readFileSync15(path2, "utf8"));
@@ -12216,7 +12247,7 @@ function loadOrCreatePairingToken(path2 = PAIRING_PATH) {
   } catch {
   }
   const token = randomBytes3(24).toString("hex");
-  mkdirSync7(join8(path2, ".."), { recursive: true });
+  mkdirSync7(join9(path2, ".."), { recursive: true });
   writeFileSync9(path2, JSON.stringify({ token }, null, 2) + "\n", { mode: 384 });
   return token;
 }
@@ -12258,6 +12289,7 @@ function registerVaszonCommands(program2, sharedOpts2, version) {
     }
     const conn = resolveConnection(sharedOpts2);
     const token = loadOrCreatePairingToken();
+    const WORKDIR = join9(dirname7(CONFIG_PATH), "vaszon-workdir");
     mkdirSync7(WORKDIR, { recursive: true });
     const agent = new VaszonAgent({ mcpServers: hasznoMcpServers(conn), cwd: WORKDIR, systemPrompt: VASZON_SYSTEM_PROMPT });
     const shop = await fetchShop(conn);
@@ -12400,10 +12432,10 @@ function toolArguments(tool2, json, pairs) {
 
 // src/commands/studio.ts
 import { mkdirSync as mkdirSync8 } from "fs";
-import { homedir as homedir3 } from "os";
-import { join as join9 } from "path";
+import { homedir as homedir2 } from "os";
+import { join as join10 } from "path";
 import { emitKeypressEvents } from "readline";
-var STUDIO_DIR = join9(homedir3(), ".config", "haszno", "studio-workdir");
+var STUDIO_DIR = join10(homedir2(), ".config", "haszno", "studio-workdir");
 var SUMMARY_MAX = 160;
 var MAX_CHAT_ENTRIES = 500;
 var BUSY_STATUS = "Claude m\xE9g dolgozik\u2026 (Esc: le\xE1ll\xEDt\xE1s)";
@@ -14117,8 +14149,8 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
 
 // src/commands/api.ts
 import { readFileSync as readFileSync19, writeFileSync as writeFileSync12, mkdirSync as mkdirSync9, existsSync as existsSync5 } from "fs";
-import { homedir as homedir4 } from "os";
-import { join as join10 } from "path";
+import { homedir as homedir3 } from "os";
+import { join as join11 } from "path";
 import readline3 from "readline";
 
 // src/commands/capabilities.ts
@@ -14208,8 +14240,8 @@ function registerCapabilityCommands(program2, httpOpts) {
 }
 
 // src/commands/api.ts
-var CACHE_DIR = join10(homedir4(), ".config", "haszno", "cache");
-var CACHE_FILE = join10(CACHE_DIR, "openapi.json");
+var CACHE_DIR = join11(homedir3(), ".config", "haszno", "cache");
+var CACHE_FILE = join11(CACHE_DIR, "openapi.json");
 var CACHE_TTL_MS = 10 * 60 * 1e3;
 function readCache() {
   try {
@@ -14544,7 +14576,7 @@ import readline4 from "readline";
 
 // src/client/admin-config.ts
 import { readFileSync as readFileSync20, writeFileSync as writeFileSync13, mkdirSync as mkdirSync10, chmodSync as chmodSync4 } from "fs";
-import { dirname as dirname7 } from "path";
+import { dirname as dirname8 } from "path";
 var DEFAULT_BASE_URL = "https://haszno.com";
 var ADMIN_TOKEN_PREFIX = "haszno_adm_";
 var ADMIN_API_BASE = "/api/support/admin";
@@ -14567,7 +14599,7 @@ function readConfigObject2(path2 = CONFIG_PATH, forWrite = false) {
   return {};
 }
 function writeConfigObject(path2, obj) {
-  mkdirSync10(dirname7(path2), { recursive: true, mode: 448 });
+  mkdirSync10(dirname8(path2), { recursive: true, mode: 448 });
   writeFileSync13(path2, JSON.stringify(obj, null, 2) + "\n", { mode: 384 });
   chmodSync4(path2, 384);
 }
@@ -15071,8 +15103,8 @@ function registerSupplierCommands(program2, http) {
 import { execFileSync as execFileSync2 } from "child_process";
 import { createHash as createHash2 } from "crypto";
 import { constants, accessSync, mkdirSync as mkdirSync11, mkdtempSync, readFileSync as readFileSync21, realpathSync as realpathSync3, renameSync as renameSync3, rmSync as rmSync2, statSync as statSync7, writeFileSync as writeFileSync14 } from "fs";
-import { homedir as homedir5, tmpdir } from "os";
-import { dirname as dirname8, isAbsolute as isAbsolute2, join as join11 } from "path";
+import { homedir as homedir4, tmpdir } from "os";
+import { dirname as dirname9, isAbsolute as isAbsolute2, join as join12 } from "path";
 var packageName = "@haszno/cli";
 var unit = "haszno-cli-update";
 var registry = "https://registry.npmjs.org/";
@@ -15119,20 +15151,20 @@ function installedCli() {
   const uid = process.getuid?.();
   if (process.platform !== "linux" || !uid) throw new Error("Az automatikus friss\xEDt\xE9shez nem root Linux-felhaszn\xE1l\xF3 \xE9s systemd sz\xFCks\xE9ges.");
   const cli = realpathSync3(process.argv[1]);
-  const pkg = dirname8(dirname8(cli));
-  const prefix = dirname8(dirname8(dirname8(dirname8(pkg))));
-  if (cli !== join11(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync7(prefix).uid !== uid || statSync7(pkg).uid !== uid) {
+  const pkg = dirname9(dirname9(cli));
+  const prefix = dirname9(dirname9(dirname9(dirname9(pkg))));
+  if (cli !== join12(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync7(prefix).uid !== uid || statSync7(pkg).uid !== uid) {
     throw new Error("A figyel\u0151 csak felhaszn\xE1l\xF3i npm-prefixbe glob\xE1lisan telep\xEDtett Haszno CLI-t friss\xEDt.");
   }
-  accessSync(join11(prefix, "lib/node_modules/@haszno"), constants.W_OK);
-  const manifest = JSON.parse(readFileSync21(join11(pkg, "package.json"), "utf8"));
+  accessSync(join12(prefix, "lib/node_modules/@haszno"), constants.W_OK);
+  const manifest = JSON.parse(readFileSync21(join12(pkg, "package.json"), "utf8"));
   if (manifest.name !== packageName || typeof manifest.version !== "string" || !stableVersion.test(manifest.version)) {
     throw new Error("Nem t\xE1mogatott Haszno CLI telep\xEDt\xE9s vagy verzi\xF3.");
   }
   return { cli, prefix, version: manifest.version };
 }
 function runNpm(prefix, args, timeout) {
-  const npm = realpathSync3(join11(dirname8(process.execPath), "npm"));
+  const npm = realpathSync3(join12(dirname9(process.execPath), "npm"));
   try {
     return execFileSync2(process.execPath, [
       npm,
@@ -15150,8 +15182,8 @@ function runNpm(prefix, args, timeout) {
       "--userconfig=/dev/null",
       "--globalconfig=/dev/fd/0"
     ], {
-      cwd: homedir5(),
-      env: { HOME: homedir5(), PATH: "/usr/bin:/bin" },
+      cwd: homedir4(),
+      env: { HOME: homedir4(), PATH: "/usr/bin:/bin" },
       encoding: "utf8",
       timeout,
       stdio: ["ignore", "pipe", "pipe"]
@@ -15167,10 +15199,10 @@ async function checkForUpdate(version, run2, getDigest) {
   if (!newerStableVersion(version, latest)) return null;
   const expected = (await getDigest(latest)).trim();
   if (!/^[a-f0-9]{128}$/.test(expected)) throw new Error("Hi\xE1nyzik a k\xE9zbes\xEDtett kiad\xE1s \xE9rv\xE9nyes SHA-512 ellen\u0151rz\u0151\xF6sszege.");
-  const stage = mkdtempSync(join11(tmpdir(), "haszno-cli-update-"));
+  const stage = mkdtempSync(join12(tmpdir(), "haszno-cli-update-"));
   try {
     run2(["pack", packageName + "@" + latest, "--pack-destination", stage], 6e4);
-    const archive = join11(stage, `haszno-cli-${latest}.tgz`);
+    const archive = join12(stage, `haszno-cli-${latest}.tgz`);
     const actual = createHash2("sha512").update(readFileSync21(archive)).digest("hex");
     if (actual !== expected) throw new Error("A let\xF6lt\xF6tt csomag SHA-512 ellen\u0151rz\u0151\xF6sszege elt\xE9r a hivatalos kiad\xE1st\xF3l.");
     run2(["install", archive], 9e4);
@@ -15198,13 +15230,13 @@ function registerUpdateCommands(program2) {
   });
   update.command("enable").description("Enable automatic stable updates").action(() => {
     const { cli } = installedCli();
-    accessSync(realpathSync3(join11(dirname8(process.execPath), "npm")), constants.R_OK);
+    accessSync(realpathSync3(join12(dirname9(process.execPath), "npm")), constants.R_OK);
     execFileSync2("systemctl", ["--user", "show", "--property=Version"], { timeout: 15e3, stdio: "ignore" });
-    const config = process.env.XDG_CONFIG_HOME || join11(homedir5(), ".config");
-    const dir = join11(config, "systemd/user");
+    const config = process.env.XDG_CONFIG_HOME || join12(homedir4(), ".config");
+    const dir = join12(config, "systemd/user");
     mkdirSync11(dir, { recursive: true, mode: 448 });
     for (const [name, value] of Object.entries(updateUnitFiles(process.execPath, cli))) {
-      const file = join11(dir, name);
+      const file = join12(dir, name);
       try {
         writeFileSync14(file, value, { flag: "wx", mode: 420 });
       } catch (error) {
@@ -15212,9 +15244,9 @@ function registerUpdateCommands(program2) {
         const existing = readFileSync21(file, "utf8");
         if (existing === value) continue;
         if (!existing.startsWith(managed)) throw new Error(`Nem \xEDrom fel\xFCl a megl\xE9v\u0151 systemd-f\xE1jlt: ${file}`);
-        const staging = mkdtempSync(join11(dir, ".haszno-cli-update-"));
+        const staging = mkdtempSync(join12(dir, ".haszno-cli-update-"));
         try {
-          const replacement = join11(staging, name);
+          const replacement = join12(staging, name);
           writeFileSync14(replacement, value, { mode: 420 });
           renameSync3(replacement, file);
         } finally {
@@ -15333,8 +15365,8 @@ import { execFileSync as execFileSync3, spawn as spawn3 } from "child_process";
 import { createHash as createHash3 } from "crypto";
 import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync5, createWriteStream, mkdirSync as mkdirSync12, mkdtempSync as mkdtempSync2, readFileSync as readFileSync22, renameSync as renameSync4, rmSync as rmSync3 } from "fs";
 import { connect } from "net";
-import { homedir as homedir6 } from "os";
-import { delimiter, join as join12 } from "path";
+import { homedir as homedir5 } from "os";
+import { delimiter, join as join13 } from "path";
 import { Readable, Transform } from "stream";
 import { pipeline } from "stream/promises";
 var COMMON_PORTS = [3e3, 5173, 4321, 8080, 8e3, 4200, 3001];
@@ -15399,7 +15431,7 @@ function portAnswers(host, port) {
 }
 function readPackageJson() {
   try {
-    return readFileSync22(join12(process.cwd(), "package.json"), "utf8");
+    return readFileSync22(join13(process.cwd(), "package.json"), "utf8");
   } catch {
     return void 0;
   }
@@ -15414,7 +15446,7 @@ function executable(path2) {
 }
 async function downloadCloudflared(asset, target2, dir) {
   mkdirSync12(dir, { recursive: true, mode: 448 });
-  const stage = mkdtempSync2(join12(dir, ".download-"));
+  const stage = mkdtempSync2(join13(dir, ".download-"));
   try {
     const response = await fetch(releaseBase2 + asset, { signal: AbortSignal.timeout(5 * 6e4) });
     if (!response.ok || !response.body) throw new Error(`A cloudflared let\xF6lt\xE9se nem siker\xFClt (HTTP ${response.status}).`);
@@ -15433,7 +15465,7 @@ async function downloadCloudflared(asset, target2, dir) {
       }
     });
     process.stderr.write("cloudflared let\xF6lt\xE9se\u2026");
-    const file = join12(stage, asset);
+    const file = join13(stage, asset);
     await pipeline(Readable.fromWeb(response.body), progress, createWriteStream(file));
     process.stderr.write(" k\xE9sz.\n");
     if (createHash3("sha256").update(readFileSync22(file)).digest("hex") !== CLOUDFLARED_SHA256[asset]) {
@@ -15442,7 +15474,7 @@ async function downloadCloudflared(asset, target2, dir) {
     let binary = file;
     if (asset.endsWith(".tgz")) {
       execFileSync3("tar", ["-xzf", file, "-C", stage]);
-      binary = join12(stage, "cloudflared");
+      binary = join13(stage, "cloudflared");
     }
     chmodSync5(binary, 493);
     renameSync4(binary, target2);
@@ -15452,10 +15484,10 @@ async function downloadCloudflared(asset, target2, dir) {
 }
 async function findCloudflared() {
   const name = process.platform === "win32" ? "cloudflared.exe" : "cloudflared";
-  const onPath = (process.env["PATH"] ?? "").split(delimiter).filter(Boolean).map((dir2) => join12(dir2, name)).find(executable);
+  const onPath = (process.env["PATH"] ?? "").split(delimiter).filter(Boolean).map((dir2) => join13(dir2, name)).find(executable);
   if (onPath) return onPath;
-  const dir = join12(homedir6(), ".haszno", "bin");
-  const target2 = join12(dir, `cloudflared-${CLOUDFLARED_VERSION}${process.platform === "win32" ? ".exe" : ""}`);
+  const dir = join13(homedir5(), ".haszno", "bin");
+  const target2 = join13(dir, `cloudflared-${CLOUDFLARED_VERSION}${process.platform === "win32" ? ".exe" : ""}`);
   if (executable(target2)) return target2;
   const asset = cloudflaredAsset(process.platform, process.arch);
   if (!asset) throw new Error(`Ehhez a platformhoz (${process.platform}/${process.arch}) telep\xEDtsd k\xE9zzel a cloudflared programot.`);
@@ -15844,7 +15876,7 @@ function registerVideoCommands(program2, http, depsOverride) {
 
 // src/commands/media.ts
 import { mkdirSync as mkdirSync13, writeFileSync as writeFileSync16 } from "fs";
-import { join as join14 } from "path";
+import { join as join15 } from "path";
 import { createInterface as createInterface8 } from "readline/promises";
 import { InvalidArgumentError as InvalidArgumentError5, Option as Option8 } from "commander";
 var MODELS = ["marketing-image", "soul-2", "seedance-2.5", "kling-4.5", "muse-video-2", "video-swap"];
@@ -15934,7 +15966,7 @@ function registerMediaCommands(program2, http, overrides = {}) {
       const res = await deps.fetchFn(url, { signal: AbortSignal.timeout(3e5) });
       if (!res.ok || Number(res.headers.get("content-length") ?? 0) > MAX_FILE_BYTES) throw new Error(`Nem siker\xFClt let\xF6lteni (HTTP ${res.status}): ${clean(g.resultUrl)}`);
       const extension = /\.(png|jpe?g|webp|mp4|mov)$/i.exec(url.pathname)?.[1]?.toLowerCase() ?? (g.kind === "video" ? "mp4" : "png");
-      const file = join14(dir, `haszno-${g.id}.${extension}`);
+      const file = join15(dir, `haszno-${g.id}.${extension}`);
       writeFileSync16(file, Buffer.from(await res.arrayBuffer()));
       files.push(file);
     }
@@ -16292,8 +16324,8 @@ function registerHelpCommands(program2) {
 import { InvalidArgumentError as InvalidArgumentError6, Option as Option10 } from "commander";
 import { stripVTControlCharacters as stripVTControlCharacters6 } from "util";
 import { mkdirSync as mkdirSync14, readFileSync as readFileSync24, renameSync as renameSync5, statSync as statSync8, writeFileSync as writeFileSync17 } from "fs";
-import { homedir as homedir7 } from "os";
-import { isAbsolute as isAbsolute3, join as join15 } from "path";
+import { homedir as homedir6 } from "os";
+import { isAbsolute as isAbsolute3, join as join16 } from "path";
 var HOST = "https://docs.haszno.com";
 var LANGS = ["hu", "en", "sk", "de", "ro"];
 var TIMEOUT_MS4 = 1e4;
@@ -16311,9 +16343,9 @@ var oneLine = (value) => clean2(String(value ?? "")).replace(/\s+/g, " ");
 var FRESH_MS = 60 * 6e4;
 function defaultDocsCacheDir(env = process.env) {
   const base = env["XDG_CACHE_HOME"];
-  return join15(base && isAbsolute3(base) ? base : join15(homedir7(), ".cache"), "haszno", "docs");
+  return join16(base && isAbsolute3(base) ? base : join16(homedir6(), ".cache"), "haszno", "docs");
 }
-var cacheFile = (dir, path2) => join15(dir, path2.slice(1).replace(/[^a-z0-9.-]/gi, "_") + ".json");
+var cacheFile = (dir, path2) => join16(dir, path2.slice(1).replace(/[^a-z0-9.-]/gi, "_") + ".json");
 function readCache2(dir, path2, valid) {
   try {
     const file = cacheFile(dir, path2);
@@ -17226,8 +17258,8 @@ function registerDataCommands(program2, httpOpts, stdin = readStdin2) {
 // src/commands/init.ts
 import { spawn as spawn5 } from "child_process";
 import { existsSync as existsSync8 } from "fs";
-import { homedir as homedir8 } from "os";
-import { join as join16 } from "path";
+import { homedir as homedir7 } from "os";
+import { join as join17 } from "path";
 var SKILL_REF = "v0.3.0";
 var SKILL_COMMAND = `curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/${SKILL_REF}/install.sh | bash`;
 var tokenAccepted = async (opts) => (await checkDoctor(opts)).auth.status === "ok";
@@ -17242,7 +17274,7 @@ function registerInitCommand(program2, options2 = {}) {
   const {
     configPath = CONFIG_PATH,
     httpOpts = {},
-    home = homedir8(),
+    home = homedir7(),
     env = process.env,
     confirm: confirm2 = askConfirm3,
     isTTY: isTTY3 = () => Boolean(process.stdin.isTTY),
@@ -17305,7 +17337,7 @@ A token a konfigur\xE1ci\xF3s f\xE1jlba ker\xFCl; megl\xE9v\u0151 f\xE1jlr\xF3l 
       }
     }
     if (agents.some((a) => a.id === "claude")) {
-      const skillDir = join16(env["CLAUDE_SKILL_DIR"] || join16(home, ".claude", "skills"), "haszno");
+      const skillDir = join17(env["CLAUDE_SKILL_DIR"] || join17(home, ".claude", "skills"), "haszno");
       const step = { target: "skill", status: "skipped", path: skillDir };
       steps.push(step);
       if (existsSync8(skillDir)) step.status = "exists";
