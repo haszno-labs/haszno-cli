@@ -1229,7 +1229,7 @@ function registerOperations(program2, client2, opts, profile2) {
 
 // src/commands/workflow.ts
 import { createHash, randomUUID as randomUUID2 } from "crypto";
-import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "fs";
+import { linkSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "fs";
 import { dirname, join as join2 } from "path";
 import { isDeepStrictEqual } from "util";
 
@@ -1552,6 +1552,9 @@ function snapshot(ids2, rows3) {
   return ids2.map((proposalId) => {
     const row = rows3.find((p) => p.id === proposalId && p.status === "pending");
     if (!row) throw new Error("Missing or no longer pending proposal. Create a new plan.");
+    if (!Number.isSafeInteger(row.productId) || row.productId < 1 || !Number.isFinite(row.oldPriceGross) || !Number.isFinite(row.proposedPriceGross) || row.oldPriceGross < 0 || row.proposedPriceGross < 0) {
+      throw new Error("Invalid proposal preview.");
+    }
     return { proposalId, productId: row.productId, oldPriceGross: row.oldPriceGross, newPriceGross: row.proposedPriceGross };
   });
 }
@@ -1565,11 +1568,11 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
   function save(id, suffix, data) {
     mkdirSync(dir, { recursive: true, mode: 448 });
     const temp = file(id, randomUUID2());
-    writeFileSync(temp, JSON.stringify(data), { flag: "wx", mode: 384, flush: true });
     try {
+      writeFileSync(temp, JSON.stringify(data), { flag: "wx", mode: 384, flush: true });
       linkSync(temp, file(id, suffix));
     } finally {
-      unlinkSync(temp);
+      rmSync(temp, { force: true });
     }
   }
   async function mutate(id, marker, send2) {
@@ -1638,7 +1641,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
     cmd.action(async (id, { yes, acceptCurrent }) => {
       const plan = load(id, "json");
       if (!plan) throw new Error("Plan not found in this profile and connection.");
-      const applied = load(id, "applied");
+      const applied = load(id, "applied") || plan.kind === "prices" && load(id, "reconciled");
       const rollback = load(id, "undone");
       const status = rollback ? rollback.rolledBack === applied.applied ? "undone" : "undo_incomplete" : load(id, "undoing") ? "undo_unknown" : applied && plan.kind === "proposals" && applied.applied !== plan.changes.length ? "apply_incomplete" : applied ? "applied" : load(id, "applying") ? "apply_unknown" : "preview";
       if (verb === "diff") return show3(id, plan, status);
@@ -1646,6 +1649,13 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
         if (plan.kind === "prices") {
           const live = await client2.products.pricePlanStatus(plan.preview.operationId);
           if (!matches(live, plan.preview)) throw new Error("Price plan mismatch.");
+          if (live.status === "applied" && !applied) {
+            try {
+              save(id, "reconciled", true);
+            } catch (error) {
+              if (error.code !== "EEXIST") throw error;
+            }
+          }
           return show3(id, plan, live.status === "preview" && status !== "preview" ? status : live.status);
         }
         return show3(id, plan, status);
@@ -1656,6 +1666,9 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
           throw new Error("Only a confirmed proposal batch supports undo.");
         }
         const result = await mutate(id, "undoing", () => client2.proposals.rollback({ batchId: applied.batchId }));
+        if (!Number.isSafeInteger(result.rolledBack) || result.rolledBack < 0 || result.rolledBack > applied.applied) {
+          throw new Error("Invalid rollback receipt. Inspect proposals before proceeding.");
+        }
         save(id, "undone", { rolledBack: result.rolledBack });
         if (result.rolledBack !== applied.applied) throw new Error("Incomplete rollback. Check resume and inspect proposals.");
         console.log(terminalJson({ rolledBack: result.rolledBack }));
@@ -4306,7 +4319,7 @@ import { readFileSync as readFileSync7, statSync as statSync2 } from "fs";
 import { createInterface } from "readline";
 
 // src/client/scan-journal.ts
-import { appendFileSync, mkdirSync as mkdirSync4, readFileSync as readFileSync6, renameSync, rmSync, statSync, writeFileSync as writeFileSync4 } from "fs";
+import { appendFileSync, mkdirSync as mkdirSync4, readFileSync as readFileSync6, renameSync, rmSync as rmSync2, statSync, writeFileSync as writeFileSync4 } from "fs";
 import { dirname as dirname4, join as join5 } from "path";
 var RESEND_MS = 6 * 864e5;
 var EMPTY_MS = 1e4;
@@ -4319,8 +4332,9 @@ var alive = (pid) => {
   }
 };
 var ScanJournal = class _ScanJournal {
-  constructor(file) {
+  constructor(file, lock) {
     this.file = file;
+    this.lock = lock;
     let text = "";
     try {
       text = readFileSync6(file, "utf8");
@@ -4336,6 +4350,7 @@ var ScanJournal = class _ScanJournal {
     if (text && !text.endsWith("\n")) appendFileSync(file, "\n");
   }
   file;
+  lock;
   /** Scans not looked up yet: code → when each was read. */
   pending = /* @__PURE__ */ new Map();
   /** Noted, and not confirmed by the server. */
@@ -4343,9 +4358,10 @@ var ScanJournal = class _ScanJournal {
   left = [];
   /** Throws while another running command reads into the same file. */
   static open(baseUrl, storeId) {
-    const file = join5(configRoot, `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, "_")}-${storeId}.jsonl`);
+    const name = `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, "_")}-${storeId}.jsonl`;
+    const file = join5(dirname4(CONFIG_PATH), name);
     mkdirSync4(dirname4(file), { recursive: true, mode: 448 });
-    const lock = `${file}.lock`;
+    const lock = join5(configRoot, `${name}.lock`);
     const busy = () => new CodedError(`Ehhez a bolthoz m\xE1r fut egy beolvas\xE1s ezen a g\xE9pen. Azt fejezd be el\u0151bb. Ha biztosan nem fut, t\xF6r\xF6ld ezt a f\xE1jlt: ${lock}`, "scan_running");
     const take = () => writeFileSync4(lock, String(process.pid), { flag: "wx", mode: 384 });
     try {
@@ -4359,7 +4375,7 @@ var ScanJournal = class _ScanJournal {
         const aside = `${lock}.${process.pid}`;
         renameSync(lock, aside);
         const moved = readFileSync6(aside, "utf8");
-        rmSync(aside, { force: true });
+        rmSync2(aside, { force: true });
         if (moved !== owner) {
           writeFileSync4(lock, moved, { flag: "wx", mode: 384 });
           throw busy();
@@ -4370,9 +4386,9 @@ var ScanJournal = class _ScanJournal {
       }
     }
     try {
-      return new _ScanJournal(file);
+      return new _ScanJournal(file, lock);
     } catch (error) {
-      rmSync(lock, { force: true });
+      rmSync2(lock, { force: true });
       throw error;
     }
   }
@@ -4390,8 +4406,8 @@ var ScanJournal = class _ScanJournal {
     for (const entry of entries) this.apply(entry);
   }
   close(finished) {
-    if (finished) rmSync(this.file, { force: true });
-    rmSync(`${this.file}.lock`, { force: true });
+    if (finished) rmSync2(this.file, { force: true });
+    rmSync2(this.lock, { force: true });
   }
   apply(entry) {
     if (entry.t === "scan") {
@@ -15102,7 +15118,7 @@ function registerSupplierCommands(program2, http) {
 // src/commands/update.ts
 import { execFileSync as execFileSync2 } from "child_process";
 import { createHash as createHash2 } from "crypto";
-import { constants, accessSync, mkdirSync as mkdirSync11, mkdtempSync, readFileSync as readFileSync21, realpathSync as realpathSync3, renameSync as renameSync3, rmSync as rmSync2, statSync as statSync7, writeFileSync as writeFileSync14 } from "fs";
+import { constants, accessSync, mkdirSync as mkdirSync11, mkdtempSync, readFileSync as readFileSync21, realpathSync as realpathSync3, renameSync as renameSync3, rmSync as rmSync3, statSync as statSync7, writeFileSync as writeFileSync14 } from "fs";
 import { homedir as homedir4, tmpdir } from "os";
 import { dirname as dirname9, isAbsolute as isAbsolute2, join as join12 } from "path";
 var packageName = "@haszno/cli";
@@ -15208,7 +15224,7 @@ async function checkForUpdate(version, run2, getDigest) {
     run2(["install", archive], 9e4);
     return latest;
   } finally {
-    rmSync2(stage, { recursive: true, force: true });
+    rmSync3(stage, { recursive: true, force: true });
   }
 }
 async function officialDigest(version) {
@@ -15250,7 +15266,7 @@ function registerUpdateCommands(program2) {
           writeFileSync14(replacement, value, { mode: 420 });
           renameSync3(replacement, file);
         } finally {
-          rmSync2(staging, { recursive: true, force: true });
+          rmSync3(staging, { recursive: true, force: true });
         }
       }
     }
@@ -15363,7 +15379,7 @@ function registerReturnsCommands(program2, opts) {
 // src/commands/preview.ts
 import { execFileSync as execFileSync3, spawn as spawn3 } from "child_process";
 import { createHash as createHash3 } from "crypto";
-import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync5, createWriteStream, mkdirSync as mkdirSync12, mkdtempSync as mkdtempSync2, readFileSync as readFileSync22, renameSync as renameSync4, rmSync as rmSync3 } from "fs";
+import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync5, createWriteStream, mkdirSync as mkdirSync12, mkdtempSync as mkdtempSync2, readFileSync as readFileSync22, renameSync as renameSync4, rmSync as rmSync4 } from "fs";
 import { connect } from "net";
 import { homedir as homedir5 } from "os";
 import { delimiter, join as join13 } from "path";
@@ -15479,7 +15495,7 @@ async function downloadCloudflared(asset, target2, dir) {
     chmodSync5(binary, 493);
     renameSync4(binary, target2);
   } finally {
-    rmSync3(stage, { recursive: true, force: true });
+    rmSync4(stage, { recursive: true, force: true });
   }
 }
 async function findCloudflared() {
