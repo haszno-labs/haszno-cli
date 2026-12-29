@@ -38,6 +38,10 @@ export function slugOf(title: string): string {
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—' }
+const SRC = /[\s"'/]src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+const HREF = /[\s"'/]href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+/** Only a web address is handed to the browser, whatever the server answers. */
+const webAddress = (url: string | undefined): url is string => !!url && /^https?:\/\//i.test(url)
 const ACCENTS: Record<string, string> = { acute: '\u0301', uml: '\u0308', dblac: '\u030b' }
 
 function decodeEntities(text: string): string {
@@ -48,28 +52,61 @@ function decodeEntities(text: string): string {
     }
     const accented = /^([aeiou])(acute|uml|dblac)$/i.exec(name)
     if (accented) return (accented[1]! + ACCENTS[accented[2]!.toLowerCase()]!).normalize('NFC')
-    return ENTITIES[name.toLowerCase()] ?? whole
+    return Object.hasOwn(ENTITIES, name.toLowerCase()) ? ENTITIES[name.toLowerCase()]! : whole
   })
 }
 
-/** Comments and the bodies of scripts and styles: what is written there is no element of the page. */
-const markup = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '').replace(/(<(script|style)\b[^>]*>)[\s\S]*?<\/\2\s*>/gi, '$1')
+/**
+ * The opening tags of the page. Comments, and the text inside a script, a style or the title, hold no elements.
+ * It walks once from left to right: a regular expression over unclosed tags would take minutes on 1 MB.
+ */
+function* openingTags(html: string): Generator<{ name: string; tag: string; text: string }> {
+  // ASCII only: toLowerCase makes some letters longer and would shift the positions.
+  const lower = html.replace(/[A-Z]+/g, (part) => part.toLowerCase())
+  const missing = new Set<string>()
+  for (let at = html.indexOf('<'); at !== -1; at = html.indexOf('<', at)) {
+    if (html.startsWith('<!--', at)) {
+      const close = html.indexOf('-->', at + 4)
+      if (close === -1) return
+      at = close + 3
+      continue
+    }
+    const name = /^[a-z][a-z0-9-]*/.exec(lower.slice(at + 1, at + 40))?.[0]
+    if (!name) { at++; continue }
+    let end = at + 1 + name.length
+    for (let quote = ''; end < html.length && (quote || html[end] !== '>'); end++) {
+      const char = html[end]!
+      if (quote) { if (char === quote) quote = '' }
+      else if ((char === '"' || char === "'") && /=\s*$/.test(html.slice(Math.max(0, end - 8), end))) quote = char
+    }
+    if (end >= html.length) return
+    const tag = html.slice(at, end + 1)
+    at = end + 1
+    let text = ''
+    if ((name === 'script' || name === 'style' || name === 'title') && !missing.has(name)) {
+      const close = lower.indexOf(`</${name}`, at)
+      if (close === -1) missing.add(name)
+      else { text = html.slice(at, close); at = close + 1 }
+    }
+    yield { name, tag, text }
+  }
+}
 
 export function titleOf(html: string): string {
-  const found = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(markup(html))?.[1] ?? ''
-  return decodeEntities(found).replace(/\s+/g, ' ').trim()
+  for (const { name, text } of openingTags(html)) if (name === 'title') return decodeEntities(text).replace(/\s+/g, ' ').trim()
+  return ''
 }
 
 /** Files the page refers to outside itself: the sandboxed frame may not load them. */
 export function externalFiles(html: string): string[] {
-  const found: string[] = []
-  for (const [tag, name] of markup(html).matchAll(/<(script|link|img)\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
-    const attribute = name!.toLowerCase() === 'link' ? 'href' : 'src'
-    const match = new RegExp(`[\\s"'/]${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)
+  const found = new Set<string>()
+  for (const { name, tag } of openingTags(html)) {
+    if (name !== 'script' && name !== 'link' && name !== 'img') continue
+    const match = (name === 'link' ? HREF : SRC).exec(tag)
     const value = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim()
-    if (value && !/^(data:|#)/i.test(value)) found.push(value)
+    if (value && !/^(data:|#)/i.test(value)) found.add(value)
   }
-  return [...new Set(found)]
+  return [...found]
 }
 
 /** The path of a page from "<project>/<slug>" or a slug alone. */
@@ -121,7 +158,7 @@ async function publish(source: string, o: PublishOptions, cmd: Command, opts: Ht
   const refuse = (message: string) => failCli(message, 2, { json })
   requireLogin(opts, json)
   const html = await readHtml(source, json)
-  const title = o.title === undefined ? titleOf(html).slice(0, 100).trim() : o.title.trim()
+  const title = o.title === undefined ? titleOf(html).slice(0, 100).replace(/[\ud800-\udbff]$/, '').trim() : o.title.trim()
   if (!title) refuse(o.title === undefined ? 'A HTML-ben nincs <title>: add meg a címet a --title kapcsolóval.' : 'A --title nem lehet üres.')
   if (title.length > 100) refuse('A cím legfeljebb 100 karakter lehet.')
   const slug = o.slug ?? slugOf(title)
@@ -156,7 +193,7 @@ async function publish(source: string, o: PublishOptions, cmd: Command, opts: Ht
   if (json) printJson(saved)
   // The link is the last line of stdout on its own: scripts and agents take it from there.
   else printLines([`Közzétéve: ${clean(saved.title)} (${clean(saved.key)})`, clean(saved.url)])
-  if (o.open) await openUrl(saved.url)
+  if (o.open && webAddress(saved.url)) await openUrl(saved.url)
 }
 
 async function list(cmd: Command, opts: HttpOptions): Promise<void> {
@@ -220,7 +257,7 @@ export function registerPageCommands(program: Command, opts: HttpOptions): void 
       const { key, path } = pageAt(value, json)
       const { url } = await load(json, () => head(path, opts))
       // The address is not put together here: only the server knows it.
-      if (!url || !/^https?:\/\//i.test(url)) {
+      if (!webAddress(url)) {
         return failCli('A szerver nem adta meg az oldal linkjét.', 1, {
           json, code: 'url_unavailable', hint: 'A linket a mentéskor a haszno page publish kimenetének utolsó sora adta meg.',
         })

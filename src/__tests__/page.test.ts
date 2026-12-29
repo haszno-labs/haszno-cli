@@ -125,3 +125,16 @@ it('makes slugs and titles, and finds external files', () => {
   expect(titleOf('<!-- <title>no</title> --><title>\n Egy &#233;s\n k&#x151; </title>')).toBe('Egy és kő')
   expect(externalFiles('<img src=a.png><img data-src="x" src="data:image/png;base64,AA"><link href=\'b.css\'><script>"<img src=c.png>"</script><a href="https://x">')).toEqual(['a.png', 'b.css'])
 })
+
+it('reads broken files of 1 MB at once, and odd titles as they are', () => {
+  const started = Date.now()
+  for (const part of ['<img ', '<!--', '<title>', '<script>', '<img src="', '<style><title>', 'src ']) {
+    const html = part.repeat(Math.floor(MAX_PAGE_BYTES / part.length))
+    titleOf(html)
+    externalFiles(html)
+  }
+  expect(Date.now() - started).toBeLessThan(5000)
+  expect(titleOf('<title>&constructor;</title>')).toBe('&constructor;')
+  expect(titleOf('<p>İİİİ</p><TITLE lang="hu">Jó > rossz</Title>')).toBe('Jó > rossz')
+  expect(externalFiles('<img alt="a > b" src="c.png">')).toEqual(['c.png'])
+})
