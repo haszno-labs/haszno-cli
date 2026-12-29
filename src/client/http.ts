@@ -143,13 +143,15 @@ export async function request<T>(
       let requestId: string | undefined
       let docs: string | undefined
       let documentId: number | undefined
+      let approvalRequest: unknown
       try {
         // Read once: the code decides about a retry and the same body gives the error message.
-        const json = (await response.json()) as { error?: string; message?: string; code?: string; requestId?: string; docs?: unknown; documentId?: unknown }
+        const json = (await response.json()) as { error?: string; message?: string; code?: string; requestId?: string; docs?: unknown; documentId?: unknown; request?: unknown }
         docs = docsUrl(json.docs)
         // The Data API (/api/data/v1) answers with `message`, every other route with `error`.
         message = json.error || json.message || message
         if (json.code) code = json.code
+        if (code === 'credit_limit_needs_owner') approvalRequest = json.request
         if (json.requestId) requestId = json.requestId
         if (Number.isSafeInteger(json.documentId)) documentId = json.documentId as number
       } catch {
@@ -173,6 +175,7 @@ export async function request<T>(
       }
       if (!read && response.status >= 500) message = uncertainWrite(message)
       const error = new HasznoApiError(response.status, message, code, requestId, docs)
+      if (approvalRequest !== undefined) error.approvalRequest = approvalRequest
       error.retryAfterMs = retryAfterMs(response)
       error.documentId = documentId
       if (uncertain) error.mayHaveRun = true

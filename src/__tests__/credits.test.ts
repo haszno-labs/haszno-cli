@@ -1,0 +1,107 @@
+import { Command } from 'commander'
+import { describe, expect, it, vi } from 'vitest'
+import { registerCreditsCommands } from '../commands/credits.js'
+
+const route = '/api/agent/credit-limits'
+const overview = {
+  parts: [
+    { id: 'blue:voice', group: 'blue', name: 'Hang' },
+    { id: 'blue', group: null, name: 'BLUE' },
+    { id: 'data', group: null, name: 'Adat' },
+  ],
+  limits: [{ part: 'blue:voice', userId: 7, name: 'Éva', credits: 40, used: 10, period: 'day', stop: false, resetsAt: '2027-01-01T00:00:00Z' }],
+  people: [{ userId: 7, name: 'Éva' }, { userId: 8, name: 'a@example.com' }],
+  use: [{ part: 'blue', process: 'blue:voice', credits: 60 }, { part: 'blue', process: null, credits: 20 }],
+  canManage: true, settings: { agentDailyCap: 50, agentToday: 5, paidToday: 0, dailyPaidCap: null },
+}
+const pending = { pending: true, actionId: 12, approvalUrl: 'https://haszno.example/approve/12' }
+const tool = (data: unknown, isError = false) => Response.json({ result: { isError, content: [{ type: 'text', text: JSON.stringify(data) }] } })
+const saved = () => Response.json({ changed: true, limits: [] })
+
+async function run(args: string[], ...responses: Response[]) {
+  const calls: { path: string; method?: string; body: any }[] = []
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    calls.push({ path: new URL(String(input)).pathname, method: init?.method, body: init?.body && JSON.parse(String(init.body)) })
+    return responses.shift() ?? Response.json({}, { status: 400 })
+  }
+  let out = ''
+  let err = ''
+  let exit: number | undefined
+  const spies = [
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => { out += String(chunk); return true }),
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { err += String(chunk); return true }),
+    vi.spyOn(process, 'exit').mockImplementation((code) => { exit = Number(code); throw new Error('exit') }),
+  ]
+  try {
+    const program = new Command('haszno').option('--json').exitOverride()
+    registerCreditsCommands(program, { baseUrl: 'https://haszno.example', apiKey: 'haszno_test_fixture', fetch, readConfig: () => ({}) })
+    await program.parseAsync(['credits', ...args], { from: 'user' }).catch((error: unknown) => { if (exit === undefined) throw error })
+  } finally {
+    for (const spy of spies) spy.mockRestore()
+  }
+  return { calls, out, err, exit }
+}
+
+describe('haszno credits', () => {
+  it('groups monthly use and shows the separate daily limit and reset', async () => {
+    const { out, calls } = await run(['limits'], Response.json(overview))
+    expect(calls[0]).toMatchObject({ method: 'GET', path: route })
+    expect(out).toMatch(/blue · BLUE\s+\| 80.*\n  blue:voice · Hang\s+\| 60.*Éva.*napi.*10 \/ 40.*figyelés.*25%.*jan\. 1\. 01:00/)
+    expect(out).toContain('data · Adat')
+    expect(out).toContain('Ügynökök és API-kulcsok napi korlátja (agents): 5 / 50')
+    expect(JSON.parse((await run(['limits', '--json'], Response.json(overview))).out)).toEqual(overview)
+  })
+
+  it.each(['20000', '20_000', '20 000'])('tightens directly for %s', async (amount) => {
+    const { calls, out } = await run(['limit', 'set', 'blue:voice', amount, '--json'], saved())
+    expect(calls).toEqual([{ method: 'POST', path: route, body: { part: 'blue:voice', credits: 20000, userId: null, period: 'month', stop: true } }])
+    expect(JSON.parse(out).changed).toBe(true)
+  })
+
+  it.each(['+1', '1e3', '2.5', '20__000', '20 00', '1_000 000', '1000000001'])('rejects %s before writing', async (amount) => {
+    expect(await run(['limit', 'set', 'all', amount])).toMatchObject({ calls: [], exit: 2 })
+  })
+
+  it('resolves a name and queues the exact set request on owner conflict', async () => {
+    const body = { part: null, userId: 7, period: 'day', credits: 20000, stop: false }
+    const request = { method: 'POST', path: route + '/request', body: { action: 'set', ...body } }
+    const conflict = Response.json({ code: 'credit_limit_needs_owner', request }, { status: 409 })
+    const { calls, out } = await run(['limit', 'set', 'all', '20', '000', '--watch', '--person', 'éva', '--per', 'day'],
+      Response.json(overview), conflict, tool(pending))
+    expect(calls[1].body).toEqual(body)
+    expect(calls[2].body.params).toEqual({ name: 'haszno_api_call', arguments: { ...request, confirm: true } })
+    expect(out).toContain('jóváhagyásra vár')
+    expect(out).toContain(pending.approvalUrl)
+    expect(out).not.toContain('mentve')
+  })
+
+  it('queues removal directly and preserves the approval URL in JSON', async () => {
+    const { calls, out } = await run(['limit', 'remove', 'mail:send', '--person', 'a@example.com', '--json'], Response.json(overview), tool(pending))
+    expect(calls).toHaveLength(2)
+    expect(calls[1].body.params.arguments).toEqual({
+      method: 'POST', path: route + '/request', confirm: true, body: { action: 'remove', part: 'mail:send', userId: 8, period: 'month' },
+    })
+    expect(JSON.parse(out)).toEqual(pending)
+  })
+
+  it('uses the setting forms and sends zero for off', async () => {
+    expect((await run(['limit', 'off', 'agents'], saved())).calls[0].body).toEqual({ setting: 'agentDailyCap', credits: 0 })
+    expect((await run(['limit', 'remove', 'paid'], tool(pending))).calls[0].body.params.arguments.body)
+      .toEqual({ setting: 'dailyPaidCap', action: 'remove' })
+  })
+
+  it('does not claim approval is pending without confirmation', async () => {
+    expect(await run(['limit', 'remove', 'data'], tool({}))).toMatchObject({ exit: 1, out: '' })
+  })
+
+  it('explains unavailable REST and MCP routes', async () => {
+    const missing = { status: 404, error: 'Route not found' }
+    for (const result of [
+      await run(['limits'], Response.json(missing, { status: 404 })),
+      await run(['limit', 'remove', 'all'], tool(missing, true)),
+    ]) {
+      expect(result.exit).toBe(1)
+      expect(result.err).toContain('A szerver még nem ismeri')
+    }
+  })
+})
