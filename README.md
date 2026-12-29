@@ -19,7 +19,7 @@ Discover current hosted operations with `tools ls <keyword>` and `tools describe
 `update --all` checks the CLI-managed package only; `--yes` installs a verified compatible update. It does not update independent agents or skills.
 
 1. Use `plan prices --ids 12,13` with a shop token, or `plan proposals --ids 42,43` with an account key (pending proposal IDs, 15-minute preview).
-2. Review `diff <id>` before `apply <id> --yes`. Plans are private local files scoped to profile, server and credentials. Keep the same credentials.
+2. Review `diff <id>` before `apply <id> --yes`. Proposals also require `--accept-current`: the CLI rechecks pending values but the server approves **IDs**, not locked prices, so concurrent changes can still be approved. Plans are private local files scoped to profile, server and credentials. Keep the same credentials.
 3. `resume <id>` checks server price status or the local proposal receipt without replaying. For an unknown outcome inspect the server before taking further action.
 4. `undo <id> --yes` only rolls back the returned proposal batch. Price plans have no rollback API.
 

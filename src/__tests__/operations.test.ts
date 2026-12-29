@@ -1,5 +1,6 @@
 import { Command } from 'commander'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -27,13 +28,23 @@ function fixture() {
     approve: vi.fn(async () => ({ applied: 1, batchId: 'batch' })),
     rollback: vi.fn(async () => ({ rolledBack: 1 })),
   }
+  const preview = {
+    operationId: '01234567-1234-1234-1234-123456789abc', shopId: 1, status: 'preview',
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    changes: [{ productId: 7, oldPriceGross: 10, newPriceGross: 12 }],
+  }
+  const products = {
+    previewPrices: vi.fn(async () => preview),
+    pricePlanStatus: vi.fn(async () => preview),
+    applyPricePlan: vi.fn(async () => ({ ...preview, status: 'applied' })),
+  }
   async function run(args: string, apiKey = 'account') {
     const cmd = new Command()
-    registerWorkflow(cmd, { proposals } as unknown as HasznoClient, { baseUrl: 'https://example.org', apiKey }, 'north', dir)
+    registerWorkflow(cmd, { proposals, products } as unknown as HasznoClient, { baseUrl: 'https://example.org', apiKey }, 'north', dir)
     await cmd.parseAsync(args.split(' '), { from: 'user' })
     return JSON.parse(log.mock.calls.at(-1)![0])
   }
-  return { run, proposals, row }
+  return { run, proposals, row, products, preview, shop: (args: string) => run(args, 'haszno_shop') }
 }
 
 it('isolates receipts, requires confirmation, and only rolls back the recorded batch once', async () => {
@@ -42,7 +53,8 @@ it('isolates receipts, requires confirmation, and only rolls back the recorded b
   await expect(run('diff ' + id, 'another')).rejects.toThrow('not found')
   await expect(run('apply ' + id)).rejects.toThrow('--yes')
   expect(proposals.approve).not.toHaveBeenCalled()
-  await run('apply ' + id + ' --yes')
+  await expect(run('apply ' + id + ' --yes')).rejects.toThrow('--accept-current')
+  await run('apply ' + id + ' --yes --accept-current')
   expect(proposals.approve).toHaveBeenCalledWith({ ids: [7] })
   await run('undo ' + id + ' --yes')
   await expect(run('undo ' + id + ' --yes')).rejects.toThrow()
@@ -54,11 +66,72 @@ it('blocks changed proposals and never replays an uncertain write', async () => 
   const { run, proposals, row } = fixture()
   const { id } = await run('plan proposals --ids 7')
   row.proposedPriceGross++
-  await expect(run('apply ' + id + ' --yes')).rejects.toThrow('changed')
+  await expect(run('apply ' + id + ' --yes --accept-current')).rejects.toThrow('changed')
   row.proposedPriceGross--
   proposals.approve.mockRejectedValueOnce(new Error('timeout'))
-  await expect(run('apply ' + id + ' --yes')).rejects.toThrow('timeout')
+  await expect(run('apply ' + id + ' --yes --accept-current')).rejects.toThrow('timeout')
   expect((await run('resume ' + id)).status).toBe('apply_unknown')
   await expect(run('apply ' + id + ' --yes')).rejects.toThrow('attempted')
   expect(proposals.approve).toHaveBeenCalledTimes(1)
+})
+
+it('retains the partial batch without claiming a partial rollback succeeded', async () => {
+  const { run, proposals, row } = fixture()
+  proposals.list.mockResolvedValue([row, { ...row, id: 8 }])
+  const { id } = await run('plan proposals --ids 7,8')
+  await expect(run('apply ' + id + ' --yes --accept-current')).rejects.toThrow('Incomplete')
+  expect((await run('resume ' + id)).status).toBe('apply_incomplete')
+  proposals.rollback.mockResolvedValue({ rolledBack: 0 })
+  await expect(run('undo ' + id + ' --yes')).rejects.toThrow('Incomplete')
+  expect((await run('resume ' + id)).status).toBe('undo_incomplete')
+})
+
+it('applies matching shop prices only once despite reordered object keys', async () => {
+  const { shop, products, preview } = fixture()
+  const { id } = await shop('plan prices --ids 7')
+  preview.changes = [{ newPriceGross: 12, productId: 7, oldPriceGross: 10 }]
+  await shop('apply ' + id + ' --yes')
+  await expect(shop('apply ' + id + ' --yes')).rejects.toThrow('attempted')
+  expect(products.applyPricePlan).toHaveBeenCalledTimes(1)
+})
+
+it('rejects expired or changed previews and inconsistent status', async () => {
+  const { shop, products, preview } = fixture()
+  const { id } = await shop('plan prices --ids 7')
+  preview.shopId++
+  await expect(shop('resume ' + id)).rejects.toThrow('mismatch')
+  await expect(shop('apply ' + id + ' --yes')).rejects.toThrow('changed')
+  preview.shopId--
+  preview.expiresAt = new Date(0).toISOString()
+  const expired = await shop('plan prices --ids 7')
+  await expect(shop('apply ' + expired.id + ' --yes')).rejects.toThrow('Expired')
+  expect(products.applyPricePlan).not.toHaveBeenCalled()
+})
+
+it.each(['timeout', 'mismatch'])('reconciles an uncertain price write: %s', async reason => {
+  const { shop, products, preview } = fixture()
+  const { id } = await shop('plan prices --ids 7')
+  if (reason === 'timeout') products.applyPricePlan.mockRejectedValueOnce(new Error(reason))
+  else products.applyPricePlan.mockResolvedValueOnce({ ...preview, shopId: 3, status: 'applied' })
+  await expect(shop('apply ' + id + ' --yes')).rejects.toThrow()
+  preview.status = 'applied'
+  expect((await shop('resume ' + id)).status).toBe('applied')
+  await expect(shop('apply ' + id + ' --yes')).rejects.toThrow()
+  expect(products.applyPricePlan).toHaveBeenCalledTimes(1)
+})
+
+it('isolates named profiles from default, legacy and environment credentials', () => {
+  const home = mkdtempSync(join(tmpdir(), 'profiles-'))
+  dirs.push(home)
+  for (const name of ['arfutar', 'haszno', 'haszno/profiles/north']) {
+    const dir = join(home, '.config', name)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture', userName: name }))
+  }
+  const cli = (args: string[], env = {}) => spawnSync(process.execPath, ['dist/index.js', 'whoami', '--compact', ...args],
+    { encoding: 'utf8', env: { HOME: home, CI: 'true', ...env } })
+  expect(JSON.parse(cli(['--profile=north']).stdout).userName).toBe('haszno/profiles/north')
+  expect(JSON.parse(cli(['--profile', 'south']).stdout).authenticated).toBe(false)
+  expect(cli(['--profile', 'north'], { HASZNO_API_KEY: 'override' }).status).toBe(2)
+  expect(cli(['--profile', 'north', '--profile', 'south']).status).toBe(2)
 })

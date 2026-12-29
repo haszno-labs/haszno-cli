@@ -2,12 +2,18 @@ import type { Command } from 'commander'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { CONFIG_PATH, type Connection } from '../client/config.js'
 import { type HasznoClient, isShopToken, type Proposal, type RecommendedPricePlan } from '../client/index.js'
 import { priceOperationId, pricePlanIds } from './products.js'
 
 type Change = RecommendedPricePlan['changes'][number] & { proposalId?: number }
 type Plan = { kind: 'prices'; preview: RecommendedPricePlan } | { kind: 'proposals'; changes: Change[]; expiresAt: number }
+
+function matches(a: RecommendedPricePlan, b: RecommendedPricePlan) {
+  return a.operationId === b.operationId && a.shopId === b.shopId && a.expiresAt === b.expiresAt &&
+    isDeepStrictEqual(a.changes, b.changes)
+}
 
 function snapshot(ids: number[], rows: Proposal[]): Change[] {
   return ids.map(proposalId => {
@@ -40,7 +46,11 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
   function show(id: string, plan: Plan, status: string) {
     const changes = plan.kind === 'prices' ? plan.preview.changes : plan.changes
     const expiresAt = plan.kind === 'prices' ? plan.preview.expiresAt : new Date(plan.expiresAt).toISOString()
-    console.log(JSON.stringify({ id, kind: plan.kind, status, expiresAt, changes }, null, program.opts().json ? 0 : 2))
+    const receipt = plan.kind === 'proposals' ? load(id, 'applied') : undefined
+    const rollback = load(id, 'undone')
+    console.log(JSON.stringify({ id, kind: plan.kind, status, expiresAt, changes, receipt, rollback,
+      ...(plan.kind === 'proposals' && { approval: 'IDs only, not price-locked. Requires --accept-current and --yes.' }),
+    }, null, program.opts().json ? 0 : 2))
   }
 
   program.command('plan [kind]').description('Preview recommended prices (shop token) or pending proposals (account key)')
@@ -68,32 +78,38 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
   for (const verb of ['diff', 'resume', 'apply', 'undo']) {
     const cmd = program.command(verb + ' <id>').description({
       diff: 'Show the saved preview', resume: 'Read status without replaying a write',
-      apply: 'Apply the exact preview once', undo: 'Roll back a confirmed proposal batch once',
+      apply: 'Apply a price preview or approve proposal IDs once', undo: 'Roll back a confirmed proposal batch once',
     }[verb]!)
     if (verb === 'apply' || verb === 'undo') cmd.option('--yes', 'Confirm this plan ID')
-    cmd.action(async (id: string, { yes }) => {
+    if (verb === 'apply') cmd.option('--accept-current', 'Approve proposal IDs at server decision time; prices are not locked')
+    cmd.action(async (id: string, { yes, acceptCurrent }) => {
       const plan: Plan = load(id, 'json')
       if (!plan) throw new Error('Plan not found in this profile and connection.')
       const applied = load(id, 'applied')
-      const status = load(id, 'undone') ? 'undone' : load(id, 'undoing') ? 'undo_unknown'
+      const rollback = load(id, 'undone')
+      const status = rollback ? (rollback.rolledBack === applied.applied ? 'undone' : 'undo_incomplete')
+        : load(id, 'undoing') ? 'undo_unknown'
+        : applied && plan.kind === 'proposals' && applied.applied !== plan.changes.length ? 'apply_incomplete'
         : applied ? 'applied' : load(id, 'applying') ? 'apply_unknown' : 'preview'
       if (verb === 'diff') return show(id, plan, status)
       if (verb === 'resume') {
         if (plan.kind === 'prices') {
           const live = await client.products.pricePlanStatus(plan.preview.operationId)
-          if (live.shopId !== plan.preview.shopId || live.operationId !== plan.preview.operationId) throw new Error('Price plan mismatch.')
+          if (!matches(live, plan.preview)) throw new Error('Price plan mismatch.')
           return show(id, plan, live.status === 'preview' && status !== 'preview' ? status : live.status)
         }
         return show(id, plan, status)
       }
       if (!yes) throw new Error('Review with diff first, then confirm with --yes.')
       if (verb === 'undo') {
-        if (plan.kind !== 'proposals' || status !== 'applied' || typeof applied.batchId !== 'string' || !applied.batchId.trim()) {
+        if (plan.kind !== 'proposals' || !['applied', 'apply_incomplete'].includes(status) ||
+            !(applied.applied > 0) || typeof applied.batchId !== 'string' || !applied.batchId.trim()) {
           throw new Error('Only a confirmed proposal batch supports undo.')
         }
         save(id, 'undoing', true)
         const result = await client.proposals.rollback({ batchId: applied.batchId })
         save(id, 'undone', result)
+        if (result.rolledBack !== applied.applied) throw new Error('Incomplete rollback. Check resume and inspect proposals.')
         console.log(JSON.stringify(result))
         return
       }
@@ -101,21 +117,22 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
       if (plan.kind === 'prices') {
         const live = await client.products.pricePlanStatus(plan.preview.operationId)
         if (live.status !== 'preview' || !(Date.parse(live.expiresAt) > Date.now()) ||
-            live.shopId !== plan.preview.shopId || live.operationId !== plan.preview.operationId ||
-            JSON.stringify(live.changes) !== JSON.stringify(plan.preview.changes)) throw new Error('Expired or changed price plan.')
+            !matches(live, plan.preview)) throw new Error('Expired or changed price plan.')
         save(id, 'applying', true)
         const result = await client.products.applyPricePlan(live.operationId)
-        if (result.status !== 'applied' || result.operationId !== live.operationId || result.shopId !== live.shopId) throw new Error('Apply not confirmed. Check resume.')
+        if (result.status !== 'applied' || !matches(result, live)) throw new Error('Apply not confirmed. Check resume.')
         save(id, 'applied', true)
       } else {
+        if (!acceptCurrent) throw new Error('Proposal approvals are by ID, not price-locked. Confirm current server values with --accept-current.')
         const ids = plan.changes.map(c => c.proposalId!)
         if (!ids.length || !ids.every(n => Number.isSafeInteger(n) && n > 0) || !(plan.expiresAt > Date.now())) throw new Error('Invalid or expired proposal plan.')
         const live = snapshot(ids, await client.proposals.list({ status: 'pending' }))
-        if (JSON.stringify(live) !== JSON.stringify(plan.changes)) throw new Error('Proposals changed. Create a new plan.')
+        if (!isDeepStrictEqual(live, plan.changes) || !(plan.expiresAt > Date.now())) throw new Error('Proposals changed or expired. Create a new plan.')
         save(id, 'applying', true)
         const result = await client.proposals.approve({ ids })
-        if (result.applied !== ids.length) throw new Error('Incomplete approval. Inspect proposals before proceeding.')
-        save(id, 'applied', { batchId: result.batchId })
+        save(id, 'applied', { batchId: result.batchId, applied: result.applied })
+        if (result.applied !== ids.length) throw new Error('Incomplete approval. Check resume for the batch receipt.')
+        if (!result.batchId?.trim()) process.stderr.write('No rollback batch returned. Undo unavailable.\n')
       }
       show(id, plan, 'applied')
     })

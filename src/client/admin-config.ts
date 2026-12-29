@@ -13,11 +13,10 @@
  * which validates then writes adminToken to the config file.
  */
 import { readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join, dirname } from 'node:path'
-import { sameOrigin } from './config.js'
+import { dirname } from 'node:path'
+import { CONFIG_PATH, sameOrigin } from './config.js'
 
-export const CONFIG_PATH = join(homedir(), '.config', 'haszno', 'config.json')
+export { CONFIG_PATH }
 export const DEFAULT_BASE_URL = 'https://haszno.com'
 export const ADMIN_TOKEN_PREFIX = 'haszno_adm_'
 export const ADMIN_API_BASE = '/api/support/admin'
