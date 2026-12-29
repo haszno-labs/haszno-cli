@@ -1222,14 +1222,18 @@ function registerOperations(program2, client2, opts, profile2) {
         if (error instanceof HasznoApiError) delay = Math.max(delay, error.retryAfterMs ?? 0);
         process.stderr.write("Temporary log retrieval failure; waiting before retry.\n");
       }
-      if (follow) await sleep2(delay);
+      while (follow && delay > 0) {
+        const part = Math.min(delay, 2147483647);
+        await sleep2(part);
+        delay -= part;
+      }
     } while (follow);
   });
 }
 
 // src/commands/workflow.ts
 import { createHash, randomUUID as randomUUID2 } from "crypto";
-import { linkSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "fs";
+import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "fs";
 import { dirname, join as join2 } from "path";
 import { isDeepStrictEqual } from "util";
 
@@ -1571,6 +1575,14 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
     try {
       writeFileSync(temp, JSON.stringify(data), { flag: "wx", mode: 384, flush: true });
       linkSync(temp, file(id, suffix));
+      if (process.platform !== "win32") {
+        const fd = openSync(dir, "r");
+        try {
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
+      }
     } finally {
       rmSync(temp, { force: true });
     }
@@ -1620,7 +1632,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
     if (kind === "prices" && isShopToken(connection2.apiKey)) {
       const preview = await client2.products.previewPrices({ ids: ids2 });
       priceOperationId(preview.operationId);
-      if (preview.status !== "preview" || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 || !(Date.parse(preview.expiresAt) > Date.now()) || !Array.isArray(preview.changes) || !preview.changes.length || new Set(preview.changes.map((c) => c.productId)).size !== preview.changes.length || preview.changes.some((c) => !ids2.includes(c.productId) || !Number.isFinite(c.oldPriceGross) || !Number.isFinite(c.newPriceGross))) throw new Error("Invalid, empty or expired price preview.");
+      if (preview.status !== "preview" || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 || !(Date.parse(preview.expiresAt) > Date.now()) || !Array.isArray(preview.changes) || !preview.changes.length || new Set(preview.changes.map((c) => c.productId)).size !== preview.changes.length || preview.changes.some((c) => !ids2.includes(c.productId) || !Number.isFinite(c.oldPriceGross) || !Number.isFinite(c.newPriceGross) || c.oldPriceGross < 0 || c.newPriceGross < 0)) throw new Error("Invalid, empty or expired price preview.");
       plan = { kind, preview };
     } else if (kind === "proposals" && !isShopToken(connection2.apiKey)) {
       const changes = snapshot(ids2, await client2.proposals.list({ status: "pending" }));
@@ -1648,7 +1660,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
       if (verb === "resume") {
         if (plan.kind === "prices") {
           const live = await client2.products.pricePlanStatus(plan.preview.operationId);
-          if (!matches(live, plan.preview)) throw new Error("Price plan mismatch.");
+          if (!matches(live, plan.preview) || !["preview", "applied", "expired"].includes(live.status)) throw new Error("Price plan mismatch.");
           if (live.status === "applied" && !applied) {
             try {
               save(id, "reconciled", true);
@@ -1691,7 +1703,13 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
         if (!Number.isSafeInteger(result.applied) || result.applied < 0 || result.applied > ids2.length || result.batchId !== null && (typeof result.batchId !== "string" || !result.batchId.trim())) {
           throw new Error("Invalid approval receipt. Inspect proposals before proceeding.");
         }
-        save(id, "applied", { batchId: result.batchId, applied: result.applied });
+        const receipt = { batchId: result.batchId, applied: result.applied };
+        try {
+          save(id, "applied", receipt);
+        } catch {
+          process.stderr.write("Approval receipt could not be saved. Keep for manual recovery: " + terminalJson(receipt) + "\n");
+          throw new Error("Approval returned but local storage failed. Do not retry.");
+        }
         if (result.applied !== ids2.length) throw new Error("Incomplete approval. Check resume for the batch receipt.");
         if (!result.batchId?.trim()) process.stderr.write("No rollback batch returned. Undo unavailable.\n");
       }
@@ -1815,7 +1833,7 @@ function startUpdateNotice(current, options2 = {}) {
       file = join3(dirname2(CONFIG_PATH), "update-notice.json"),
       fetch: fetchFn = fetch
     } = options2;
-    const json = argv.some((a) => a === "--json" || a === "--fields" || a.startsWith("--fields="));
+    const json = argv.some((a) => a === "--json" || a === "--compact" || a === "--fields" || a.startsWith("--fields="));
     if (json || argv[0] === "completion" || !isTTY3 || env["CI"] || env["HASZNO_NO_UPDATE_NOTICE"] !== void 0 || !stable.test(current)) return nothing;
     const state = readState(file);
     if (checkedRecently(state)) return nothing;
@@ -1852,7 +1870,7 @@ function starNotice(command, options2 = {}) {
       file = join4(dirname3(CONFIG_PATH), "star-notice.json")
     } = options2;
     if (!isTTY3 || env["CI"] || env["HASZNO_NO_STAR_NOTICE"] !== void 0 || !command || QUIET.includes(command.split(".")[0])) return;
-    if (argv.some((a) => a === "--json" || a === "--fields" || a.startsWith("--fields="))) return;
+    if (argv.some((a) => a === "--json" || a === "--compact" || a === "--fields" || a.startsWith("--fields="))) return;
     let runs = 0;
     try {
       const saved = JSON.parse(readFileSync3(file, "utf8")).runs;
