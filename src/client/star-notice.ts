@@ -15,7 +15,7 @@ export function starNotice(command: string | undefined, options: Omit<NoticeOpti
     const { argv = process.argv.slice(2), env = process.env, isTTY = Boolean(process.stderr.isTTY && process.stdout.isTTY),
       file = join(dirname(CONFIG_PATH), 'star-notice.json') } = options
     if (!isTTY || env['CI'] || env['HASZNO_NO_STAR_NOTICE'] !== undefined || !command || QUIET.includes(command.split('.')[0]!)) return
-    if (argv.some((a) => a === '--json' || a === '--fields' || a.startsWith('--fields='))) return
+    if (argv.some((a) => a === '--json' || a === '--compact' || a === '--fields' || a.startsWith('--fields='))) return
     let runs = 0
     try {
       const saved = (JSON.parse(readFileSync(file, 'utf8')) as { runs?: unknown }).runs

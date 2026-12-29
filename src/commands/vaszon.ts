@@ -13,10 +13,9 @@
 import { failCli } from '../client/cli-error.js'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { Command } from 'commander'
-import { resolveConnection, DEFAULT_API_URL, type Connection } from '../client/config.js'
+import { CONFIG_PATH, resolveConnection, DEFAULT_API_URL, type Connection } from '../client/config.js'
 import { isShopToken } from '../client/http.js'
 import { VaszonAgent, type McpServerConfig } from '../bridge/agent.js'
 import { createBridgeServer } from '../bridge/server.js'
@@ -24,9 +23,6 @@ import { openUrl } from '../client/open.js'
 import { assertSecureUrl } from '../client/secure-url.js'
 
 export const DEFAULT_BRIDGE_PORT = 47600
-const BRIDGE_DIR = join(homedir(), '.config', 'haszno')
-const PAIRING_PATH = join(BRIDGE_DIR, 'vaszon-bridge.json')
-const WORKDIR = join(BRIDGE_DIR, 'vaszon-workdir')
 
 export const VASZON_SYSTEM_PROMPT = `You are the Haszno canvas agent (Vászon-AI), running as the shop owner's own Claude Code. You help the shop owner manage their shop by calling the Haszno tools.
 
@@ -77,7 +73,7 @@ export function allowedOriginsFor(baseUrl: string, extra: string[] = []): string
 }
 
 /** The pairing token survives restarts, so a paired browser tab keeps working. */
-export function loadOrCreatePairingToken(path = PAIRING_PATH): string {
+export function loadOrCreatePairingToken(path = join(dirname(CONFIG_PATH), 'vaszon-bridge.json')): string {
   try {
     if (existsSync(path)) {
       const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
@@ -142,6 +138,7 @@ export function registerVaszonCommands(program: Command, sharedOpts: { baseUrl?:
 
       const conn = resolveConnection(sharedOpts)
       const token = loadOrCreatePairingToken()
+      const WORKDIR = join(dirname(CONFIG_PATH), 'vaszon-workdir')
       mkdirSync(WORKDIR, { recursive: true })
 
       const agent = new VaszonAgent({ mcpServers: hasznoMcpServers(conn), cwd: WORKDIR, systemPrompt: VASZON_SYSTEM_PROMPT })

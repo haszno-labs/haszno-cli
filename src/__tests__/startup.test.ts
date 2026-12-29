@@ -9,8 +9,10 @@ const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => 
 describe('startup', () => {
   it('loads the MCP SDK, zod and the Blob client only in the commands that need them', () => {
     const slow = /^import (?!type )[^\n]*from '(@modelcontextprotocol\/|@vercel\/blob|zod)/m
-    expect(files.filter((f) => slow.test(readFileSync(join(src, f), 'utf8')))).toEqual([join('commands', 'ads-mcp.ts')])
-    const adsMcp = /^import (?!type )[^\n]*from '[^']*ads-mcp\.js'/m
-    expect(files.filter((f) => adsMcp.test(readFileSync(join(src, f), 'utf8')))).toEqual([])
+    expect(files.filter((f) => slow.test(readFileSync(join(src, f), 'utf8'))).sort()).toEqual([
+      join('client', 'scan-journal.ts'), join('commands', 'ads-mcp.ts'),
+    ])
+    const lazyOnly = /^import (?!type )[^\n]*from '[^']*(ads-mcp|scan-journal)\.js'/m
+    expect(files.filter((f) => lazyOnly.test(readFileSync(join(src, f), 'utf8')))).toEqual([])
   })
 })

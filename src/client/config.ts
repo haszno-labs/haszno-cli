@@ -20,7 +20,15 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-export const CONFIG_PATH = join(homedir(), '.config', 'haszno', 'config.json')
+export const configRoot = join(homedir(), '.config', 'haszno')
+export const profilesDir = join(configRoot, 'profiles')
+const defaultPath = join(configRoot, 'config.json')
+export let CONFIG_PATH = defaultPath
+
+export function selectProfile(name: string) {
+  if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(name)) throw new Error('Invalid profile name (use lowercase letters, digits, _ or -).')
+  CONFIG_PATH = name === 'default' ? defaultPath : join(profilesDir, name, 'config.json')
+}
 /** Legacy path — read as silent fallback, never written */
 export const LEGACY_CONFIG_PATH = join(homedir(), '.config', 'arfutar', 'config.json')
 export const DEFAULT_API_URL = 'https://haszno.com'
@@ -65,7 +73,7 @@ export function readConfigFile(configPath = CONFIG_PATH): HasznoConfig {
     // fall through to legacy
   }
   // Silent fallback: read old arfutar config if haszno config does not exist
-  if (configPath === CONFIG_PATH) {
+  if (configPath === defaultPath) {
     try {
       if (existsSync(LEGACY_CONFIG_PATH)) return parseConfig(readFileSync(LEGACY_CONFIG_PATH, 'utf-8'))
     } catch {

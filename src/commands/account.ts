@@ -755,16 +755,19 @@ export function registerAccountCommands(
     })
 
   // doctor ──────────────────────────────────────────────────────────────────
-  for (const parent of [account, program]) parent
-    .command('doctor')
+  for (const [parent, name] of [[account, 'doctor'], [program, 'doctor'], [program, 'repair']] as const) parent
+    .command(name)
     .description('API-kapcsolat, hitelesítés, token hatókör és MCP ellenőrzése')
     .option('--redact', 'Fiók- és boltazonosítók kihagyása a megosztható diagnózisból')
     .option('--deep', 'Az MCP-eszközlista ellenőrzése eszközök futtatása nélkül')
+    .option('--all', 'Include hosted tool checks and a read-only local repair plan')
     .option('--strict', 'Kilépés 1-es kóddal, ha valamelyik kötelező ellenőrzés sikertelen')
     .option('--require <checks>', 'Vesszővel elválasztott kötelező ellenőrzések: api,auth,mcp,mcpTools (bekapcsolja a strict módot)')
     .option('--fix', 'A biztonságosan javítható hibák javítása (előbb megmutatja)')
     .option('--yes', 'A --fix javításainak jóváhagyása kérdés nélkül')
-    .action(async (opts: { redact?: boolean; deep?: boolean; strict?: boolean; require?: string; fix?: boolean; yes?: boolean }, cmd: Command) => {
+    .action(async (opts: { all?: boolean; redact?: boolean; deep?: boolean; strict?: boolean; require?: string; fix?: boolean; yes?: boolean }, cmd: Command) => {
+      if (opts.all || name === 'repair') opts.deep = true
+      const preview = name === 'repair' ? !opts.yes : !opts.fix
       const possible = ['api', 'auth', 'mcp', 'mcpTools'] as const
       type RequiredCheck = typeof possible[number]
       const required: RequiredCheck[] = opts.strict ? ['api', 'auth', 'mcp', ...(opts.deep ? ['mcpTools'] as const : [])] : []
@@ -813,7 +816,7 @@ export function registerAccountCommands(
         : []
 
       let fixes: Fix[] | undefined
-      if (opts.fix) {
+      if (opts.fix || opts.all || name === 'repair') {
         let root: Command = cmd
         while (root.parent) root = root.parent
         fixes = await planFixes({
@@ -826,7 +829,7 @@ export function registerAccountCommands(
         })
       }
       const json = getJsonFlag(cmd)
-      const needsConfirmation = !opts.yes && !process.stdin.isTTY && Boolean(fixes?.some(fix => fix.apply))
+      const needsConfirmation = !preview && !opts.yes && !process.stdin.isTTY && Boolean(fixes?.some(fix => fix.apply))
 
       const data = {
         ...checks,
@@ -877,7 +880,8 @@ export function registerAccountCommands(
       for (const fix of fixes ?? []) {
         out.write(`\n${fix.description}\n${fix.detail ? `${fix.detail}\n` : ''}${fix.command ? `Futtasd: ${fix.command}\n` : ''}`)
         let status = 'manual'
-        if (fix.apply && needsConfirmation) status = 'needs_confirmation'
+        if (fix.apply && preview) status = 'preview'
+        else if (fix.apply && needsConfirmation) status = 'needs_confirmation'
         else if (fix.apply && !opts.yes && !(await askConfirm('Javítsam?'))) status = 'skipped'
         else if (fix.apply) {
           try {

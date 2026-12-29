@@ -199,7 +199,7 @@ export interface HasznoClient {
     setListing(id: number, body: { listed: boolean }): Promise<Product>
     generateAiDescription(id: number): Promise<{ text: string }>
     applyPrices(body?: { ids?: number[] }): Promise<ApplyPricesResult>
-    previewPrices(body?: { ids?: number[]; supplier?: number[] }): Promise<RecommendedPricePlan>
+    previewPrices(body?: { ids?: number[]; supplier?: number[] } | { undoOf: string }): Promise<RecommendedPricePlan>
     applyPricePlan(operationId: string): Promise<RecommendedPricePlan>
     pricePlanStatus(operationId: string): Promise<RecommendedPricePlan>
   }
@@ -768,9 +768,9 @@ function createLegacyClient(opts: HttpOptions, signedOut: boolean): HasznoClient
         const qs = params?.status ? `?status=${params.status}` : ''
         return get(`/api/proposals${qs}`, o)
       },
-      approve: (body) => post('/api/proposals/approve', body ?? {}, o),
+      approve: (body) => post('/api/proposals/approve', body ?? {}, { ...o, retry: false }),
       reject: (body) => post('/api/proposals/reject', body, o),
-      rollback: (body) => post('/api/proposals/rollback', body, o),
+      rollback: (body) => post('/api/proposals/rollback', body, { ...o, retry: false }),
       propose: notSupported('proposals.propose (requires a shop API token)'),
     },
 

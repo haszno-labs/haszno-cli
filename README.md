@@ -7,6 +7,25 @@
 
 **Haszno** command-line interface — run your shop from the terminal, a script or an AI agent.
 
+### Operating safely
+
+Use `haszno --profile north login` and repeat `--profile north` (or set `HASZNO_PROFILE=north`).
+Named logins never inherit default credentials; unset credential overrides first. `haszno profiles list` shows names only.
+Use `status` (alias `dashboard`), `watch orders --follow`, or `logs --follow` (latest 50 shop actions or account rule runs, polled every 30 seconds; not a complete audit trail).
+Combine `--compact --fields id,status` for JSON records. Add `--explain` to show action help instead of running it.
+Discover current hosted operations with `tools ls <keyword>` and `tools describe <name>`.
+
+`doctor --all` includes the hosted list probe and previews local fixes. `repair` previews; `repair --yes` confirms eligible local fixes (including agent MCP configuration).
+`update --all` checks the global CLI, its sibling global MCP package and the default standalone skill's pending updates. Add `--yes` to install compatible npm updates and run the standalone skill's own updater now. A null result means the component is not managed here. Plugin managers and linked checkouts are left alone.
+
+1. Use `plan prices --ids 12,13` with a shop token, or `plan proposals --ids 42,43` with an account key (pending proposal IDs, 15-minute preview).
+2. Review `diff <id>` before `apply <id> --yes`. Proposals also require `--accept-current`: the CLI rechecks pending values but the server approves **IDs**, not locked prices, so concurrent changes can still be approved. Plans are private local files scoped to profile, server and credentials. Keep the same credentials.
+3. `resume <id>` checks server price status or the local proposal receipt without replaying. For an unknown outcome inspect the server before taking further action.
+   For an interrupted price plan only, `apply <id> --recover --yes` allows one explicit recovery after the previous process exits. It requires the same unexpired server preview and reuses its operation ID. Never use this for proposals.
+4. `undo <id> --yes` rolls back a recorded proposal batch. For applied prices it creates a **new reversal preview** instead: review its changes and skipped products before approving the new ID. `apply` and `undo` accept `--dry-run` for the local record or `--resume` for status without submitting the action.
+
+`dashboard` refreshes with Enter and exits with q in a terminal; JSON and pipes return one snapshot. `diagnose checkout --slug my-shop` reads draft readiness without testing a live payment.
+
 > A single `haszno login` configures both the CLI **and** the MCP server.  
 > Website: [haszno.com](https://haszno.com)
 

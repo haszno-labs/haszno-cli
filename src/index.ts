@@ -19,7 +19,9 @@
 import { Command, CommanderError } from 'commander'
 import manifest from '../package.json' with { type: 'json' }
 import { createClient } from './client/index.js'
-import { resolveConnection } from './client/config.js'
+import { resolveConnection, selectProfile } from './client/config.js'
+import { registerOperations } from './commands/operations.js'
+import { registerWorkflow } from './commands/workflow.js'
 import { CliExit, commandDiagnosticOutcome, configureCliErrors, configureCommandErrors, deferCliExit, failCli, writeCliError } from './client/cli-error.js'
 import { invocationResult, reportCliInvocation } from './client/invocation-diagnostics.js'
 import { setCurrentCommandPath } from './client/tool-context.js'
@@ -89,6 +91,9 @@ const program = new Command()
   .description('Haszno dropshipping CLI')
   .version(manifest.version)
   .option('--json', 'output machine-readable JSON')
+  .option('--compact', 'single-line JSON (can combine with --fields)')
+  .option('--explain', 'show command help without executing the action')
+  .option('--profile <name>', 'use an isolated login (or HASZNO_PROFILE)')
   .option('--fields <fields>', 'keep only these fields of the JSON output, e.g. id,name,current.marginPct (implies --json)')
   .option('--api-url <url>', 'Haszno API base URL (overrides HASZNO_API_URL)')
   .option('--api-key <key>', 'Haszno API key (overrides HASZNO_API_KEY); "-" reads it from stdin or a hidden prompt (recommended)')
@@ -110,6 +115,13 @@ process.stdout.on('error', (err: NodeJS.ErrnoException) => {
   throw err
 })
 
+const profile = argvFlag('--profile') ?? process.env.HASZNO_PROFILE ?? 'default'
+try { selectProfile(profile) } catch (error) { failCli(error, 2) }
+if (profile !== 'default' && (argvFlag('--admin-token') !== undefined || process.env.HASZNO_ADMIN_TOKEN ||
+    argvFlag('--api-key') !== undefined || process.env.HASZNO_API_TOKEN || process.env.HASZNO_API_KEY ||
+    process.env.HASZNO_BASIC || process.env.ARFUTAR_API_KEY || process.env.ARFUTAR_BASIC)) {
+  failCli('Named profiles require a saved login. Remove API credential overrides first.', 2)
+}
 await expandSecretFlag(process.argv)
 
 const sharedOpts = { baseUrl: argvFlag('--api-url'), apiKey: argvFlag('--api-key') }
@@ -122,6 +134,8 @@ const client = createClient(sharedOpts)
 const shopClient = createShopClient(sharedOpts)
 
 registerCatalogCommands(program, client)
+registerOperations(program, createClient(connection), connection, profile)
+registerWorkflow(program, createClient({ ...connection, retry: false }), connection, profile)
 registerProductsCommands(program, client)
 registerProposalsCommands(program, client)
 registerRulesCommands(program, client)
@@ -179,6 +193,7 @@ registerHelpCommands(program)
 
 configureCommandErrors(program, () => Boolean(program.opts().json || process.argv.slice(2).includes('--json')))
 program.on('option:fields', () => program.setOptionValue('json', true))
+program.on('option:compact', () => program.setOptionValue('json', true))
 
 function commandPath(action: Command): string[] {
   const parts: string[] = []
@@ -211,12 +226,14 @@ program.hook('preAction', (_owner, action) => {
   target = path.join('.')
   // Use registered command names, never argv or option values.
   setCurrentCommandPath(`cli ${path.join(' ')}`.trimEnd())
-  const { fields } = program.opts<{ fields?: string }>()
-  if (fields === undefined) return
-  const names = parseFields(fields)
-  if (!names.length) failCli('A --fields után legalább egy mezőnevet adj meg, például: --fields id,name', 2, { json: true })
+  const { fields, compact, explain } = program.opts()
+  if ((program.opts().profile ?? process.env.HASZNO_PROFILE ?? 'default') !== profile) failCli('Ambiguous profile.', 2)
+  if (explain) action.help()
+  if (fields === undefined && !compact) return
+  const names = fields === undefined ? [] : parseFields(fields)
+  if (fields !== undefined && !names.length) failCli('A --fields után legalább egy mezőnevet adj meg, például: --fields id,name', 2, { json: true })
   // `ads mcp` speaks a protocol on stdout.
-  if (target !== 'ads.mcp') filterStdout(names)
+  if (target !== 'ads.mcp') filterStdout(names, process.stdout, compact)
 })
 
 async function run() {

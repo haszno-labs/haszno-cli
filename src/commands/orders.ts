@@ -331,8 +331,10 @@ export function registerOrdersCommands(
     })
 
   // ── orders watch ───────────────────────────────────────────────────────────
-  orders
-    .command('watch')
+  const watch = program.command('watch').description('Watch for changes')
+  for (const [parent, name] of [[orders, 'watch'], [watch, 'orders']] as const) parent
+    .command(name)
+    .option('--follow', 'Follow new orders (default)')
     .description('Új rendelések figyelése (csak olvas; --json: soronként egy rendelés)')
     .option('--interval <mp>', `Lekérdezés gyakorisága másodpercben (legalább ${MIN_INTERVAL_S})`, '60')
     .action(async (opts: { interval: string }, cmd: Command) => {

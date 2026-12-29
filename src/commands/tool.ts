@@ -95,7 +95,7 @@ export function registerToolCommand(program: Command, opts: HttpOptions): void {
     })
   }
 
-  const tool = program.command('tool')
+  const tool = program.command('tool').alias('tools')
     .description('A Haszno MCP-szerver bármelyik eszköze a terminálból; ami módosít, csak --yes kapcsolóval fut')
     .argument('[név]', 'az eszköz neve (haszno tool ls), a haszno_ előtag elhagyható')
     .argument('[adat...]', 'az eszköz adatai: név=érték')
