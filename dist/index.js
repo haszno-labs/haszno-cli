@@ -1664,7 +1664,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
     if (kind === "prices" && isShopToken(connection2.apiKey)) {
       const preview = await client2.products.previewPrices({ ids: ids2 });
       priceOperationId(preview.operationId);
-      if (preview.status !== "preview" || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 || !(Date.parse(preview.expiresAt) > Date.now()) || !Array.isArray(preview.changes) || !preview.changes.length || new Set(preview.changes.map((c) => c.productId)).size !== preview.changes.length || preview.changes.some((c) => !ids2.includes(c.productId) || !Number.isFinite(c.oldPriceGross) || !Number.isFinite(c.newPriceGross) || c.oldPriceGross < 0 || c.newPriceGross < 0)) throw new Error("Invalid, empty or expired price preview.");
+      if (preview.status !== "preview" || preview.undoOf != null || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 || !(Date.parse(preview.expiresAt) > Date.now()) || !Array.isArray(preview.changes) || !preview.changes.length || new Set(preview.changes.map((c) => c.productId)).size !== preview.changes.length || preview.changes.some((c) => !ids2.includes(c.productId) || !Number.isFinite(c.oldPriceGross) || !Number.isFinite(c.newPriceGross) || c.oldPriceGross < 0 || c.newPriceGross < 0)) throw new Error("Invalid, empty or expired price preview.");
       plan = { kind, preview };
     } else if (kind === "proposals" && !isShopToken(connection2.apiKey)) {
       const changes = snapshot(ids2, await client2.proposals.list({ status: "pending" }));
@@ -4445,7 +4445,7 @@ var ScanJournal = class _ScanJournal {
   lots = /* @__PURE__ */ new Map();
   left = [];
   /** Throws while another running command reads into the same file. */
-  static open(baseUrl, storeId) {
+  static open(baseUrl, storeId, inspectOnly = false) {
     const name = `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, "_")}-${storeId}.jsonl`;
     const file = join5(dirname4(CONFIG_PATH), name);
     mkdirSync4(dirname4(file), { recursive: true, mode: 448 });
@@ -4482,7 +4482,7 @@ var ScanJournal = class _ScanJournal {
       }
       if (dirs.some((dir) => {
         const other = join5(dir, name);
-        if (other === file || !existsSync2(other)) return false;
+        if (other === file) return false;
         try {
           return new _ScanJournal(other, lock, true).waiting > 0;
         } catch {
@@ -4491,7 +4491,7 @@ var ScanJournal = class _ScanJournal {
       })) {
         throw new CodedError("Egy m\xE1sik profilban f\xE9lbemaradt a beolvas\xE1s. El\u0151bb ott fejezd be a --scan paranccsal.", "scan_pending");
       }
-      return new _ScanJournal(file, lock);
+      return new _ScanJournal(file, lock, inspectOnly);
     } catch (error) {
       rmSync2(lock, { force: true });
       throw error;
@@ -4778,7 +4778,7 @@ function registerStockCommands(program2, opts) {
   }
   async function withoutPendingScans(storeId, work) {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig);
-    const journal = ScanJournal.open(baseUrl, storeId);
+    const journal = ScanJournal.open(baseUrl, storeId, true);
     try {
       if (journal.waiting) throw new CodedError(`El\u0151bb fejezd be a beolvas\xE1st: ${countCommand(storeId)} --scan`, "scan_pending");
       return await work();
