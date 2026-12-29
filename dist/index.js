@@ -4406,7 +4406,7 @@ import { readFileSync as readFileSync7, statSync as statSync2 } from "fs";
 import { createInterface as createInterface2 } from "readline";
 
 // src/client/scan-journal.ts
-import { appendFileSync, existsSync as existsSync2, mkdirSync as mkdirSync4, readdirSync as readdirSync2, readFileSync as readFileSync6, renameSync, rmSync as rmSync2, statSync, writeFileSync as writeFileSync4 } from "fs";
+import { appendFileSync, existsSync as existsSync2, mkdirSync as mkdirSync4, readdirSync as readdirSync2, readFileSync as readFileSync6, renameSync, rmSync as rmSync2, statSync, truncateSync, writeFileSync as writeFileSync4 } from "fs";
 import { dirname as dirname4, join as join5 } from "path";
 var RESEND_MS = 6 * 864e5;
 var EMPTY_MS = 1e4;
@@ -4428,12 +4428,21 @@ var ScanJournal = class _ScanJournal {
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    for (const line of text.split("\n")) {
+    const lines2 = text.split("\n");
+    for (const [index, line] of lines2.entries()) {
+      if (!line) continue;
+      let entry;
       try {
-        if (line) this.apply(JSON.parse(line));
-      } catch (error) {
-        if (inspectOnly) throw error;
+        entry = JSON.parse(line);
+      } catch {
+        if (index === lines2.length - 1 && line.startsWith("{") && !line.endsWith("}")) {
+          text = text.slice(0, -line.length);
+          if (!inspectOnly) truncateSync(file, Buffer.byteLength(text));
+          break;
+        }
+        throw new CodedError("S\xE9r\xFClt beolvas\xE1si napl\xF3. Ellen\u0151rizd a lelt\xE1rt a folytat\xE1s el\u0151tt.", "scan_corrupt");
       }
+      this.apply(entry);
     }
     if (!inspectOnly && text && !text.endsWith("\n")) appendFileSync(file, "\n");
   }
