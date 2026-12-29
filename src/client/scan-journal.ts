@@ -4,7 +4,7 @@
  * Every scan is written to the file before anything else happens with it, so a closed terminal or a lost connection loses
  * nothing. A lot is noted with its request id before it is sent: sent again under the same id, the server counts it once.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { CONFIG_PATH, configRoot, profilesDir } from './config.js'
 import { CodedError } from './error.js'
@@ -85,21 +85,17 @@ export class ScanJournal {
       take()
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      // Only one contender may inspect and retire a stale owner. A normal opener
+      // can win the subsequent exclusive create, but cannot lose its fresh lock.
+      const recovery = lock + '.recover'
       try {
-        const owner = readFileSync(lock, 'utf8')
-        const pid = Number(owner)
-        // Our own number is left from an earlier process: this one has not locked anything yet.
-        if (pid > 0 ? pid !== process.pid && alive(pid) : Date.now() - statSync(lock).mtimeMs < EMPTY_MS) throw busy()
-        const aside = `${lock}.${process.pid}`
-        renameSync(lock, aside)
-        const moved = readFileSync(aside, 'utf8')
-        rmSync(aside, { force: true })
-        // Another command was quicker and this is its new lock: it goes back.
-        if (moved !== owner) {
-          writeFileSync(lock, moved, { flag: 'wx', mode: 0o600 })
-          throw busy()
-        }
-        take()
+        writeFileSync(recovery, String(process.pid), { flag: 'wx', mode: 0o600 })
+        try {
+          const pid = Number(readFileSync(lock, 'utf8'))
+          if (pid > 0 ? pid !== process.pid && alive(pid) : Date.now() - statSync(lock).mtimeMs < EMPTY_MS) throw busy()
+          rmSync(lock)
+          take()
+        } finally { rmSync(recovery, { force: true }) }
       } catch (again) {
         throw ['EEXIST', 'ENOENT'].includes((again as NodeJS.ErrnoException).code ?? '') ? busy() : again
       }

@@ -381,6 +381,17 @@ describe('haszno stock count --scan', () => {
     } finally { rmSync(other, { force: true }) }
   })
 
+  it('does not replace a stale lock while another process is recovering it', async () => {
+    mkdirSync(dirname(JOURNAL), { recursive: true })
+    const lock = JOURNAL + '.lock'
+    writeFileSync(lock, '4194999')
+    writeFileSync(lock + '.recover', String(process.ppid))
+    try {
+      expect((await run(['3', '--scan'], shop().answers, ['599001\n'])).exit).toBe(1)
+      expect(readFileSync(lock, 'utf8')).toBe('4194999')
+    } finally { rmSync(lock + '.recover', { force: true }) }
+  })
+
   it('does not run twice for one store', async () => {
     mkdirSync(dirname(JOURNAL), { recursive: true })
     // Another process that is alive, and one that has just made its lock.
