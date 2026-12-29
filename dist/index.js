@@ -4406,7 +4406,7 @@ import { readFileSync as readFileSync7, statSync as statSync2 } from "fs";
 import { createInterface as createInterface2 } from "readline";
 
 // src/client/scan-journal.ts
-import { appendFileSync, existsSync as existsSync2, mkdirSync as mkdirSync4, readdirSync as readdirSync2, readFileSync as readFileSync6, renameSync, rmSync as rmSync2, statSync, truncateSync, writeFileSync as writeFileSync4 } from "fs";
+import { appendFileSync, existsSync as existsSync2, mkdirSync as mkdirSync4, readdirSync as readdirSync2, readFileSync as readFileSync6, rmSync as rmSync2, statSync, truncateSync, writeFileSync as writeFileSync4 } from "fs";
 import { dirname as dirname4, join as join5 } from "path";
 var RESEND_MS = 6 * 864e5;
 var EMPTY_MS = 1e4;
@@ -4465,19 +4465,17 @@ var ScanJournal = class _ScanJournal {
       take();
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
+      const recovery = lock + ".recover";
       try {
-        const owner = readFileSync6(lock, "utf8");
-        const pid = Number(owner);
-        if (pid > 0 ? pid !== process.pid && alive(pid) : Date.now() - statSync(lock).mtimeMs < EMPTY_MS) throw busy();
-        const aside = `${lock}.${process.pid}`;
-        renameSync(lock, aside);
-        const moved = readFileSync6(aside, "utf8");
-        rmSync2(aside, { force: true });
-        if (moved !== owner) {
-          writeFileSync4(lock, moved, { flag: "wx", mode: 384 });
-          throw busy();
+        writeFileSync4(recovery, String(process.pid), { flag: "wx", mode: 384 });
+        try {
+          const pid = Number(readFileSync6(lock, "utf8"));
+          if (pid > 0 ? pid !== process.pid && alive(pid) : Date.now() - statSync(lock).mtimeMs < EMPTY_MS) throw busy();
+          rmSync2(lock);
+          take();
+        } finally {
+          rmSync2(recovery, { force: true });
         }
-        take();
       } catch (again) {
         throw ["EEXIST", "ENOENT"].includes(again.code ?? "") ? busy() : again;
       }
@@ -6176,7 +6174,7 @@ function doctorPermissions(isShop, auth) {
 import { chmodSync as chmodSync2, statSync as statSync4 } from "fs";
 
 // src/client/agents.ts
-import { chmodSync, copyFileSync, existsSync as existsSync3, lstatSync, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync, renameSync as renameSync2, statSync as statSync3, writeFileSync as writeFileSync5 } from "fs";
+import { chmodSync, copyFileSync, existsSync as existsSync3, lstatSync, mkdirSync as mkdirSync5, readFileSync as readFileSync9, realpathSync, renameSync, statSync as statSync3, writeFileSync as writeFileSync5 } from "fs";
 import { homedir } from "os";
 import { dirname as dirname5, isAbsolute, join as join6 } from "path";
 var HIDDEN = "Bearer [kitakarva]";
@@ -6359,7 +6357,7 @@ function writeEntry(agent, url, token, { replace = false } = {}) {
   const mode = text === void 0 ? 384 : statSync3(target2).mode & 448;
   const staging = `${target2}.haszno-tmp-${process.pid}`;
   writeFileSync5(staging, next, { mode, flag: "wx" });
-  renameSync2(staging, target2);
+  renameSync(staging, target2);
   return backup;
 }
 
@@ -15254,7 +15252,7 @@ function registerSupplierCommands(program2, http) {
 // src/commands/update.ts
 import { execFileSync as execFileSync2 } from "child_process";
 import { createHash as createHash2 } from "crypto";
-import { constants, accessSync, existsSync as existsSync7, mkdirSync as mkdirSync11, mkdtempSync, readFileSync as readFileSync21, realpathSync as realpathSync3, renameSync as renameSync3, rmSync as rmSync3, statSync as statSync7, writeFileSync as writeFileSync14 } from "fs";
+import { constants, accessSync, existsSync as existsSync7, mkdirSync as mkdirSync11, mkdtempSync, readFileSync as readFileSync21, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync3, statSync as statSync7, writeFileSync as writeFileSync14 } from "fs";
 import { homedir as homedir4, tmpdir } from "os";
 import { dirname as dirname9, isAbsolute as isAbsolute2, join as join12 } from "path";
 var packageName = "@haszno/cli";
@@ -15437,7 +15435,7 @@ function registerUpdateCommands(program2) {
         try {
           const replacement = join12(staging, name);
           writeFileSync14(replacement, value, { mode: 420 });
-          renameSync3(replacement, file);
+          renameSync2(replacement, file);
         } finally {
           rmSync3(staging, { recursive: true, force: true });
         }
@@ -15552,7 +15550,7 @@ function registerReturnsCommands(program2, opts) {
 // src/commands/preview.ts
 import { execFileSync as execFileSync3, spawn as spawn3 } from "child_process";
 import { createHash as createHash3 } from "crypto";
-import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync5, createWriteStream, mkdirSync as mkdirSync12, mkdtempSync as mkdtempSync2, readFileSync as readFileSync22, renameSync as renameSync4, rmSync as rmSync4 } from "fs";
+import { constants as constants2, accessSync as accessSync2, chmodSync as chmodSync5, createWriteStream, mkdirSync as mkdirSync12, mkdtempSync as mkdtempSync2, readFileSync as readFileSync22, renameSync as renameSync3, rmSync as rmSync4 } from "fs";
 import { connect } from "net";
 import { homedir as homedir5 } from "os";
 import { delimiter, join as join13 } from "path";
@@ -15666,7 +15664,7 @@ async function downloadCloudflared(asset, target2, dir) {
       binary = join13(stage, "cloudflared");
     }
     chmodSync5(binary, 493);
-    renameSync4(binary, target2);
+    renameSync3(binary, target2);
   } finally {
     rmSync4(stage, { recursive: true, force: true });
   }
@@ -16512,7 +16510,7 @@ function registerHelpCommands(program2) {
 // src/commands/docs.ts
 import { InvalidArgumentError as InvalidArgumentError6, Option as Option10 } from "commander";
 import { stripVTControlCharacters as stripVTControlCharacters6 } from "util";
-import { mkdirSync as mkdirSync14, readFileSync as readFileSync24, renameSync as renameSync5, statSync as statSync8, writeFileSync as writeFileSync17 } from "fs";
+import { mkdirSync as mkdirSync14, readFileSync as readFileSync24, renameSync as renameSync4, statSync as statSync8, writeFileSync as writeFileSync17 } from "fs";
 import { homedir as homedir6 } from "os";
 import { isAbsolute as isAbsolute3, join as join16 } from "path";
 var HOST = "https://docs.haszno.com";
@@ -16551,7 +16549,7 @@ function writeCache2(dir, path2, entry) {
     mkdirSync14(dir, { recursive: true, mode: 448 });
     const file = cacheFile(dir, path2);
     writeFileSync17(`${file}.${process.pid}`, JSON.stringify(entry), { mode: 384 });
-    renameSync5(`${file}.${process.pid}`, file);
+    renameSync4(`${file}.${process.pid}`, file);
   } catch {
   }
 }
