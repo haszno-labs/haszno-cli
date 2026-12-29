@@ -197,11 +197,24 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
     }
   }
 
+  function countCommand(storeId: number) {
+    const profile = program.opts().profile ?? process.env.HASZNO_PROFILE
+    return `haszno${profile ? ' --profile ' + profile : ''} stock count ${storeId}`
+  }
+
+  async function withoutPendingScans<T>(storeId: number, work: () => Promise<T>): Promise<T> {
+    const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig)
+    const journal = ScanJournal.open(baseUrl, storeId)
+    try {
+      if (journal.waiting) throw new CodedError(`Előbb fejezd be a beolvasást: ${countCommand(storeId)} --scan`, 'scan_pending')
+      return await work()
+    } finally { journal.close(false) }
+  }
+
   async function scan(storeId: number, open: Count | null): Promise<LeftOut[]> {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig)
     const journal = ScanJournal.open(baseUrl, storeId)
-    const profile = program.opts().profile ?? process.env.HASZNO_PROFILE
-    const goOn = `haszno${profile ? ' --profile ' + profile : ''} stock count ${storeId} --scan`
+    const goOn = countCommand(storeId) + ' --scan'
     const interrupted = () => {
       const n = journal.waiting
       journal.close(false)
@@ -338,7 +351,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       }
       requireLogin(opts, json)
 
-      const command = `haszno stock count ${storeId}`
+      const command = countCommand(storeId)
       let things: Map<string, LotItem> | undefined
       /** With a file, --yes stands for that file alone. */
       const onlyFile = (items: Row[], mine: Map<string, LotItem>, sent: boolean): void => {
@@ -372,7 +385,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
           left = known.out
           things = known.things
           if (o.yes && now.open) onlyFile(now.open.items, things, false)
-          left.push(...await countThings(storeId, things).catch(again))
+          left.push(...await withoutPendingScans(storeId, () => countThings(storeId, known.things)).catch(again))
         }
         else if (o.scan) left = await scan(storeId, now.open)
         const counting = fromFile || o.scan
@@ -422,7 +435,7 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
 
       if (!json) printLines([`${store}`, ...columnLines(), '', ...differenceLines(result), ''])
       try {
-        count = await save(storeId, count)
+        count = await withoutPendingScans(storeId, () => save(storeId, count))
       } catch (error) {
         return failCli(error, 1, { json, hint: `Mielőtt újra mentenél, nézd meg, hol tart: ${command}` })
       }

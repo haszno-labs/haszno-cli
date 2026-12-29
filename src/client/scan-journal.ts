@@ -4,9 +4,9 @@
  * Every scan is written to the file before anything else happens with it, so a closed terminal or a lost connection loses
  * nothing. A lot is noted with its request id before it is sent: sent again under the same id, the server counts it once.
  */
-import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { CONFIG_PATH, configRoot } from './config.js'
+import { CONFIG_PATH, configRoot, profilesDir } from './config.js'
 import { CodedError } from './error.js'
 
 export interface LotItem { productId: string; variantId: string | null; counted: number; at: number; code: string; name: string }
@@ -94,6 +94,16 @@ export class ScanJournal {
       }
     }
     try {
+      // Check only for the file, never load another login's codes or pending quantities.
+      const dirs = [configRoot]
+      if (existsSync(profilesDir)) {
+        for (const entry of readdirSync(profilesDir, { withFileTypes: true })) {
+          if (entry.isDirectory()) dirs.push(join(profilesDir, entry.name))
+        }
+      }
+      if (dirs.some(dir => join(dir, name) !== file && existsSync(join(dir, name)))) {
+        throw new CodedError('Egy másik profilban félbemaradt a beolvasás. Előbb ott fejezd be a --scan paranccsal.', 'scan_pending')
+      }
       return new ScanJournal(file, lock)
     } catch (error) {
       rmSync(lock, { force: true })

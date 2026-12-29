@@ -351,6 +351,19 @@ describe('haszno stock count --scan', () => {
     expect(out).toContain('valtozatos  (1 db): Ennek a terméknek')
   })
 
+  it('refuses to start over another profile’s interrupted scans', async () => {
+    const other = join(dirname(JOURNAL), 'profiles', 'other', 'stock-count-haszno.example-3.jsonl')
+    mkdirSync(dirname(other), { recursive: true })
+    writeFileSync(other, 'private')
+    try {
+      const { exit, err } = await run(['3', '--scan'], shop().answers, ['599001\n'])
+      expect(exit).toBe(1)
+      expect(err).toContain('másik profilban')
+      expect(readFileSync(other, 'utf8')).toBe('private')
+      expect(existsSync(JOURNAL + '.lock')).toBe(false)
+    } finally { rmSync(other, { force: true }) }
+  })
+
   it('does not run twice for one store', async () => {
     mkdirSync(dirname(JOURNAL), { recursive: true })
     // Another process that is alive, and one that has just made its lock.

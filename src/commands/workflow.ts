@@ -41,15 +41,23 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
   function save(id: string, suffix: string, data: unknown) {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     const temp = file(id, randomUUID())
+    let linked = false
     try {
-      writeFileSync(temp, JSON.stringify(data), { flag: 'wx', mode: 0o600, flush: true })
-      linkSync(temp, file(id, suffix))
+      try {
+        writeFileSync(temp, JSON.stringify(data), { flag: 'wx', mode: 0o600, flush: true })
+        linkSync(temp, file(id, suffix))
+        linked = true
+      } finally { rmSync(temp, { force: true }) }
       // Flush the directory entry before sending a mutation. Windows cannot open directories this way.
       if (process.platform !== 'win32') {
         const fd = openSync(dir, 'r')
         try { fsyncSync(fd) } finally { closeSync(fd) }
       }
-    } finally { rmSync(temp, { force: true }) }
+    } catch (error) {
+      // No request can start until this returns. Never remove a competing process's claim.
+      if (linked && (suffix === 'applying' || suffix === 'undoing')) unlinkSync(file(id, suffix))
+      throw error
+    }
   }
   async function mutate<T>(id: string, marker: 'applying' | 'undoing', send: () => Promise<T>) {
     save(id, marker, true)
@@ -184,7 +192,9 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
             !matches(live, plan.preview)) throw new Error('Expired or changed price plan.')
         const result = await mutate(id, 'applying', () => client.products.applyPricePlan(live.operationId))
         if (result.status !== 'applied' || !matches(result, live)) throw new Error('Apply not confirmed. Check resume.')
-        save(id, 'applied', true)
+        try { save(id, 'applied', true) } catch {
+          throw new Error(`Prices applied, local receipt not saved. Do not retry. Check resume ${id}.`)
+        }
       } else {
         if (!acceptCurrent) throw new Error('Proposal approvals are by ID, not price-locked. Confirm current server values with --accept-current.')
         const ids = plan.changes.map(c => c.proposalId!)
