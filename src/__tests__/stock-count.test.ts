@@ -338,6 +338,22 @@ describe('haszno stock count --scan', () => {
     }
   })
 
+  it('rejects reused request IDs and inconsistent scan timestamps before sending a lot', () => {
+    mkdirSync(dirname(JOURNAL), { recursive: true })
+    const scan = { t: 'scan', code: 'A', at: 1 }
+    const item = { code: 'A', counted: 1, productId: '1', variantId: null, name: 'A', at: 1 }
+    const lot = { t: 'lot', id: 'one', at: 2, taken: { A: 1 }, items: [item] }
+    for (const events of [
+      [scan, lot, { t: 'done', id: 'one' }, scan, lot],
+      [scan, { ...lot, at: Date.now() + 86_400_000 }],
+      [scan, { ...lot, items: [{ ...item, at: 2 }] }],
+      [scan, { ...lot, at: 0 }],
+    ]) {
+      writeFileSync(JOURNAL, events.map(e => JSON.stringify(e)).join('\n') + '\n')
+      expect(() => ScanJournal.open('https://haszno.example', 3)).toThrow(/Sérült/)
+    }
+  })
+
   it('repairs only a torn append, even after a nested brace or inside a UTF-8 character', () => {
     mkdirSync(dirname(JOURNAL), { recursive: true })
     const good = '{"t":"scan","code":"Á","at":1}\n'

@@ -17,6 +17,19 @@ function matches(a: RecommendedPricePlan, b: RecommendedPricePlan) {
     a.undoOf === b.undoOf && isDeepStrictEqual(a.changes, b.changes) && isDeepStrictEqual(a.skipped, b.skipped)
 }
 
+function validPreview(preview: RecommendedPricePlan, ids?: number[]) {
+  const skipped = preview?.skipped ?? []
+  if (preview?.status !== 'preview' || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 ||
+      typeof preview.expiresAt !== 'string' || !Number.isFinite(Date.parse(preview.expiresAt)) ||
+      !Array.isArray(preview.changes) || !preview.changes.length || !Array.isArray(skipped) ||
+      skipped.some(c => typeof c?.reason !== 'string' || !c.reason.trim()) ||
+      preview.changes.some(c => !Number.isFinite(c?.oldPriceGross) || !Number.isFinite(c?.newPriceGross) ||
+        c.oldPriceGross < 0 || c.newPriceGross < 0)) return false
+  const covered = [...preview.changes, ...skipped].map(c => c.productId)
+  return covered.every(id => Number.isSafeInteger(id) && id > 0) && new Set(covered).size === covered.length &&
+    (!ids || (covered.length === ids.length && covered.every(id => ids.includes(id))))
+}
+
 function snapshot(ids: number[], rows: Proposal[]): Change[] {
   return ids.map(proposalId => {
     const row = rows.find(p => p.id === proposalId && p.status === 'pending')
@@ -99,11 +112,9 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
       if (kind === 'prices' && isShopToken(connection.apiKey)) {
         const preview = await client.products.previewPrices({ ids })
         priceOperationId(preview.operationId)
-        if (preview.status !== 'preview' || preview.undoOf != null || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 ||
-            !(Date.parse(preview.expiresAt) > Date.now()) || !Array.isArray(preview.changes) || !preview.changes.length ||
-            new Set(preview.changes.map(c => c.productId)).size !== preview.changes.length ||
-            preview.changes.some(c => !ids.includes(c.productId) || !Number.isFinite(c.oldPriceGross) ||
-              !Number.isFinite(c.newPriceGross) || c.oldPriceGross < 0 || c.newPriceGross < 0)) throw new Error('Invalid, empty or expired price preview.')
+        if (preview.undoOf != null || !validPreview(preview, ids) || !(Date.parse(preview.expiresAt) > Date.now())) {
+          throw new Error('Invalid, empty or expired price preview.')
+        }
         plan = { kind, preview }
       } else if (kind === 'proposals' && !isShopToken(connection.apiKey)) {
         const changes = snapshot(ids, await client.proposals.list({ status: 'pending' }))
@@ -126,8 +137,35 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
     cmd.action(async (id: string, { yes, acceptCurrent, dryRun, resume, recover }) => {
       const plan: Plan = load(id, 'json')
       if (!plan) throw new Error('Plan not found in this profile and connection.')
-      const applied = load(id, 'applied') || (plan.kind === 'prices' && load(id, 'reconciled'))
+      const applied = load(id, 'applied') ?? (plan.kind === 'prices' ? load(id, 'reconciled') : undefined)
       const rollback = load(id, 'undone')
+      if (plan.kind === 'prices') {
+        if (!isShopToken(connection.apiKey) || !validPreview(plan.preview) ||
+            (applied !== undefined && applied !== true) || rollback !== undefined) throw new Error('Invalid price record.')
+        priceOperationId(plan.preview.operationId)
+        if (plan.preview.undoOf != null) priceOperationId(plan.preview.undoOf)
+      } else {
+        const { z } = await import('zod')
+        const proposal = z.strictObject({
+          kind: z.literal('proposals'), expiresAt: z.int().positive(),
+          changes: z.array(z.strictObject({
+            productId: z.int().positive(), proposalId: z.int().positive(),
+            oldPriceGross: z.number().nonnegative(), newPriceGross: z.number().nonnegative(),
+          })).min(1),
+        }).safeParse(plan)
+        if (isShopToken(connection.apiKey) || !proposal.success ||
+            new Set(proposal.data.changes.map(c => c.proposalId)).size !== proposal.data.changes.length) {
+          throw new Error('Invalid proposal plan.')
+        }
+        const receipt = z.strictObject({
+          planId: z.literal(id), applied: z.int().min(0).max(proposal.data.changes.length),
+          batchId: z.string().regex(/\S/).nullish(),
+        })
+        if ((applied !== undefined && !receipt.safeParse(applied).success) ||
+            (rollback !== undefined && (!applied || !z.strictObject({
+              rolledBack: z.int().min(0).max(applied.applied),
+            }).safeParse(rollback).success))) throw new Error('Invalid proposal receipt.')
+      }
       const status = rollback ? (rollback.rolledBack === applied.applied ? 'undone' : 'undo_incomplete')
         : load(id, 'undoing') ? 'undo_unknown'
         : applied && plan.kind === 'proposals' && (!applied.batchId || applied.applied !== plan.changes.length) ? 'apply_incomplete'
@@ -219,7 +257,7 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
             (result.batchId != null && (typeof result.batchId !== 'string' || !result.batchId.trim()))) {
           throw new Error('Invalid approval receipt. Inspect proposals before proceeding.')
         }
-        const receipt = { batchId: result.batchId, applied: result.applied }
+        const receipt = { planId: id, batchId: result.batchId, applied: result.applied }
         try { save(id, 'applied', receipt) } catch {
           process.stderr.write('Approval receipt could not be saved. Keep for manual recovery: ' + terminalJson(receipt) + '\n')
           throw new Error('Approval returned but local storage failed. Do not retry.')

@@ -192,6 +192,7 @@ function acquire(lock: string): () => void {
 }
 
 export class ScanJournal {
+  private readonly issued = new Set<string>()
   /** Scans not looked up yet: code → when each was read. */
   readonly pending = new Map<string, number[]>()
   /** Noted, and not confirmed by the server. */
@@ -288,18 +289,25 @@ export class ScanJournal {
   }
 
   private apply(entry: Entry): void {
+    if ('at' in entry && entry.at > Date.now()) throw corrupt()
     if (entry.t === 'scan') {
       this.pending.set(entry.code, [...this.pending.get(entry.code) ?? [], entry.at])
       return
     }
     if (entry.t === 'lot') {
-      if (this.lots.has(entry.id)) throw corrupt()
+      if (this.issued.has(entry.id) || entry.items.some(item => {
+        const times = this.pending.get(item.code)
+        return !times || times[0] !== item.at || times.slice(0, item.counted).some(at => at > entry.at)
+      })) throw corrupt()
+      this.issued.add(entry.id)
     } else if (entry.id) {
       const parent = this.lots.get(entry.id)
       if (!parent) throw corrupt()
       if (entry.t === 'split' && (new Set(entry.lots.map(l => l.id)).size !== parent.items.length ||
         entry.lots.length !== parent.items.length ||
-        entry.lots.some((l, i) => this.lots.has(l.id) || !isDeepStrictEqual(l.items, [parent.items[i]])))) throw corrupt()
+        entry.lots.some((l, i) => this.issued.has(l.id) || l.at < parent.at || l.at > Date.now() ||
+          !isDeepStrictEqual(l.items, [parent.items[i]])))) throw corrupt()
+      if (entry.t === 'split') for (const child of entry.lots) this.issued.add(child.id)
       if (entry.t === 'left' && (parent.items.length !== 1 || parent.items[0].code !== entry.out.code ||
         parent.items[0].counted !== entry.out.quantity)) throw corrupt()
     }

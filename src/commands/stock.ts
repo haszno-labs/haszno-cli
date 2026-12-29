@@ -454,7 +454,8 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
           ...(finished ? [`Visszavonás 24 óráig: ${PAGE}`] : [...(count.stopped ? [clean(count.stopped.message)] : []), `Folytatás: ${command}${count.approved === false ? '' : ' --yes'}`]),
         ])
       }
-      if (!fromFile && !o.yes) return execute()
+      // Scanning owns the lock itself; --scan with --yes was refused above.
+      if (o.scan || (!fromFile && !o.yes)) return execute()
       try {
         return await withoutPendingScans(storeId, execute)
       } catch (error) {
