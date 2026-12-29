@@ -46,7 +46,7 @@ export class ScanJournal {
   readonly lots = new Map<string, Lot>()
   readonly left: LeftOut[] = []
 
-  private constructor(readonly file: string, private readonly lock: string) {
+  private constructor(readonly file: string, private readonly lock: string, inspectOnly = false) {
     let text = ''
     try {
       text = readFileSync(file, 'utf8')
@@ -55,10 +55,13 @@ export class ScanJournal {
     }
     for (const line of text.split('\n')) {
       // Only the last line can be half written.
-      try { if (line) this.apply(JSON.parse(line) as Entry) } catch { /* that scan was never confirmed on the screen */ }
+      try { if (line) this.apply(JSON.parse(line) as Entry) } catch (error) {
+        if (inspectOnly) throw error
+        // A partial local scan was never confirmed on the screen.
+      }
     }
     // What is added next must not continue a half line.
-    if (text && !text.endsWith('\n')) appendFileSync(file, '\n')
+    if (!inspectOnly && text && !text.endsWith('\n')) appendFileSync(file, '\n')
   }
 
   /** Throws while another running command reads into the same file. */
@@ -94,14 +97,18 @@ export class ScanJournal {
       }
     }
     try {
-      // Check only for the file, never load another login's codes or pending quantities.
+      // Check pending state under the shared lock; never replay another login's entries.
       const dirs = [configRoot]
       if (existsSync(profilesDir)) {
         for (const entry of readdirSync(profilesDir, { withFileTypes: true })) {
           if (entry.isDirectory()) dirs.push(join(profilesDir, entry.name))
         }
       }
-      if (dirs.some(dir => join(dir, name) !== file && existsSync(join(dir, name)))) {
+      if (dirs.some(dir => {
+        const other = join(dir, name)
+        if (other === file || !existsSync(other)) return false
+        try { return new ScanJournal(other, lock, true).waiting > 0 } catch { return true }
+      })) {
         throw new CodedError('Egy másik profilban félbemaradt a beolvasás. Előbb ott fejezd be a --scan paranccsal.', 'scan_pending')
       }
       return new ScanJournal(file, lock)

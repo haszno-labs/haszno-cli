@@ -364,6 +364,23 @@ describe('haszno stock count --scan', () => {
     } finally { rmSync(other, { force: true }) }
   })
 
+  it('ignores acknowledged scans without changing the other profile', async () => {
+    const other = join(dirname(JOURNAL), 'profiles', 'other', 'stock-count-haszno.example-3.jsonl')
+    mkdirSync(dirname(other), { recursive: true })
+    const entries = [
+      { t: 'scan', code: 'A', at: 1 },
+      { t: 'lot', id: 'one', at: 2, taken: { A: 1 }, items: [{ code: 'A', counted: 1 }] },
+      { t: 'done', id: 'one' },
+    ].map(entry => JSON.stringify(entry)).join('\n')
+    writeFileSync(other, entries)
+    try {
+      const { answers, counted } = shop()
+      await run(['3', '--scan'], answers, ['599001\n'])
+      expect(counted()).toEqual({ 1: 1 })
+      expect(readFileSync(other, 'utf8')).toBe(entries)
+    } finally { rmSync(other, { force: true }) }
+  })
+
   it('does not run twice for one store', async () => {
     mkdirSync(dirname(JOURNAL), { recursive: true })
     // Another process that is alive, and one that has just made its lock.

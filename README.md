@@ -21,6 +21,7 @@ Discover current hosted operations with `tools ls <keyword>` and `tools describe
 1. Use `plan prices --ids 12,13` with a shop token, or `plan proposals --ids 42,43` with an account key (pending proposal IDs, 15-minute preview).
 2. Review `diff <id>` before `apply <id> --yes`. Proposals also require `--accept-current`: the CLI rechecks pending values but the server approves **IDs**, not locked prices, so concurrent changes can still be approved. Plans are private local files scoped to profile, server and credentials. Keep the same credentials.
 3. `resume <id>` checks server price status or the local proposal receipt without replaying. For an unknown outcome inspect the server before taking further action.
+   For an interrupted price plan only, `apply <id> --recover --yes` allows one explicit recovery after the previous process exits. It requires the same unexpired server preview and reuses its operation ID. Never use this for proposals.
 4. `undo <id> --yes` rolls back a recorded proposal batch. For applied prices it creates a **new reversal preview** instead: review its changes and skipped products before approving the new ID. `apply` and `undo` accept `--dry-run` for the local record or `--resume` for status without submitting the action.
 
 `dashboard` refreshes with Enter and exits with q in a terminal; JSON and pipes return one snapshot. `diagnose checkout --slug my-shop` reads draft readiness without testing a live payment.

@@ -14,7 +14,7 @@ type Plan = { kind: 'prices'; preview: RecommendedPricePlan } | { kind: 'proposa
 
 function matches(a: RecommendedPricePlan, b: RecommendedPricePlan) {
   return a.operationId === b.operationId && a.shopId === b.shopId && a.expiresAt === b.expiresAt &&
-    a.undoOf === b.undoOf && isDeepStrictEqual(a.changes, b.changes)
+    a.undoOf === b.undoOf && isDeepStrictEqual(a.changes, b.changes) && isDeepStrictEqual(a.skipped, b.skipped)
 }
 
 function snapshot(ids: number[], rows: Proposal[]): Change[] {
@@ -55,12 +55,12 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
       }
     } catch (error) {
       // No request can start until this returns. Never remove a competing process's claim.
-      if (linked && (suffix === 'applying' || suffix === 'undoing')) unlinkSync(file(id, suffix))
+      if (linked && ['applying', 'recovering', 'undoing'].includes(suffix)) unlinkSync(file(id, suffix))
       throw error
     }
   }
-  async function mutate<T>(id: string, marker: 'applying' | 'undoing', send: () => Promise<T>) {
-    save(id, marker, true)
+  async function mutate<T>(id: string, marker: 'applying' | 'recovering' | 'undoing', send: () => Promise<T>) {
+    save(id, marker, { pid: process.pid })
     try { return await send() } catch (error) {
       // Only a definitive refusal permits another explicit, confirmed attempt.
       if (error instanceof HasznoApiError && !error.mayHaveRun && [401, 403, 429].includes(error.status)) {
@@ -122,7 +122,8 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
       .option('--dry-run', 'Show the local plan only; never submit a change')
       .option('--resume', 'Check status instead of sending a change')
     if (verb === 'apply') cmd.option('--accept-current', 'Approve proposal IDs at server decision time; prices are not locked')
-    cmd.action(async (id: string, { yes, acceptCurrent, dryRun, resume }) => {
+    if (verb === 'apply') cmd.option('--recover', 'Recover an interrupted, still pending price plan once')
+    cmd.action(async (id: string, { yes, acceptCurrent, dryRun, resume, recover }) => {
       const plan: Plan = load(id, 'json')
       if (!plan) throw new Error('Plan not found in this profile and connection.')
       const applied = load(id, 'applied') || (plan.kind === 'prices' && load(id, 'reconciled'))
@@ -185,12 +186,24 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         console.log(terminalJson({ rolledBack: result.rolledBack }))
         return
       }
-      if (status !== 'preview') throw new Error('Already attempted. Check with resume; do not replay.')
+      if (recover) {
+        if (plan.kind !== 'prices' || status !== 'apply_unknown' || load(id, 'recovering')) {
+          throw new Error('Recovery requires an interrupted price plan. Check resume.')
+        }
+        const pid = load(id, 'applying')?.pid
+        if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Cannot verify previous process.')
+        try {
+          process.kill(pid, 0)
+          throw new Error('Previous process is still active.')
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+        }
+      } else if (status !== 'preview') throw new Error('Already attempted. Check with resume; do not replay.')
       if (plan.kind === 'prices') {
         const live = await client.products.pricePlanStatus(plan.preview.operationId)
         if (live.status !== 'preview' || !(Date.parse(live.expiresAt) > Date.now()) ||
             !matches(live, plan.preview)) throw new Error('Expired or changed price plan.')
-        const result = await mutate(id, 'applying', () => client.products.applyPricePlan(live.operationId))
+        const result = await mutate(id, recover ? 'recovering' : 'applying', () => client.products.applyPricePlan(live.operationId))
         if (result.status !== 'applied' || !matches(result, live)) throw new Error('Apply not confirmed. Check resume.')
         try { save(id, 'applied', true) } catch {
           throw new Error(`Prices applied, local receipt not saved. Do not retry. Check resume ${id}.`)
@@ -203,7 +216,7 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         if (!isDeepStrictEqual(live, plan.changes) || !(plan.expiresAt > Date.now())) throw new Error('Proposals changed or expired. Create a new plan.')
         const result = await mutate(id, 'applying', () => client.proposals.approve({ ids }))
         if (!Number.isSafeInteger(result.applied) || result.applied < 0 || result.applied > ids.length ||
-            (result.batchId !== null && (typeof result.batchId !== 'string' || !result.batchId.trim()))) {
+            (result.batchId != null && (typeof result.batchId !== 'string' || !result.batchId.trim()))) {
           throw new Error('Invalid approval receipt. Inspect proposals before proceeding.')
         }
         const receipt = { batchId: result.batchId, applied: result.applied }

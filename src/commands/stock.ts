@@ -351,104 +351,112 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
       }
       requireLogin(opts, json)
 
-      const command = countCommand(storeId)
-      let things: Map<string, LotItem> | undefined
-      /** With a file, --yes stands for that file alone. */
-      const onlyFile = (items: Row[], mine: Map<string, LotItem>, sent: boolean): void => {
-        const { foreign, other, gone } = notOfFile(items, mine)
-        // Before the file is sent, its own rows may still hold an earlier number.
-        const changed: { name: string }[] = sent ? [...other, ...gone] : []
-        const where = sent ? 'A fájl számai már a megkezdett leltárban vannak.' : 'A fájl számai sem kerültek a leltárba.'
-        if (!foreign.length && !changed.length) return
-        throw new Stopped(new CodedError(foreign.length
-          ? `Nem írtunk semmit a boltba: a megkezdett leltárban ${foreign.length} olyan tétel is van, amely nincs a fájlban: ${names(foreign)}. ${where}`
-          : `Nem írtunk semmit a boltba: a leltárban közben átírták vagy kivették ezt: ${names(changed)}. ${where}`, 'other_rows'),
-        `Az egészet így nézheted át: ${command}. Ha rendben van, az ott kiírt paranccsal (--yes --list-version …) mentsd. Ha nem kell, dobd el: ${PAGE}`)
-      }
-      const columnLines = () => (fromFile?.columns ? [`A fájlból: a kód a(z) „${clean(fromFile.columns.code)}”, a megszámolt darab a(z) „${clean(fromFile.columns.pieces)}” oszlop.`] : [])
-      let left: LeftOut[] = []
-      let foreign: Row[] = []
-      let store = ''
-      let result: Summary
-      let count: Count
-      try {
-        const now = await get<Overview>(baseOf(storeId), opts)
-        store = clean(now.store.name)
-        if (!now.supported) throw new CodedError('A leltár egyelőre csak WooCommerce-bolttal működik.', 'platform_not_supported')
-        if (fromFile || o.scan) {
-          if (!now.canEdit) throw new CodedError('Ezzel a kulccsal nem lehet leltározni: írási (write) jogú kulcs kell, olyan tagtól, aki szerkesztheti a termékeket.', 'forbidden')
-          if (!now.ready) throw new CodedError(now.reading ? 'A bolt termékeit most olvassuk be. Pár perc múlva kezdheted a leltárt.' : 'A bolt termékeit még nem olvastuk be, vagy a bekötése nem működik. Indíts termékszinkront a Bekötések oldalon.', 'products_not_ready')
+      const execute = async () => {
+        const command = countCommand(storeId)
+        let things: Map<string, LotItem> | undefined
+        /** With a file, --yes stands for that file alone. */
+        const onlyFile = (items: Row[], mine: Map<string, LotItem>, sent: boolean): void => {
+          const { foreign, other, gone } = notOfFile(items, mine)
+          // Before the file is sent, its own rows may still hold an earlier number.
+          const changed: { name: string }[] = sent ? [...other, ...gone] : []
+          const where = sent ? 'A fájl számai már a megkezdett leltárban vannak.' : 'A fájl számai sem kerültek a leltárba.'
+          if (!foreign.length && !changed.length) return
+          throw new Stopped(new CodedError(foreign.length
+            ? `Nem írtunk semmit a boltba: a megkezdett leltárban ${foreign.length} olyan tétel is van, amely nincs a fájlban: ${names(foreign)}. ${where}`
+            : `Nem írtunk semmit a boltba: a leltárban közben átírták vagy kivették ezt: ${names(changed)}. ${where}`, 'other_rows'),
+          `Az egészet így nézheted át: ${command}. Ha rendben van, az ott kiírt paranccsal (--yes --list-version …) mentsd. Ha nem kell, dobd el: ${PAGE}`)
         }
-        if (fromFile) {
-          const again = (error: unknown): never => { throw new Stopped(error, 'A bolt készlete nem változott. Futtasd újra ugyanezt: a fájl számai nem adódnak össze kétszer.') }
-          const known = await thingsOf(storeId, fromFile.counted).catch(again)
-          left = known.out
-          things = known.things
-          if (o.yes && now.open) onlyFile(now.open.items, things, false)
-          left.push(...await withoutPendingScans(storeId, () => countThings(storeId, known.things)).catch(again))
+        const columnLines = () => (fromFile?.columns ? [`A fájlból: a kód a(z) „${clean(fromFile.columns.code)}”, a megszámolt darab a(z) „${clean(fromFile.columns.pieces)}” oszlop.`] : [])
+        let left: LeftOut[] = []
+        let foreign: Row[] = []
+        let store = ''
+        let result: Summary
+        let count: Count
+        try {
+          const now = await get<Overview>(baseOf(storeId), opts)
+          store = clean(now.store.name)
+          if (!now.supported) throw new CodedError('A leltár egyelőre csak WooCommerce-bolttal működik.', 'platform_not_supported')
+          if (fromFile || o.scan) {
+            if (!now.canEdit) throw new CodedError('Ezzel a kulccsal nem lehet leltározni: írási (write) jogú kulcs kell, olyan tagtól, aki szerkesztheti a termékeket.', 'forbidden')
+            if (!now.ready) throw new CodedError(now.reading ? 'A bolt termékeit most olvassuk be. Pár perc múlva kezdheted a leltárt.' : 'A bolt termékeit még nem olvastuk be, vagy a bekötése nem működik. Indíts termékszinkront a Bekötések oldalon.', 'products_not_ready')
+          }
+          if (fromFile) {
+            const again = (error: unknown): never => { throw new Stopped(error, 'A bolt készlete nem változott. Futtasd újra ugyanezt: a fájl számai nem adódnak össze kétszer.') }
+            const known = await thingsOf(storeId, fromFile.counted).catch(again)
+            left = known.out
+            things = known.things
+            if (o.yes && now.open) onlyFile(now.open.items, things, false)
+            left.push(...await countThings(storeId, known.things).catch(again))
+          }
+          else if (o.scan) left = await scan(storeId, now.open)
+          const counting = fromFile || o.scan
+          const open = counting ? (await get<Overview>(baseOf(storeId), opts)).open : now.open
+          if (!open?.items.length) {
+            if (left.length) process.exitCode = 1
+            else if (o.yes) throw new CodedError(`Nincs megkezdett leltár, ezért nincs mit menteni.${now.last?.savedAt ? ` Az utolsó mentése: ${localTimeOf(now.last.savedAt)}.` : ''}`, 'no_open_count')
+            const last = now.last?.savedAt ? { savedAt: now.last.savedAt, items: now.last.items.length } : null
+            if (json) return printJson({ open: null, last, ...(left.length && { left }) })
+            return printLines([`${store}: nincs megkezdett leltár.`, ...(last ? [`Az utolsót ekkor mentették: ${localTimeOf(last.savedAt)} (${last.items} tétel).`] : []), ...leftLines(left),
+              '', `Leltár fájlból: ${command} leltar.csv`, `Vonalkódolvasóval: ${command} --scan`])
+          }
+          // Checked again, the list could become another one than the person said yes to.
+          const asSeen = !counting && o.yes
+          if (asSeen && o.listVersion === undefined && !(open.status === 'partial' && open.approved && open.version)) {
+            throw new Stopped(new CodedError('Nem írtunk semmit a boltba: a leltár közös, ezért a --yes mellé kell a --list-version is, annak a listának a száma, amelyet láttál.', 'list_version_required'), `Az eltérések és a mentés parancsa: ${command}`)
+          }
+          if (o.listVersion !== undefined && open.version !== o.listVersion) throw new CodedError(`A leltár közben megváltozott, ezért nem írtunk semmit a boltba. Nézd meg újra: ${command}`, 'version_changed')
+          count = asSeen ? open : await check(storeId)
+          if (things) {
+            foreign = notOfFile(count.items, things).foreign
+            // Compared with the very list whose version is saved: a row that comes later makes the server refuse it.
+            if (o.yes) onlyFile(count.items, things, true)
+          }
+          result = summary(count)
+        } catch (caught) {
+          // They are nowhere else any more.
+          if (left.length) say(leftLines(left).join('\n'))
+          const { error, hint } = caught instanceof Stopped ? caught : { error: caught, hint: undefined }
+          return failCli(error, 1, { json, hint })
         }
-        else if (o.scan) left = await scan(storeId, now.open)
-        const counting = fromFile || o.scan
-        const open = counting ? (await get<Overview>(baseOf(storeId), opts)).open : now.open
-        if (!open?.items.length) {
-          if (left.length) process.exitCode = 1
-          else if (o.yes) throw new CodedError(`Nincs megkezdett leltár, ezért nincs mit menteni.${now.last?.savedAt ? ` Az utolsó mentése: ${localTimeOf(now.last.savedAt)}.` : ''}`, 'no_open_count')
-          const last = now.last?.savedAt ? { savedAt: now.last.savedAt, items: now.last.items.length } : null
-          if (json) return printJson({ open: null, last, ...(left.length && { left }) })
-          return printLines([`${store}: nincs megkezdett leltár.`, ...(last ? [`Az utolsót ekkor mentették: ${localTimeOf(last.savedAt)} (${last.items} tétel).`] : []), ...leftLines(left),
-            '', `Leltár fájlból: ${command} leltar.csv`, `Vonalkódolvasóval: ${command} --scan`])
-        }
-        // Checked again, the list could become another one than the person said yes to.
-        const asSeen = !counting && o.yes
-        if (asSeen && o.listVersion === undefined && !(open.status === 'partial' && open.approved && open.version)) {
-          throw new Stopped(new CodedError('Nem írtunk semmit a boltba: a leltár közös, ezért a --yes mellé kell a --list-version is, annak a listának a száma, amelyet láttál.', 'list_version_required'), `Az eltérések és a mentés parancsa: ${command}`)
-        }
-        if (o.listVersion !== undefined && open.version !== o.listVersion) throw new CodedError(`A leltár közben megváltozott, ezért nem írtunk semmit a boltba. Nézd meg újra: ${command}`, 'version_changed')
-        count = asSeen ? open : await check(storeId)
-        if (things) {
-          foreign = notOfFile(count.items, things).foreign
-          // Compared with the very list whose version is saved: a row that comes later makes the server refuse it.
-          if (o.yes) onlyFile(count.items, things, true)
-        }
-        result = summary(count)
-      } catch (caught) {
-        // They are nowhere else any more.
-        if (left.length) say(leftLines(left).join('\n'))
-        const { error, hint } = caught instanceof Stopped ? caught : { error: caught, hint: undefined }
-        return failCli(error, 1, { json, hint })
-      }
-      if (left.length) process.exitCode = 1
+        if (left.length) process.exitCode = 1
 
-      if (!o.yes) {
-        const stays = `Ezek a tételek a megkezdett leltárban maradnak, amely a kollégáiddal közös. Ha nem kellenek, dobd el itt: ${PAGE}`
-        const next = `${command} --yes --list-version ${count.version}`
-        if (json) return printJson({ dryRun: true, store: storeId, ...result, ...(fromFile?.columns && { columns: fromFile.columns }), ...(foreign.length && { notInFile: foreign.map(rowView) }), ...(left.length && { left }), next, discard: PAGE })
-        const old = writtenAt && Date.now() - writtenAt.getTime() > 3_600_000
-        return printLines([
-          `${store}: ELŐNÉZET, a bolt készlete nem változott.`, ...columnLines(), '', ...differenceLines(result), ...leftLines(left),
-          ...(fromFile?.repeated.length ? ['', `Többször szerepelt a fájlban, összeadtuk: ${fromFile.repeated.map(clean).join(', ')}`] : []),
-          ...(fromFile ? ['', `A fájl számait mostaninak vesszük${old ? `, pedig a fájl régebbi: ${localDateTime(writtenAt!)}` : ''}. Ami a számolás óta fogyott vagy érkezett, az nincs bennük.`] : []),
-          ...(foreign.length ? ['', `FIGYELEM: ${foreign.length} tétel nem ebből a fájlból való, a megkezdett leltárban volt, és a mentés ezt is beírja: ${names(foreign)}`] : []),
-          '', NOT_PACKED, stays, `Beírás a boltba: ${next}`,
+        if (!o.yes) {
+          const stays = `Ezek a tételek a megkezdett leltárban maradnak, amely a kollégáiddal közös. Ha nem kellenek, dobd el itt: ${PAGE}`
+          const next = `${command} --yes --list-version ${count.version}`
+          if (json) return printJson({ dryRun: true, store: storeId, ...result, ...(fromFile?.columns && { columns: fromFile.columns }), ...(foreign.length && { notInFile: foreign.map(rowView) }), ...(left.length && { left }), next, discard: PAGE })
+          const old = writtenAt && Date.now() - writtenAt.getTime() > 3_600_000
+          return printLines([
+            `${store}: ELŐNÉZET, a bolt készlete nem változott.`, ...columnLines(), '', ...differenceLines(result), ...leftLines(left),
+            ...(fromFile?.repeated.length ? ['', `Többször szerepelt a fájlban, összeadtuk: ${fromFile.repeated.map(clean).join(', ')}`] : []),
+            ...(fromFile ? ['', `A fájl számait mostaninak vesszük${old ? `, pedig a fájl régebbi: ${localDateTime(writtenAt!)}` : ''}. Ami a számolás óta fogyott vagy érkezett, az nincs bennük.`] : []),
+            ...(foreign.length ? ['', `FIGYELEM: ${foreign.length} tétel nem ebből a fájlból való, a megkezdett leltárban volt, és a mentés ezt is beírja: ${names(foreign)}`] : []),
+            '', NOT_PACKED, stays, `Beírás a boltba: ${next}`,
+          ])
+        }
+
+        if (!json) printLines([`${store}`, ...columnLines(), '', ...differenceLines(result), ''])
+        try {
+          count = await save(storeId, count)
+        } catch (error) {
+          return failCli(error, 1, { json, hint: `Mielőtt újra mentenél, nézd meg, hol tart: ${command}` })
+        }
+        const of = (status: string) => count.items.filter((r) => r.status === status)
+        const [saved, unchanged, waiting] = [of('saved').length, of('unchanged').length, of('counted').length]
+        const refused = [...of('failed'), ...of('changed')].map(rowView)
+        const finished = count.status === 'saved'
+        if (!finished || refused.length) process.exitCode = 1
+        if (json) return printJson({ store: storeId, countId: count.id, status: count.status, ...(fromFile?.columns && { columns: fromFile.columns }), finished, saved, unchanged, waiting, refused, ...(left.length && { left }), ...(count.stopped && { stopped: count.stopped }) })
+        printLines([
+          `${finished ? 'Kész, a leltár lezárult.' : 'A mentés nem fejeződött be.'} Beírva a boltba: ${saved}, már eddig is egyezett: ${unchanged}${waiting ? `, még hátravan: ${waiting}` : ''}.`,
+          ...reasons('Ezek nem kerültek be:', refused), ...leftLines(left),
+          ...(finished ? [`Visszavonás 24 óráig: ${PAGE}`] : [...(count.stopped ? [clean(count.stopped.message)] : []), `Folytatás: ${command}${count.approved === false ? '' : ' --yes'}`]),
         ])
       }
-
-      if (!json) printLines([`${store}`, ...columnLines(), '', ...differenceLines(result), ''])
+      if (!fromFile && !o.yes) return execute()
       try {
-        count = await withoutPendingScans(storeId, () => save(storeId, count))
+        return await withoutPendingScans(storeId, execute)
       } catch (error) {
-        return failCli(error, 1, { json, hint: `Mielőtt újra mentenél, nézd meg, hol tart: ${command}` })
+        return failCli(error, 1, { json })
       }
-      const of = (status: string) => count.items.filter((r) => r.status === status)
-      const [saved, unchanged, waiting] = [of('saved').length, of('unchanged').length, of('counted').length]
-      const refused = [...of('failed'), ...of('changed')].map(rowView)
-      const finished = count.status === 'saved'
-      if (!finished || refused.length) process.exitCode = 1
-      if (json) return printJson({ store: storeId, countId: count.id, status: count.status, ...(fromFile?.columns && { columns: fromFile.columns }), finished, saved, unchanged, waiting, refused, ...(left.length && { left }), ...(count.stopped && { stopped: count.stopped }) })
-      printLines([
-        `${finished ? 'Kész, a leltár lezárult.' : 'A mentés nem fejeződött be.'} Beírva a boltba: ${saved}, már eddig is egyezett: ${unchanged}${waiting ? `, még hátravan: ${waiting}` : ''}.`,
-        ...reasons('Ezek nem kerültek be:', refused), ...leftLines(left),
-        ...(finished ? [`Visszavonás 24 óráig: ${PAGE}`] : [...(count.stopped ? [clean(count.stopped.message)] : []), `Folytatás: ${command}${count.approved === false ? '' : ' --yes'}`]),
-      ])
     })
 }

@@ -133,6 +133,21 @@ it('applies matching shop prices only once despite reordered object keys', async
   expect(products.applyPricePlan).toHaveBeenCalledTimes(1)
 })
 
+it('requires explicit recovery of a dead price claim and reuses the same operation', async () => {
+  const { shop, products, preview } = fixture()
+  const { id } = await shop('plan prices --ids 7')
+  const dir = dirs.at(-1)!
+  const marker = join(dir, readdirSync(dir)[0], id + '.applying')
+  writeFileSync(marker, JSON.stringify({ pid: process.pid }))
+  await expect(shop('apply ' + id + ' --yes --recover')).rejects.toThrow('active')
+  writeFileSync(marker, JSON.stringify({ pid: 2147483647 }))
+  await expect(shop('apply ' + id + ' --yes')).rejects.toThrow('Already')
+  await shop('apply ' + id + ' --yes --recover --resume')
+  expect(products.applyPricePlan).not.toHaveBeenCalled()
+  await shop('apply ' + id + ' --yes --recover')
+  expect(products.applyPricePlan).toHaveBeenCalledWith(preview.operationId)
+})
+
 it('rejects expired or changed previews and inconsistent status', async () => {
   const { shop, products, preview } = fixture()
   preview.changes[0].newPriceGross = -1
