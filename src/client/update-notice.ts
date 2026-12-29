@@ -57,7 +57,7 @@ export function startUpdateNotice(current: string, options: NoticeOptions = {}):
       file = join(dirname(CONFIG_PATH), 'update-notice.json'), fetch: fetchFn = fetch,
     } = options
     // --fields implies --json.
-    const json = argv.some((a) => a === '--json' || a === '--fields' || a.startsWith('--fields='))
+    const json = argv.some((a) => a === '--json' || a === '--compact' || a === '--fields' || a.startsWith('--fields='))
     // `haszno completion` runs from shell start-up files.
     if (json || argv[0] === 'completion' || !isTTY || env['CI'] || env['HASZNO_NO_UPDATE_NOTICE'] !== undefined || !stable.test(current)) return nothing
 

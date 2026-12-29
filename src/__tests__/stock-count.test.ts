@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { CONFIG_PATH } from '../client/config.js'
+import { ScanJournal } from '../client/scan-journal.js'
 import { parseStockFile } from '../client/stock-file.js'
 import { registerStockCommands } from '../commands/stock.js'
 import { type Answers, type Call, runCommand } from './run-command.js'
@@ -320,6 +321,59 @@ describe('haszno stock count --scan', () => {
     expect(sent(second.calls)[0].requestId).toBe(sent(first.calls)[0].requestId)
   })
 
+  it.each([
+    '{}', 'null', '{"t":"other"}', '{"t":"scan","code":"A","at":null}',
+    '{"t":"done"}', '{"t":"old","id":1}', '{"t":"split","id":"one","lots":[]}',
+    '{"t":"left","taken":{"A":-1},"out":{"code":"A","quantity":1,"reason":"unknown"}}',
+    '{"t":"lot","id":"one","at":1,"taken":{"A":1},"items":[{"code":"A","counted":1}]}',
+    '{bad', '{"t":"bogus",', '{"t":"scan","code":false', '{"t":"sca\n',
+  ])('blocks inspection and replay without changing damaged bytes: %s', tail => {
+    mkdirSync(dirname(JOURNAL), { recursive: true })
+    const bytes = Buffer.from('{"t":"scan","code":"Á","at":1}\n' + tail)
+    writeFileSync(JOURNAL, bytes)
+    for (const inspect of [true, false]) {
+      expect(() => ScanJournal.open('https://haszno.example', 3, inspect)).toThrow(/Sérült/)
+      expect(readFileSync(JOURNAL)).toEqual(bytes)
+      expect(existsSync(JOURNAL + '.lock')).toBe(false)
+    }
+  })
+
+  it('rejects reused request IDs and inconsistent scan timestamps before sending a lot', () => {
+    mkdirSync(dirname(JOURNAL), { recursive: true })
+    const scan = { t: 'scan', code: 'A', at: 1 }
+    const item = { code: 'A', counted: 1, productId: '1', variantId: null, name: 'A', at: 1 }
+    const lot = { t: 'lot', id: 'one', at: 2, taken: { A: 1 }, items: [item] }
+    for (const events of [
+      [scan, lot, { t: 'done', id: 'one' }, scan, lot],
+      [scan, { ...lot, at: Date.now() + 86_400_000 }],
+      [scan, { ...lot, at: Date.now() }, { t: 'old', id: 'one' }],
+      [scan, { ...lot, items: [{ ...item, at: 2 }] }],
+      [scan, { ...lot, at: 0 }],
+    ]) {
+      writeFileSync(JOURNAL, events.map(e => JSON.stringify(e)).join('\n') + '\n')
+      expect(() => ScanJournal.open('https://haszno.example', 3)).toThrow(/Sérült/)
+    }
+  })
+
+  it('repairs only a torn append, even after a nested brace or inside a UTF-8 character', () => {
+    mkdirSync(dirname(JOURNAL), { recursive: true })
+    const good = '{"t":"scan","code":"Á","at":1}\n'
+    const lot = '{"t":"lot","id":"one","at":2,"taken":{"Á":1}'
+    for (const tail of [Buffer.from(lot), Buffer.from(lot + ',"items":[{"productId":"Á').subarray(0, -1)]) {
+      const bytes = Buffer.concat([Buffer.from(good), tail])
+      writeFileSync(JOURNAL, bytes)
+      ScanJournal.open('https://haszno.example', 3, true).close(false)
+      expect(readFileSync(JOURNAL)).toEqual(bytes)
+      const journal = ScanJournal.open('https://haszno.example', 3)
+      try {
+        expect(journal.waiting).toBe(1)
+        expect(readFileSync(JOURNAL, 'utf8')).toBe(good)
+        const backups = readdirSync(dirname(JOURNAL)).filter(name => name.startsWith('stock-count-haszno.example-3.jsonl.torn-'))
+        expect(backups.some(name => readFileSync(join(dirname(JOURNAL), name)).equals(tail))).toBe(true)
+      } finally { journal.close(false) }
+    }
+  })
+
   it('goes on after a killed process, with a half written last line and the real age of the scans', async () => {
     const at = Date.now() - 600_000
     mkdirSync(dirname(JOURNAL), { recursive: true })
@@ -351,6 +405,71 @@ describe('haszno stock count --scan', () => {
     expect(out).toContain('valtozatos  (1 db): Ennek a terméknek')
   })
 
+  it('refuses to start over another profile’s interrupted scans', async () => {
+    const other = join(dirname(JOURNAL), 'profiles', 'other', 'stock-count-haszno.example-3.jsonl')
+    mkdirSync(dirname(other), { recursive: true })
+    writeFileSync(other, 'private')
+    try {
+      const { exit, err } = await run(['3', '--scan'], shop().answers, ['599001\n'])
+      expect(exit).toBe(1)
+      expect(err).toContain('másik profilban')
+      expect(readFileSync(other, 'utf8')).toBe('private')
+      expect(existsSync(JOURNAL + '.lock')).toBe(false)
+    } finally { rmSync(other, { force: true }) }
+  })
+
+  it.each(['', '\n{"t":"scan","code":'])('ignores acknowledged scans without changing the other profile: %s', async tail => {
+    const other = join(dirname(JOURNAL), 'profiles', 'other', 'stock-count-haszno.example-3.jsonl')
+    mkdirSync(dirname(other), { recursive: true })
+    const entries = [
+      { t: 'scan', code: 'A', at: 1 },
+      { t: 'lot', id: 'one', at: 2, taken: { A: 1 }, items: [{ code: 'A', counted: 1, productId: '1', variantId: null, name: 'A', at: 1 }] },
+      { t: 'done', id: 'one' },
+    ].map(entry => JSON.stringify(entry)).join('\n')
+    writeFileSync(other, entries + tail)
+    try {
+      const { answers, counted } = shop()
+      await run(['3', '--scan'], answers, ['599001\n'])
+      expect(counted()).toEqual({ 1: 1 })
+      expect(readFileSync(other, 'utf8')).toBe(entries + tail)
+    } finally { rmSync(other, { force: true }) }
+  })
+
+  it('recovers a dead recovery owner and never steals a fresh same-process lock', () => {
+    mkdirSync(dirname(JOURNAL), { recursive: true })
+    const lock = JOURNAL + '.lock'
+    writeFileSync(lock, '4194999')
+    writeFileSync(lock + '.recover', '4194999')
+    const journal = ScanJournal.open('https://haszno.example', 3)
+    try {
+      expect(existsSync(lock + '.recover')).toBe(false)
+      expect(() => ScanJournal.open('https://haszno.example', 3)).toThrow(/már fut/)
+      expect(existsSync(lock)).toBe(true)
+    } finally { journal.close(false) }
+  })
+
+  it.each([true, false])('recovers a crashed directory lock (marker present: %s)', marked => {
+    const lock = JOURNAL + '.lock'
+    mkdirSync(lock, { recursive: true })
+    if (marked) writeFileSync(join(lock, '4194999-deadbeef'), '')
+    const journal = ScanJournal.open('https://haszno.example', 3)
+    try {
+      expect(readdirSync(lock)).toEqual([expect.stringMatching(`^${process.pid}-`)])
+    } finally { journal.close(false) }
+    expect(existsSync(lock)).toBe(false)
+  })
+
+  it('does not replace a stale lock while another process is recovering it', async () => {
+    mkdirSync(dirname(JOURNAL), { recursive: true })
+    const lock = JOURNAL + '.lock'
+    writeFileSync(lock, '4194999')
+    writeFileSync(lock + '.recover', String(process.ppid))
+    try {
+      expect((await run(['3', '--scan'], shop().answers, ['599001\n'])).exit).toBe(1)
+      expect(readFileSync(lock, 'utf8')).toBe('4194999')
+    } finally { rmSync(lock + '.recover', { force: true }) }
+  })
+
   it('does not run twice for one store', async () => {
     mkdirSync(dirname(JOURNAL), { recursive: true })
     // Another process that is alive, and one that has just made its lock.
@@ -376,7 +495,8 @@ describe('haszno stock count --scan', () => {
   it('does not send a lot again that the server may have forgotten, and names it', async () => {
     const lot = (id: string, days: number, code: string, productId: string) => {
       const at = Date.now() - days * 86_400_000
-      return `${JSON.stringify({ t: 'lot', id, at, taken: {}, items: [{ productId, variantId: null, name: 'Termék', code, counted: 2, at }] })}\n`
+      const scan = JSON.stringify({ t: 'scan', code, at }) + '\n'
+      return scan.repeat(2) + JSON.stringify({ t: 'lot', id, at, taken: { [code]: 2 }, items: [{ productId, variantId: null, name: 'Termék', code, counted: 2, at }] }) + '\n'
     }
     mkdirSync(dirname(JOURNAL), { recursive: true })
     writeFileSync(JOURNAL, lot('old', 6.1, '599001', '1') + lot('new', 5.9, 'AB-2', '2'))

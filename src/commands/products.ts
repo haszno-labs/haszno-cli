@@ -336,7 +336,7 @@ function handleError(err: unknown): never {
   return failCli(err)
 }
 
-function pricePlanIds(raw?: string): number[] | undefined {
+export function pricePlanIds(raw?: string): number[] | undefined {
   if (raw === undefined) return undefined
   const ids = raw.split(',').map(value => value.trim())
   if (ids.length > 200 || ids.some(id => !/^[1-9]\d*$/.test(id) || Number(id) > 2_147_483_647)) {
@@ -345,7 +345,7 @@ function pricePlanIds(raw?: string): number[] | undefined {
   return ids.map(Number)
 }
 
-function priceOperationId(id: string) {
+export function priceOperationId(id: string) {
   if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) failCli('Érvénytelen árazási műveletazonosító.', 2)
   return id
 }

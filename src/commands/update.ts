@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants, accessSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { constants, accessSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Command } from 'commander'
@@ -88,15 +88,16 @@ export async function checkForUpdate(
   version: string,
   run: (args: string[], timeout: number) => string,
   getDigest: (version: string) => Promise<string>,
+  component: '@haszno/cli' | '@haszno/mcp' = packageName,
 ) {
-  const latest: unknown = JSON.parse(run(['view', packageName + '@latest', 'version', '--json'], 40_000))
+  const latest: unknown = JSON.parse(run(['view', component + '@latest', 'version', '--json'], 40_000))
   if (!newerStableVersion(version, latest)) return null
   const expected = (await getDigest(latest)).trim()
   if (!/^[a-f0-9]{128}$/.test(expected)) throw new Error('Hiányzik a kézbesített kiadás érvényes SHA-512 ellenőrzőösszege.')
   const stage = mkdtempSync(join(tmpdir(), 'haszno-cli-update-'))
   try {
-    run(['pack', packageName + '@' + latest, '--pack-destination', stage], 60_000)
-    const archive = join(stage, `haszno-cli-${latest}.tgz`)
+    run(['pack', component + '@' + latest, '--pack-destination', stage], 60_000)
+    const archive = join(stage, `haszno-${component.split('/')[1]}-${latest}.tgz`)
     const actual = createHash('sha512').update(readFileSync(archive)).digest('hex')
     if (actual !== expected) throw new Error('A letöltött csomag SHA-512 ellenőrzőösszege eltér a hivatalos kiadástól.')
     run(['install', archive], 90_000)
@@ -106,8 +107,8 @@ export async function checkForUpdate(
   }
 }
 
-async function officialDigest(version: string) {
-  const response = await fetch(`${releaseBase}v${version}/npm-sha512.txt`, { signal: AbortSignal.timeout(15_000) })
+async function officialDigest(version: string, base = releaseBase) {
+  const response = await fetch(`${base}v${version}/npm-sha512.txt`, { signal: AbortSignal.timeout(15_000) })
   if (!response.ok) throw new Error(`A GitHub-kiadás ellenőrzőösszege nem elérhető (HTTP ${response.status}); nincs telepítés.`)
   return response.text()
 }
@@ -116,8 +117,60 @@ function systemctl(...args: string[]) {
   execFileSync('systemctl', ['--user', ...args], { timeout: 15_000, stdio: 'inherit' })
 }
 
+// Only an existing sibling npm installation, never a project dependency or a linked checkout.
+export async function updateMcp(prefix: string, install: boolean, run: (args: string[], timeout: number) => string) {
+  const dir = join(prefix, 'lib/node_modules/@haszno/mcp')
+  if (!existsSync(dir) || realpathSync(dir) !== dir || statSync(dir).uid !== process.getuid?.()) return null
+  const { name, version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  if (name !== '@haszno/mcp' || typeof version !== 'string' || !stableVersion.test(version)) return null
+  const latest = install
+    ? await checkForUpdate(version, run, v => officialDigest(v, 'https://github.com/haszno-labs/haszno-mcp/releases/download/'), '@haszno/mcp')
+    : JSON.parse(run(['view', '@haszno/mcp@latest', 'version', '--json'], 40_000))
+  const available = newerStableVersion(version, latest) ? latest : null
+  if (install && available) {
+    if (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version !== available) throw new Error('MCP update not confirmed.')
+  }
+  return { version, available, installed: Boolean(install && available) }
+}
+
+// Plugin managers own their copies. Only the standalone installer supplies this versioned updater.
+function updateSkill(install: boolean) {
+  const link = join(homedir(), '.claude/skills/haszno')
+  if (!existsSync(link)) return null
+  const dir = realpathSync(link)
+  if (dirname(dir) !== join(homedir(), '.haszno/skill/versions') || statSync(dir).uid !== process.getuid?.()) return null
+  const record = JSON.parse(readFileSync(join(dir, '.haszno-release.json'), 'utf8'))
+  const updater = join(dir, 'update/update.mjs')
+  if (realpathSync(updater) !== updater || statSync(updater).uid !== process.getuid?.() ||
+      createHash('sha256').update(readFileSync(updater)).digest('hex') !== record.files?.['update/update.mjs']) {
+    throw new Error('The standalone skill updater was modified.')
+  }
+  const run = (action: string) => execFileSync(process.execPath, [updater, action], {
+    cwd: homedir(), env: { HOME: homedir(), PATH: '/usr/bin:/bin' }, timeout: 90_000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const before = JSON.parse(run('status'))
+  if (install) run('now')
+  const version = install ? JSON.parse(run('status')).version : before.version
+  return { version, installed: before.version !== version, waiting: before.waiting }
+}
+
 export function registerUpdateCommands(program: Command) {
   const update = program.command('update').description('Manage background Haszno CLI updates (Linux with systemd)')
+    .option('--all', 'Check the CLI, sibling global MCP and installer-managed skill')
+    .option('--yes', 'Install the verified compatible update')
+    .action(async ({ all, yes }) => {
+      if (!all) return update.help()
+      const { prefix, version } = installedCli()
+      const run = (args: string[], timeout: number) => runNpm(prefix, args, timeout)
+      const latest: unknown = yes
+        ? await checkForUpdate(version, run, officialDigest)
+        : JSON.parse(run(['view', packageName + '@latest', 'version', '--json'], 40_000))
+      const available = newerStableVersion(version, latest) ? latest : null
+      const mcp = await updateMcp(prefix, Boolean(yes), run)
+      const skill = updateSkill(Boolean(yes))
+      const result = { packageName, version, available, installed: Boolean(yes && available), mcp, skill }
+      console.log(JSON.stringify(result, null, program.opts().json ? 0 : 2))
+    })
   update.command('enable').description('Enable automatic stable updates').action(() => {
     const { cli } = installedCli()
     // Reject an unusable systemd/npm setup before writing files.

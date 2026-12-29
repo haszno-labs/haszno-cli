@@ -265,6 +265,8 @@ export interface MarketImportResult {
 
 export interface RecommendedPricePlan {
   operationId: string
+  undoOf?: string
+  skipped?: { productId: number; reason: string }[]
   shopId: number
   status: 'preview' | 'applied' | 'expired'
   expiresAt: string

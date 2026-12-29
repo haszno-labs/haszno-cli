@@ -10,6 +10,9 @@
  *   `id` works on { items: [...], total } too. Add `total` to keep that as well.
  * - Dots reach nested values and lists: `current.marginPct`, `items.sku`.
  */
+import { terminalJson } from './text.js'
+import { sanitize } from '../tui/screen.js'
+
 type Json = Record<string, unknown>
 
 const isRecord = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -75,18 +78,18 @@ export function pickFields(data: unknown, fields: string[]): { value: unknown; m
 }
 
 /** Filters one piece of output. Keeps the layout: indented stays indented, one line stays one line. */
-export function filterOutput(text: string, fields: string[], warn: (message: string) => void): string {
+export function filterOutput(text: string, fields: string[], warn: (message: string) => void, compact = false): string {
   if (!/^\s*[[{]/.test(text)) return text
   let data: unknown
   try { data = JSON.parse(text) } catch { return text }
-  const { value, missing, available } = pickFields(data, fields)
-  if (missing.length) warn(`Figyelmeztetés: nincs ilyen mező a válaszban: ${missing.join(', ')}. Elérhető mezők: ${available.join(', ')}\n`)
-  return JSON.stringify(value, null, text.trim().includes('\n') ? 2 : 0) + (text.endsWith('\n') ? '\n' : '')
+  const { value, missing, available } = fields.length ? pickFields(data, fields) : { value: data, missing: [], available: [] }
+  if (missing.length) warn(sanitize(`Figyelmeztetés: nincs ilyen mező a válaszban: ${missing.join(', ')}. Elérhető mezők: ${available.join(', ')}`) + '\n')
+  return terminalJson(value, !compact && text.trim().includes('\n') ? 2 : 0) + (text.endsWith('\n') ? '\n' : '')
 }
 
-export function filterStdout(fields: string[], stdout: NodeJS.WriteStream = process.stdout): void {
+export function filterStdout(fields: string[], stdout: NodeJS.WriteStream = process.stdout, compact = false): void {
   const write = stdout.write.bind(stdout) as (chunk: unknown, ...rest: unknown[]) => boolean
   stdout.write = ((chunk: unknown, ...rest: unknown[]) =>
-    write(typeof chunk === 'string' ? filterOutput(chunk, fields, (message) => process.stderr.write(message)) : chunk, ...rest)
+    write(typeof chunk === 'string' ? filterOutput(chunk, fields, (message) => process.stderr.write(message), compact) : chunk, ...rest)
   ) as typeof stdout.write
 }
