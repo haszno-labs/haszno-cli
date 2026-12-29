@@ -1577,6 +1577,12 @@ function registerProductsCommands(program2, client2) {
 function matches(a, b) {
   return a.operationId === b.operationId && a.shopId === b.shopId && a.expiresAt === b.expiresAt && a.undoOf === b.undoOf && isDeepStrictEqual(a.changes, b.changes) && isDeepStrictEqual(a.skipped, b.skipped);
 }
+function validPreview(preview, ids2) {
+  const skipped = preview?.skipped ?? [];
+  if (preview?.status !== "preview" || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 || typeof preview.expiresAt !== "string" || !Number.isFinite(Date.parse(preview.expiresAt)) || !Array.isArray(preview.changes) || !preview.changes.length || !Array.isArray(skipped) || skipped.some((c) => typeof c?.reason !== "string" || !c.reason.trim()) || preview.changes.some((c) => !Number.isFinite(c?.oldPriceGross) || !Number.isFinite(c?.newPriceGross) || c.oldPriceGross < 0 || c.newPriceGross < 0)) return false;
+  const covered = [...preview.changes, ...skipped].map((c) => c.productId);
+  return covered.every((id) => Number.isSafeInteger(id) && id > 0) && new Set(covered).size === covered.length && (!ids2 || covered.length === ids2.length && covered.every((id) => ids2.includes(id)));
+}
 function snapshot(ids2, rows3) {
   return ids2.map((proposalId) => {
     const row = rows3.find((p) => p.id === proposalId && p.status === "pending");
@@ -1665,7 +1671,9 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
     if (kind === "prices" && isShopToken(connection2.apiKey)) {
       const preview = await client2.products.previewPrices({ ids: ids2 });
       priceOperationId(preview.operationId);
-      if (preview.status !== "preview" || preview.undoOf != null || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 || !(Date.parse(preview.expiresAt) > Date.now()) || !Array.isArray(preview.changes) || !preview.changes.length || new Set(preview.changes.map((c) => c.productId)).size !== preview.changes.length || preview.changes.some((c) => !ids2.includes(c.productId) || !Number.isFinite(c.oldPriceGross) || !Number.isFinite(c.newPriceGross) || c.oldPriceGross < 0 || c.newPriceGross < 0)) throw new Error("Invalid, empty or expired price preview.");
+      if (preview.undoOf != null || !validPreview(preview, ids2) || !(Date.parse(preview.expiresAt) > Date.now())) {
+        throw new Error("Invalid, empty or expired price preview.");
+      }
       plan = { kind, preview };
     } else if (kind === "proposals" && !isShopToken(connection2.apiKey)) {
       const changes = snapshot(ids2, await client2.proposals.list({ status: "pending" }));
@@ -1687,8 +1695,36 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
     cmd.action(async (id, { yes, acceptCurrent, dryRun, resume, recover }) => {
       const plan = load(id, "json");
       if (!plan) throw new Error("Plan not found in this profile and connection.");
-      const applied = load(id, "applied") || plan.kind === "prices" && load(id, "reconciled");
+      const applied = load(id, "applied") ?? (plan.kind === "prices" ? load(id, "reconciled") : void 0);
       const rollback = load(id, "undone");
+      if (plan.kind === "prices") {
+        if (!isShopToken(connection2.apiKey) || !validPreview(plan.preview) || applied !== void 0 && applied !== true || rollback !== void 0) throw new Error("Invalid price record.");
+        priceOperationId(plan.preview.operationId);
+        if (plan.preview.undoOf != null) priceOperationId(plan.preview.undoOf);
+      } else {
+        const { z } = await import("zod");
+        const proposal = z.strictObject({
+          kind: z.literal("proposals"),
+          expiresAt: z.int().positive(),
+          changes: z.array(z.strictObject({
+            productId: z.int().positive(),
+            proposalId: z.int().positive(),
+            oldPriceGross: z.number().nonnegative(),
+            newPriceGross: z.number().nonnegative()
+          })).min(1)
+        }).safeParse(plan);
+        if (isShopToken(connection2.apiKey) || !proposal.success || new Set(proposal.data.changes.map((c) => c.proposalId)).size !== proposal.data.changes.length) {
+          throw new Error("Invalid proposal plan.");
+        }
+        const receipt = z.strictObject({
+          planId: z.literal(id),
+          applied: z.int().min(0).max(proposal.data.changes.length),
+          batchId: z.string().regex(/\S/).nullish()
+        });
+        if (applied !== void 0 && !receipt.safeParse(applied).success || rollback !== void 0 && (!applied || !z.strictObject({
+          rolledBack: z.int().min(0).max(applied.applied)
+        }).safeParse(rollback).success)) throw new Error("Invalid proposal receipt.");
+      }
       const status = rollback ? rollback.rolledBack === applied.applied ? "undone" : "undo_incomplete" : load(id, "undoing") ? "undo_unknown" : applied && plan.kind === "proposals" && (!applied.batchId || applied.applied !== plan.changes.length) ? "apply_incomplete" : applied ? "applied" : load(id, "applying") ? "apply_unknown" : "preview";
       if (verb === "diff" || dryRun) return show3(id, plan, status);
       if (verb === "resume" || resume) {
@@ -1774,7 +1810,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
         if (!Number.isSafeInteger(result.applied) || result.applied < 0 || result.applied > ids2.length || result.batchId != null && (typeof result.batchId !== "string" || !result.batchId.trim())) {
           throw new Error("Invalid approval receipt. Inspect proposals before proceeding.");
         }
-        const receipt = { batchId: result.batchId, applied: result.applied };
+        const receipt = { planId: id, batchId: result.batchId, applied: result.applied };
         try {
           save(id, "applied", receipt);
         } catch {
@@ -4642,7 +4678,7 @@ function registerStockCommands(program2, opts) {
   }
   async function withoutPendingScans(storeId, work) {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig);
-    const { ScanJournal } = await import("./scan-journal-2CTL3CEJ.js");
+    const { ScanJournal } = await import("./scan-journal-KVDRD77I.js");
     const journal = ScanJournal.open(baseUrl, storeId, true);
     try {
       if (journal.waiting) throw new CodedError(`El\u0151bb fejezd be a beolvas\xE1st: ${countCommand(storeId)} --scan`, "scan_pending");
@@ -4653,7 +4689,7 @@ function registerStockCommands(program2, opts) {
   }
   async function scan(storeId, open) {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig);
-    const { ScanJournal } = await import("./scan-journal-2CTL3CEJ.js");
+    const { ScanJournal } = await import("./scan-journal-KVDRD77I.js");
     const journal = ScanJournal.open(baseUrl, storeId);
     const goOn = countCommand(storeId) + " --scan";
     const interrupted = () => {
@@ -4905,7 +4941,7 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
         ...finished ? [`Visszavon\xE1s 24 \xF3r\xE1ig: ${PAGE4}`] : [...count3.stopped ? [clean(count3.stopped.message)] : [], `Folytat\xE1s: ${command}${count3.approved === false ? "" : " --yes"}`]
       ]);
     };
-    if (!fromFile && !o.yes) return execute();
+    if (o.scan || !fromFile && !o.yes) return execute();
     try {
       return await withoutPendingScans(storeId, execute);
     } catch (error) {

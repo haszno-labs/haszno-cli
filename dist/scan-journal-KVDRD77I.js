@@ -252,6 +252,7 @@ var ScanJournal = class _ScanJournal {
   }
   file;
   release;
+  issued = /* @__PURE__ */ new Set();
   /** Scans not looked up yet: code → when each was read. */
   pending = /* @__PURE__ */ new Map();
   /** Noted, and not confirmed by the server. */
@@ -308,16 +309,22 @@ var ScanJournal = class _ScanJournal {
     }
   }
   apply(entry) {
+    if ("at" in entry && entry.at > Date.now()) throw corrupt();
     if (entry.t === "scan") {
       this.pending.set(entry.code, [...this.pending.get(entry.code) ?? [], entry.at]);
       return;
     }
     if (entry.t === "lot") {
-      if (this.lots.has(entry.id)) throw corrupt();
+      if (this.issued.has(entry.id) || entry.items.some((item2) => {
+        const times = this.pending.get(item2.code);
+        return !times || times[0] !== item2.at || times.slice(0, item2.counted).some((at) => at > entry.at);
+      })) throw corrupt();
+      this.issued.add(entry.id);
     } else if (entry.id) {
       const parent = this.lots.get(entry.id);
       if (!parent) throw corrupt();
-      if (entry.t === "split" && (new Set(entry.lots.map((l) => l.id)).size !== parent.items.length || entry.lots.length !== parent.items.length || entry.lots.some((l, i) => this.lots.has(l.id) || !isDeepStrictEqual(l.items, [parent.items[i]])))) throw corrupt();
+      if (entry.t === "split" && (new Set(entry.lots.map((l) => l.id)).size !== parent.items.length || entry.lots.length !== parent.items.length || entry.lots.some((l, i) => this.issued.has(l.id) || l.at < parent.at || l.at > Date.now() || !isDeepStrictEqual(l.items, [parent.items[i]])))) throw corrupt();
+      if (entry.t === "split") for (const child of entry.lots) this.issued.add(child.id);
       if (entry.t === "left" && (parent.items.length !== 1 || parent.items[0].code !== entry.out.code || parent.items[0].counted !== entry.out.quantity)) throw corrupt();
     }
     if (entry.t === "old") {
@@ -347,4 +354,4 @@ var ScanJournal = class _ScanJournal {
 export {
   ScanJournal
 };
-//# sourceMappingURL=scan-journal-2CTL3CEJ.js.map
+//# sourceMappingURL=scan-journal-KVDRD77I.js.map
