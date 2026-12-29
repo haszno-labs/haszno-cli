@@ -309,6 +309,22 @@ haszno upload header.png --purpose mail_image   # for a letter: never stored as 
 JPEG, PNG, WebP, GIF, AVIF or TIFF up to 4 MiB; the content decides the type, not the name. Needs a write token. The file goes only to the Haszno server
 the CLI is set up for, through a one-time address that is never shown. Nothing is published by it. An HTML design: `haszno webshop own-designs upload`.
 
+## Pages — a finished HTML file, with a link
+
+```bash
+haszno page publish report.html                 # saves it as a private page; the last line is its link
+build-report | haszno page publish - --title "Weekly report" --slug weekly --replace
+haszno page list
+haszno page get workspace/weekly -o weekly.html
+haszno page open workspace/weekly               # opens it, or prints the link
+haszno page delete workspace/weekly             # asks first; --yes skips the question
+```
+
+The title defaults to the file's `<title>`, the slug to the title without accents, the project to `workspace` (`--project <id>`, ids: `haszno page list --json`).
+An existing page is replaced only with `--replace`. `--open` opens the browser, `--json` prints the server's answer. A page is one HTML file of at most 1 MB
+in a sandboxed frame: inline CSS and JavaScript and `data:` images only — no external files, `fetch`, forms or `localStorage` (a script that throws on it
+breaks the page). Only the signed-in owner can open the link. Writing needs the owner's key with write scope; staff, team and test keys are refused.
+
 ## Mailer — sending e-mail from your own domain
 
 An alternative to Resend, with the same request format. In a project that uses the `resend` package only two variables change:
@@ -722,6 +738,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno deploy redeploy <application>` | shop token (write) | Build and deploy again; previews without `--yes`, `--wait` waits for the result |
 | `haszno media`, `haszno media create` | shop token (create: write) | Pictures and videos from your Haszno credits |
 | `haszno upload <file>` | shop token (write) | A picture into the shop's pictures; prints its address |
+| `haszno page publish\|list\|get\|open\|delete` | owner's key (write to change) | Private single-file HTML pages; publish prints the link |
 | `haszno webshop templates [list\|get]` | shop token | Own page templates, and the ready ones |
 | `haszno webshop templates save\|apply\|delete` | shop token (write) | Save, put into the draft, delete; changes preview without `--yes`, never publishes |
 | `haszno webshop own-designs [list\|get]` | shop token | Own HTML designs, and the pages that show them |
