@@ -14205,6 +14205,9 @@ function slugOf(title) {
   return title.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 63).replace(/-+$/, "");
 }
 var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "\u2013", mdash: "\u2014" };
+var SRC = /[\s"'/]src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+var HREF = /[\s"'/]href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+var webAddress = (url) => !!url && /^https?:\/\//i.test(url);
 var ACCENTS = { acute: "\u0301", uml: "\u0308", dblac: "\u030B" };
 function decodeEntities(text) {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole2, name) => {
@@ -14214,23 +14217,59 @@ function decodeEntities(text) {
     }
     const accented = /^([aeiou])(acute|uml|dblac)$/i.exec(name);
     if (accented) return (accented[1] + ACCENTS[accented[2].toLowerCase()]).normalize("NFC");
-    return ENTITIES[name.toLowerCase()] ?? whole2;
+    return Object.hasOwn(ENTITIES, name.toLowerCase()) ? ENTITIES[name.toLowerCase()] : whole2;
   });
 }
-var markup = (html) => html.replace(/<!--[\s\S]*?-->/g, "").replace(/(<(script|style)\b[^>]*>)[\s\S]*?<\/\2\s*>/gi, "$1");
+function* openingTags(html) {
+  const lower = html.replace(/[A-Z]+/g, (part) => part.toLowerCase());
+  const missing = /* @__PURE__ */ new Set();
+  for (let at = html.indexOf("<"); at !== -1; at = html.indexOf("<", at)) {
+    if (html.startsWith("<!--", at)) {
+      const close = html.indexOf("-->", at + 4);
+      if (close === -1) return;
+      at = close + 3;
+      continue;
+    }
+    const name = /^[a-z][a-z0-9-]*/.exec(lower.slice(at + 1, at + 40))?.[0];
+    if (!name) {
+      at++;
+      continue;
+    }
+    let end = at + 1 + name.length;
+    for (let quote2 = ""; end < html.length && (quote2 || html[end] !== ">"); end++) {
+      const char = html[end];
+      if (quote2) {
+        if (char === quote2) quote2 = "";
+      } else if ((char === '"' || char === "'") && /=\s*$/.test(html.slice(Math.max(0, end - 8), end))) quote2 = char;
+    }
+    if (end >= html.length) return;
+    const tag = html.slice(at, end + 1);
+    at = end + 1;
+    let text = "";
+    if ((name === "script" || name === "style" || name === "title") && !missing.has(name)) {
+      const close = lower.indexOf(`</${name}`, at);
+      if (close === -1) missing.add(name);
+      else {
+        text = html.slice(at, close);
+        at = close + 1;
+      }
+    }
+    yield { name, tag, text };
+  }
+}
 function titleOf(html) {
-  const found = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(markup(html))?.[1] ?? "";
-  return decodeEntities(found).replace(/\s+/g, " ").trim();
+  for (const { name, text } of openingTags(html)) if (name === "title") return decodeEntities(text).replace(/\s+/g, " ").trim();
+  return "";
 }
 function externalFiles(html) {
-  const found = [];
-  for (const [tag, name] of markup(html).matchAll(/<(script|link|img)\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
-    const attribute = name.toLowerCase() === "link" ? "href" : "src";
-    const match = new RegExp(`[\\s"'/]${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
+  const found = /* @__PURE__ */ new Set();
+  for (const { name, tag } of openingTags(html)) {
+    if (name !== "script" && name !== "link" && name !== "img") continue;
+    const match = (name === "link" ? HREF : SRC).exec(tag);
     const value = (match?.[1] ?? match?.[2] ?? match?.[3] ?? "").trim();
-    if (value && !/^(data:|#)/i.test(value)) found.push(value);
+    if (value && !/^(data:|#)/i.test(value)) found.add(value);
   }
-  return [...new Set(found)];
+  return [...found];
 }
 function pageAt(value, json) {
   const parts = value.includes("/") ? value.split("/") : ["workspace", value];
@@ -14273,7 +14312,7 @@ async function publish(source, o, cmd, opts) {
   const refuse = (message) => failCli(message, 2, { json });
   requireLogin(opts, json);
   const html = await readHtml(source, json);
-  const title = o.title === void 0 ? titleOf(html).slice(0, 100).trim() : o.title.trim();
+  const title = o.title === void 0 ? titleOf(html).slice(0, 100).replace(/[\ud800-\udbff]$/, "").trim() : o.title.trim();
   if (!title) refuse(o.title === void 0 ? "A HTML-ben nincs <title>: add meg a c\xEDmet a --title kapcsol\xF3val." : "A --title nem lehet \xFCres.");
   if (title.length > 100) refuse("A c\xEDm legfeljebb 100 karakter lehet.");
   const slug = o.slug ?? slugOf(title);
@@ -14306,7 +14345,7 @@ async function publish(source, o, cmd, opts) {
   }
   if (json) printJson(saved);
   else printLines([`K\xF6zz\xE9t\xE9ve: ${clean(saved.title)} (${clean(saved.key)})`, clean(saved.url)]);
-  if (o.open) await openUrl(saved.url);
+  if (o.open && webAddress(saved.url)) await openUrl(saved.url);
 }
 async function list2(cmd, opts) {
   const json = wantsJson(cmd);
@@ -14353,7 +14392,7 @@ function registerPageCommands(program2, opts) {
     requireLogin(opts, json);
     const { key, path: path2 } = pageAt(value, json);
     const { url } = await load(json, () => head(path2, opts));
-    if (!url || !/^https?:\/\//i.test(url)) {
+    if (!webAddress(url)) {
       return failCli("A szerver nem adta meg az oldal linkj\xE9t.", 1, {
         json,
         code: "url_unavailable",
