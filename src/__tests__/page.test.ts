@@ -39,6 +39,8 @@ describe('haszno page publish', () => {
     expect(r.json()).toEqual(saved)
     expect(r.calls[0]!.body).toEqual({ title: 'T', html: '<h1>x</h1>' })
     expect(openUrl).toHaveBeenCalledWith(URL_)
+    await run(['publish', '-', '--title', 'T', '--slug', 's', '--project', 'p1', '--open'], { 'PUT /api/agent/pages/p1/s': { ...saved, url: 'file:///etc/passwd' } }, { stdin: ['x'] })
+    expect(openUrl).toHaveBeenCalledTimes(1)
   })
 
   it('does not overwrite without --replace, and says so', async () => {
@@ -128,7 +130,7 @@ it('makes slugs and titles, and finds external files', () => {
 
 it('reads broken files of 1 MB at once, and odd titles as they are', () => {
   const started = Date.now()
-  for (const part of ['<img ', '<!--', '<title>', '<script>', '<img src="', '<style><title>', 'src ']) {
+  for (const part of ['<img ', '<!--', '<title>', '<script>', '<img src="', '<style><title>', '<title></titles>', '<img a=', 'src ']) {
     const html = part.repeat(Math.floor(MAX_PAGE_BYTES / part.length))
     titleOf(html)
     externalFiles(html)
@@ -137,4 +139,8 @@ it('reads broken files of 1 MB at once, and odd titles as they are', () => {
   expect(titleOf('<title>&constructor;</title>')).toBe('&constructor;')
   expect(titleOf('<p>İİİİ</p><TITLE lang="hu">Jó > rossz</Title>')).toBe('Jó > rossz')
   expect(externalFiles('<img alt="a > b" src="c.png">')).toEqual(['c.png'])
+  expect(titleOf('<script>var a="</scripts>"; var b="<title>X</title>"</script><title>A</title>')).toBe('A')
+  expect(titleOf('<!--><title>A</title>')).toBe('A')
+  expect(externalFiles("<a href=/s?q='>l</a><img src=a.png>")).toEqual(['a.png'])
+  expect(externalFiles('<img alt=\n          "a > b" src=c.png>')).toEqual(['c.png'])
 })

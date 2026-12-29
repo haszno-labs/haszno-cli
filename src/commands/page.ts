@@ -66,6 +66,8 @@ function* openingTags(html: string): Generator<{ name: string; tag: string; text
   const missing = new Set<string>()
   for (let at = html.indexOf('<'); at !== -1; at = html.indexOf('<', at)) {
     if (html.startsWith('<!--', at)) {
+      const empty = /^<!--(?:-?>)/.exec(html.slice(at, at + 6))?.[0]
+      if (empty) { at += empty.length; continue }
       const close = html.indexOf('-->', at + 4)
       if (close === -1) return
       at = close + 3
@@ -74,17 +76,23 @@ function* openingTags(html: string): Generator<{ name: string; tag: string; text
     const name = /^[a-z][a-z0-9-]*/.exec(lower.slice(at + 1, at + 40))?.[0]
     if (!name) { at++; continue }
     let end = at + 1 + name.length
-    for (let quote = ''; end < html.length && (quote || html[end] !== '>'); end++) {
-      const char = html[end]!
-      if (quote) { if (char === quote) quote = '' }
-      else if ((char === '"' || char === "'") && /=\s*$/.test(html.slice(Math.max(0, end - 8), end))) quote = char
+    while (end < html.length && html[end] !== '>') {
+      if (html[end++] !== '=') continue
+      while (/\s/.test(html[end] ?? '')) end++
+      const quote = html[end]
+      if (quote === '"' || quote === "'") {
+        const close = html.indexOf(quote, end + 1)
+        end = close === -1 ? html.length : close + 1
+      } else while (end < html.length && !/[\s>]/.test(html[end]!)) end++
     }
     if (end >= html.length) return
     const tag = html.slice(at, end + 1)
     at = end + 1
     let text = ''
     if ((name === 'script' || name === 'style' || name === 'title') && !missing.has(name)) {
-      const close = lower.indexOf(`</${name}`, at)
+      let close = lower.indexOf(`</${name}`, at)
+      // </scripts> does not end a script.
+      while (close !== -1 && !/[\s/>]/.test(lower[close + name.length + 2] ?? '>')) close = lower.indexOf(`</${name}`, close + 2)
       if (close === -1) missing.add(name)
       else { text = html.slice(at, close); at = close + 1 }
     }
