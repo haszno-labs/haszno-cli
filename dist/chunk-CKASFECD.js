@@ -7,7 +7,7 @@ import {
   isSecureUrl,
   isShopToken,
   uncertainWrite
-} from "./chunk-HBJUV5WX.js";
+} from "./chunk-AXXXV5R7.js";
 
 // src/client/invocation-diagnostics.ts
 function invocationResult(exitCode, error, code) {
@@ -2143,7 +2143,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-PUTLQK4E.js");
+    const { runAdsMcp } = await import("./ads-mcp-OUKVG7LB.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2221,4 +2221,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-K5A7DSAT.js.map
+//# sourceMappingURL=chunk-CKASFECD.js.map

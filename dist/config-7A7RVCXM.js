@@ -3,18 +3,22 @@ import {
   CONFIG_PATH,
   DEFAULT_API_URL,
   LEGACY_CONFIG_PATH,
+  profilesDir,
   readConfigFile,
   readConfigObject,
   resolveConnection,
-  sameOrigin
-} from "./chunk-PEKQVHPX.js";
+  sameOrigin,
+  selectProfile
+} from "./chunk-UETAKHYL.js";
 export {
   CONFIG_PATH,
   DEFAULT_API_URL,
   LEGACY_CONFIG_PATH,
+  profilesDir,
   readConfigFile,
   readConfigObject,
   resolveConnection,
-  sameOrigin
+  sameOrigin,
+  selectProfile
 };
-//# sourceMappingURL=config-E2M6ITIW.js.map
+//# sourceMappingURL=config-7A7RVCXM.js.map

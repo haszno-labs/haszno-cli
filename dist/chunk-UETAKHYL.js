@@ -4,7 +4,14 @@
 import { existsSync, readFileSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
-var CONFIG_PATH = join(homedir(), ".config", "haszno", "config.json");
+var root = join(homedir(), ".config", "haszno");
+var profilesDir = join(root, "profiles");
+var defaultPath = join(root, "config.json");
+var CONFIG_PATH = defaultPath;
+function selectProfile(name) {
+  if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(name)) throw new Error("Invalid profile name (use lowercase letters, digits, _ or -).");
+  CONFIG_PATH = name === "default" ? defaultPath : join(profilesDir, name, "config.json");
+}
 var LEGACY_CONFIG_PATH = join(homedir(), ".config", "arfutar", "config.json");
 var DEFAULT_API_URL = "https://haszno.com";
 function parseConfig(raw) {
@@ -32,7 +39,7 @@ function readConfigFile(configPath = CONFIG_PATH) {
     if (existsSync(configPath)) return parseConfig(readFileSync(configPath, "utf-8"));
   } catch {
   }
-  if (configPath === CONFIG_PATH) {
+  if (configPath === defaultPath) {
     try {
       if (existsSync(LEGACY_CONFIG_PATH)) return parseConfig(readFileSync(LEGACY_CONFIG_PATH, "utf-8"));
     } catch {
@@ -70,7 +77,9 @@ function resolveConnection(opts = {}, env = process.env, readConfig = readConfig
 }
 
 export {
+  profilesDir,
   CONFIG_PATH,
+  selectProfile,
   LEGACY_CONFIG_PATH,
   DEFAULT_API_URL,
   readConfigObject,
@@ -78,4 +87,4 @@ export {
   sameOrigin,
   resolveConnection
 };
-//# sourceMappingURL=chunk-PEKQVHPX.js.map
+//# sourceMappingURL=chunk-UETAKHYL.js.map

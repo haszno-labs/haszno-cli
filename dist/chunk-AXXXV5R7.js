@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {
   resolveConnection
-} from "./chunk-PEKQVHPX.js";
+} from "./chunk-UETAKHYL.js";
 
 // src/client/error.ts
 var HasznoApiError = class extends Error {
@@ -91,7 +91,7 @@ function assertSecureUrl(url) {
 // package.json
 var package_default = {
   name: "@haszno/cli",
-  version: "0.35.0",
+  version: "0.35.1",
   description: "Haszno CLI \u2014 query and act on your dropshipping data from the terminal",
   license: "MIT",
   type: "module",
@@ -312,4 +312,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-HBJUV5WX.js.map
+//# sourceMappingURL=chunk-AXXXV5R7.js.map
