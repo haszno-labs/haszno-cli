@@ -168,7 +168,11 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         if (!Number.isSafeInteger(result.rolledBack) || result.rolledBack < 0 || result.rolledBack > applied.applied) {
           throw new Error('Invalid rollback receipt. Inspect proposals before proceeding.')
         }
-        save(id, 'undone', { rolledBack: result.rolledBack })
+        try { save(id, 'undone', { rolledBack: result.rolledBack }) } catch {
+          process.stderr.write('Rollback receipt could not be saved. Keep for manual recovery: ' +
+            terminalJson({ batchId: applied.batchId, rolledBack: result.rolledBack, expected: applied.applied }) + '\n')
+          throw new Error('Rollback returned but local storage failed. Do not retry.')
+        }
         if (result.rolledBack !== applied.applied) throw new Error('Incomplete rollback. Check resume and inspect proposals.')
         console.log(terminalJson({ rolledBack: result.rolledBack }))
         return

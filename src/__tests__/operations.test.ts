@@ -1,5 +1,5 @@
 import { Command } from 'commander'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -60,6 +60,22 @@ it('isolates receipts, requires confirmation, and only rolls back the recorded b
   await run('undo ' + id + ' --yes')
   await expect(run('undo ' + id + ' --yes')).rejects.toThrow()
   expect(proposals.rollback).toHaveBeenCalledWith({ batchId: 'batch' })
+  expect(proposals.rollback).toHaveBeenCalledTimes(1)
+})
+
+it('preserves the rollback evidence even when the receipt cannot be saved', async () => {
+  const { run, proposals } = fixture()
+  const { id } = await run('plan proposals --ids 7')
+  await run('apply ' + id + ' --yes --accept-current')
+  const dir = dirs.at(-1)!
+  const scope = readdirSync(dir)[0]
+  proposals.rollback.mockImplementationOnce(async () => {
+    mkdirSync(join(dir, scope, id + '.undone'))
+    return { rolledBack: 1 }
+  })
+  const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+  await expect(run('undo ' + id + ' --yes')).rejects.toThrow('Do not retry')
+  expect(err).toHaveBeenCalledWith(expect.stringContaining('"rolledBack":1'))
   expect(proposals.rollback).toHaveBeenCalledTimes(1)
 })
 
