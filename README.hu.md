@@ -222,7 +222,7 @@ A `haszno credits limits` megmutatja a folyamatok azonosítóját, a havi fogyá
 A módosításhoz `billing.manage` jogosultság kell. A szigorítás azonnali. Emelés, leállításról figyelmeztetésre váltás vagy törlés esetén add át a kiírt linket a tulajdonosnak. A módosítás jóváhagyásra vár.
 
 A korlát alapból havi, a `--per day` kapcsolóval napi. A `--watch` csak figyelmeztet.
-A `--person` után azonosítót, egyértelmű nevet vagy a listában szereplő e-mail-címet adhatsz meg. Nélküle a korlát mindenkire vonatkozik.
+A `--person` után azonosítót vagy egyértelmű nevet adhatsz meg. Nélküle a korlát mindenkire vonatkozik.
 Az `all` minden kreditet lefed. Az `agents` és a `paid` az egész bolt napi korlátai. Az `off` nullára állítja a korlátot.
 
 ```sh

@@ -4057,7 +4057,10 @@ async function save(body, opts) {
   }
 }
 function resultLines2(result) {
-  if ("changed" in result) return [result.changed ? "A kreditkorl\xE1t mentve." : "A kreditkorl\xE1t nem v\xE1ltozott."];
+  if ("changed" in result) {
+    const now = result.limits?.[0];
+    return [(result.changed ? "A kreditkorl\xE1t mentve" : "A kreditkorl\xE1t nem v\xE1ltozott") + (now ? `: ${now.period === "day" ? "napi" : "havi"} ${whole(now.credits)} kredit.` : ".")];
+  }
   if (!result.pending) return ["M\xE1r sz\xFCletett d\xF6nt\xE9s. \xC1llapot: haszno tool haszno_api_call_status actionId=" + clean(result.actionId)];
   return ["A k\xE9r\xE9s tulajdonosi j\xF3v\xE1hagy\xE1sra v\xE1r.", clean(result.approvalUrl) || "https://haszno.com/app/jovahagyas"];
 }
@@ -4072,9 +4075,20 @@ async function personId(person, opts) {
   if (/^[1-9]\d*$/.test(person) && Number.isSafeInteger(Number(person))) return Number(person);
   const { people } = await get(route, opts);
   const key = person.trim().toLowerCase();
-  const matches2 = people.filter((p) => [p.name, p.email].some((value) => value?.toLowerCase() === key));
-  if (matches2.length !== 1) throw new CodedError("Nincs egy\xE9rtelm\u0171 tal\xE1lat. Add meg a szem\xE9ly azonos\xEDt\xF3j\xE1t a --person ut\xE1n.", "invalid_person");
+  const matches2 = people.filter((p) => p.name.toLowerCase() === key);
+  if (matches2.length !== 1) throw new CodedError("Nincs egy\xE9rtelm\u0171 tal\xE1lat. Add meg a szem\xE9ly azonos\xEDt\xF3j\xE1t (userId) a --person ut\xE1n: haszno credits limits --json, people.", "invalid_person");
   return matches2[0].userId;
+}
+async function assertExists(target2, opts) {
+  const { limits, settings } = await get(route, opts);
+  if ("setting" in target2) {
+    if (settings[target2.setting] !== null) return;
+  } else {
+    const same = limits.filter((l) => l.part === target2.part && l.userId === target2.userId);
+    if (same.some((l) => l.period === target2.period)) return;
+    if (same.length) throw new CodedError(`Itt csak ${same[0].period === "day" ? "napi" : "havi"} korl\xE1t van. Add meg: --per ${same[0].period}`, "limit_not_found");
+  }
+  throw new CodedError("Nincs ilyen korl\xE1t. A megl\xE9v\u0151k: haszno credits limits", "limit_not_found");
 }
 function registerCreditsCommands(program2, opts) {
   const credits = program2.command("credits").description("Kreditfogy\xE1s \xE9s kreditkorl\xE1tok");
@@ -4083,7 +4097,7 @@ function registerCreditsCommands(program2, opts) {
   });
   const limit = credits.command("limit").description("Kreditkorl\xE1t m\xF3dos\xEDt\xE1sa (billing.manage jogosults\xE1ggal)");
   function command(name, description) {
-    return limit.command(name).description(description).allowExcessArguments(false).argument("<part>", parts.join(", ")).option("--per <day|month>", "alapb\xF3l havi, agents \xE9s paid eset\xE9n csak napi").option("--person <id|email|name>", "csak a megadott szem\xE9lyre");
+    return limit.command(name).description(description).allowExcessArguments(false).argument("<part>", parts.join(", ")).option("--per <day|month>", "alapb\xF3l havi, agents \xE9s paid eset\xE9n csak napi").option("--person <id|name>", "csak a megadott szem\xE9lyre");
   }
   async function change2(cmd, part, amount2, o) {
     const invalid2 = (message) => failCli(message, 2, { json: wantsJson(cmd) });
@@ -4094,19 +4108,22 @@ function registerCreditsCommands(program2, opts) {
     const setting = part === "agents" ? "agentDailyCap" : part === "paid" ? "dailyPaidCap" : void 0;
     if (o.per !== void 0 && o.per !== "day" && o.per !== "month") return invalid2("A --per \xE9rt\xE9ke day vagy month lehet.");
     if (setting && (o.per === "month" || o.person !== void 0 || o.watch)) return invalid2("Az agents \xE9s a paid csak napi korl\xE1t lehet, --person \xE9s --watch n\xE9lk\xFCl.");
-    if (o.person !== void 0 && !o.person.trim()) return invalid2("A --person ut\xE1n adj meg azonos\xEDt\xF3t, e-mail-c\xEDmet vagy nevet.");
+    if (o.person !== void 0 && !o.person.trim()) return invalid2("A --person ut\xE1n adj meg azonos\xEDt\xF3t vagy nevet.");
     const submit = async () => {
       const target2 = setting ? { setting } : {
         part: part === "all" ? null : part,
         userId: await personId(o.person, opts),
         period: o.per ?? "month"
       };
-      if (amount2 === null) return queue({ action: "remove", ...target2 }, opts);
+      if (amount2 === null) {
+        await assertExists(target2, opts);
+        return queue({ action: "remove", ...target2 }, opts);
+      }
       return save({ ...target2, credits: Number(amount2.replace(/[ _]/g, "")), ...!setting && { stop: !o.watch } }, opts);
     };
     await answer(cmd, opts, () => submit().catch(serverError), resultLines2);
   }
-  command("set", "Kreditkorl\xE1t be\xE1ll\xEDt\xE1sa. A szigor\xEDt\xE1s azonnali, az enyh\xEDt\xE9shez tulajdonosi j\xF3v\xE1hagy\xE1s kell.").argument("<credits...>", "eg\xE9sz sz\xE1m, p\xE9ld\xE1ul 20 000").option("--watch", "csak figyelmeztessen, ne \xE1ll\xEDtsa le a k\xF6lt\xE9st").action((part, amount2, o, cmd) => change2(cmd, part, amount2.join(" "), o));
+  command("set", "Kreditkorl\xE1t be\xE1ll\xEDt\xE1sa. A szigor\xEDt\xE1s azonnali, az enyh\xEDt\xE9shez tulajdonosi j\xF3v\xE1hagy\xE1s kell.").argument("<credits...>", "eg\xE9sz sz\xE1m, p\xE9ld\xE1ul 20 000").option("--watch", "csak figyelmeztessen, ne \xE1ll\xEDtsa le a k\xF6lt\xE9st").action((part, amount2, o, cmd) => change2(cmd, part, amount2.join(" ").replace(/[\u00a0\u202f]/g, " "), o));
   command("remove", "Kreditkorl\xE1t t\xF6rl\xE9s\xE9nek k\xE9r\xE9se a tulajdonost\xF3l").action((part, o, cmd) => change2(cmd, part, null, o));
   command("off", "K\xF6lt\xE9s le\xE1ll\xEDt\xE1sa nulla kredites korl\xE1ttal").action((part, o, cmd) => change2(cmd, part, "0", o));
 }

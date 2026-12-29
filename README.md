@@ -261,7 +261,7 @@ Run `haszno credits limits` to see process IDs, monthly usage, limits and reset 
 Changes require `billing.manage`. Tightening takes effect immediately. For increases, switching to warning only or removing a limit, give the owner the printed approval link. The change stays pending until approved.
 
 Limits default to a month. Use `--per day` for a daily limit and `--watch` to warn without stopping spending.
-Use `--person` with an ID, a unique name or an email shown in the people list. Omit it for everyone.
+Use `--person` with an ID or a unique name. Omit it for everyone.
 `all` covers all credits. `agents` and `paid` are shop-wide daily caps. `off` sets zero.
 
 ```sh

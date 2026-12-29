@@ -20,7 +20,7 @@ interface Overview {
     credits: number; used: number; stop: boolean; resetsAt: string
   }[]
   use: { part: string; process: string | null; credits: number }[]
-  people: { userId: number; name: string; email?: string }[]
+  people: { userId: number; name: string }[]
   canManage: boolean
   settings: { agentDailyCap: number | null; agentToday: number; dailyPaidCap: number | null; paidToday: number }
 }
@@ -68,7 +68,7 @@ function overview(data: Overview): string[] {
 }
 
 interface Options { per?: string; person?: string; watch?: boolean }
-interface Saved { changed: boolean }
+interface Saved { changed: boolean; limits?: { credits: number; period: 'day' | 'month' }[] }
 interface Approval { pending: boolean; approvalUrl?: string | null; actionId?: number; status?: string }
 
 async function queue(body: object, opts: HttpOptions): Promise<Approval> {
@@ -95,7 +95,10 @@ async function save(body: object, opts: HttpOptions): Promise<Saved | Approval> 
 }
 
 function resultLines(result: Saved | Approval): string[] {
-  if ('changed' in result) return [result.changed ? 'A kreditkorlát mentve.' : 'A kreditkorlát nem változott.']
+  if ('changed' in result) {
+    const now = result.limits?.[0]
+    return [(result.changed ? 'A kreditkorlát mentve' : 'A kreditkorlát nem változott') + (now ? `: ${now.period === 'day' ? 'napi' : 'havi'} ${whole(now.credits)} kredit.` : '.')]
+  }
   if (!result.pending) return ['Már született döntés. Állapot: haszno tool haszno_api_call_status actionId=' + clean(result.actionId)]
   return ['A kérés tulajdonosi jóváhagyásra vár.', clean(result.approvalUrl) || 'https://haszno.com/app/jovahagyas']
 }
@@ -112,9 +115,24 @@ async function personId(person: string | undefined, opts: HttpOptions) {
   if (/^[1-9]\d*$/.test(person) && Number.isSafeInteger(Number(person))) return Number(person)
   const { people } = await get<Overview>(route, opts)
   const key = person.trim().toLowerCase()
-  const matches = people.filter((p) => [p.name, p.email].some((value) => value?.toLowerCase() === key))
-  if (matches.length !== 1) throw new CodedError('Nincs egyértelmű találat. Add meg a személy azonosítóját a --person után.', 'invalid_person')
+  const matches = people.filter((p) => p.name.toLowerCase() === key)
+  if (matches.length !== 1) throw new CodedError('Nincs egyértelmű találat. Add meg a személy azonosítóját (userId) a --person után: haszno credits limits --json, people.', 'invalid_person')
   return matches[0].userId
+}
+
+type Target = { setting: 'agentDailyCap' | 'dailyPaidCap' } | { part: string | null; userId: number | null; period: string }
+
+/** The owner must not be asked to approve the removal of a limit that is not there. */
+async function assertExists(target: Target, opts: HttpOptions) {
+  const { limits, settings } = await get<Overview>(route, opts)
+  if ('setting' in target) {
+    if (settings[target.setting] !== null) return
+  } else {
+    const same = limits.filter((l) => l.part === target.part && l.userId === target.userId)
+    if (same.some((l) => l.period === target.period)) return
+    if (same.length) throw new CodedError(`Itt csak ${same[0].period === 'day' ? 'napi' : 'havi'} korlát van. Add meg: --per ${same[0].period}`, 'limit_not_found')
+  }
+  throw new CodedError('Nincs ilyen korlát. A meglévők: haszno credits limits', 'limit_not_found')
 }
 
 export function registerCreditsCommands(program: Command, opts: HttpOptions): void {
@@ -129,7 +147,7 @@ export function registerCreditsCommands(program: Command, opts: HttpOptions): vo
     return limit.command(name).description(description).allowExcessArguments(false)
       .argument('<part>', parts.join(', '))
       .option('--per <day|month>', 'alapból havi, agents és paid esetén csak napi')
-      .option('--person <id|email|name>', 'csak a megadott személyre')
+      .option('--person <id|name>', 'csak a megadott személyre')
   }
 
   async function change(cmd: Command, part: string, amount: string | null, o: Options) {
@@ -138,15 +156,18 @@ export function registerCreditsCommands(program: Command, opts: HttpOptions): vo
     if (amount !== null && (!/^(?:\d+|\d{1,3}(?: \d{3})+|\d{1,3}(?:_\d{3})+)$/.test(amount) || Number(amount.replace(/[ _]/g, '')) > 1e9)) {
       return invalid('A korlát 0 és 1 000 000 000 közötti egész szám lehet, például 20000, 20 000 vagy 20_000.')
     }
-    const setting = part === 'agents' ? 'agentDailyCap' : part === 'paid' ? 'dailyPaidCap' : undefined
+    const setting = part === 'agents' ? 'agentDailyCap' as const : part === 'paid' ? 'dailyPaidCap' as const : undefined
     if (o.per !== undefined && o.per !== 'day' && o.per !== 'month') return invalid('A --per értéke day vagy month lehet.')
     if (setting && (o.per === 'month' || o.person !== undefined || o.watch)) return invalid('Az agents és a paid csak napi korlát lehet, --person és --watch nélkül.')
-    if (o.person !== undefined && !o.person.trim()) return invalid('A --person után adj meg azonosítót, e-mail-címet vagy nevet.')
+    if (o.person !== undefined && !o.person.trim()) return invalid('A --person után adj meg azonosítót vagy nevet.')
     const submit = async () => {
-      const target = setting ? { setting } : {
+      const target: Target = setting ? { setting } : {
         part: part === 'all' ? null : part, userId: await personId(o.person, opts), period: o.per ?? 'month',
       }
-      if (amount === null) return queue({ action: 'remove', ...target }, opts)
+      if (amount === null) {
+        await assertExists(target, opts)
+        return queue({ action: 'remove', ...target }, opts)
+      }
       return save({ ...target, credits: Number(amount.replace(/[ _]/g, '')), ...(!setting && { stop: !o.watch }) }, opts)
     }
     await answer(cmd, opts, () => submit().catch(serverError), resultLines)
@@ -155,7 +176,7 @@ export function registerCreditsCommands(program: Command, opts: HttpOptions): vo
   command('set', 'Kreditkorlát beállítása. A szigorítás azonnali, az enyhítéshez tulajdonosi jóváhagyás kell.')
     .argument('<credits...>', 'egész szám, például 20 000')
     .option('--watch', 'csak figyelmeztessen, ne állítsa le a költést')
-    .action((part: string, amount: string[], o: Options, cmd: Command) => change(cmd, part, amount.join(' '), o))
+    .action((part: string, amount: string[], o: Options, cmd: Command) => change(cmd, part, amount.join(' ').replace(/[\u00a0\u202f]/g, ' '), o))
   command('remove', 'Kreditkorlát törlésének kérése a tulajdonostól')
     .action((part: string, o: Options, cmd: Command) => change(cmd, part, null, o))
   command('off', 'Költés leállítása nulla kredites korláttal')

@@ -76,29 +76,44 @@ describe('haszno credits', () => {
   })
 
   it('queues removal directly and preserves the approval URL in JSON', async () => {
-    const { calls, out } = await run(['limit', 'remove', 'mail:send', '--person', 'a@example.com', '--json'], Response.json(overview), tool(pending))
-    expect(calls).toHaveLength(2)
-    expect(calls[1].body.params.arguments).toEqual({
-      method: 'POST', path: route + '/request', confirm: true, body: { action: 'remove', part: 'mail:send', userId: 8, period: 'month' },
+    const { calls, out } = await run(['limit', 'remove', 'blue:voice', '--person', 'Éva', '--per', 'day', '--json'], Response.json(overview), Response.json(overview), tool(pending))
+    expect(calls).toHaveLength(3)
+    expect(calls[2].body.params.arguments).toEqual({
+      method: 'POST', path: route + '/request', confirm: true, body: { action: 'remove', part: 'blue:voice', userId: 7, period: 'day' },
     })
     expect(JSON.parse(out)).toEqual(pending)
   })
 
+  it.each([
+    [['blue:voice', '--person', '7'], '--per day'], [['blue:voice', '--per', 'day'], 'Nincs ilyen korlát'], [['paid'], 'Nincs ilyen korlát'],
+  ])('does not ask the owner to remove a limit that is not there: %s', async (args, says) => {
+    const { calls, err, exit } = await run(['limit', 'remove', ...args], Response.json(overview))
+    expect(calls).toHaveLength(1)
+    expect(exit).toBe(1)
+    expect(err).toContain(says)
+  })
+
+  it('takes an amount copied from its own table, and says what was saved', async () => {
+    const { calls, out } = await run(['limit', 'set', 'blue', '20\u00a0000'], Response.json({ changed: true, limits: [{ credits: 20000, period: 'month' }] }))
+    expect(calls[0].body.credits).toBe(20000)
+    expect(out).toContain('mentve: havi 20')
+  })
+
   it('uses the setting forms and sends zero for off', async () => {
     expect((await run(['limit', 'off', 'agents'], saved())).calls[0].body).toEqual({ setting: 'agentDailyCap', credits: 0 })
-    expect((await run(['limit', 'remove', 'paid'], tool(pending))).calls[0].body.params.arguments.body)
-      .toEqual({ setting: 'dailyPaidCap', action: 'remove' })
+    expect((await run(['limit', 'remove', 'agents'], Response.json(overview), tool(pending))).calls[1].body.params.arguments.body)
+      .toEqual({ setting: 'agentDailyCap', action: 'remove' })
   })
 
   it('does not claim approval is pending without confirmation', async () => {
-    expect(await run(['limit', 'remove', 'data'], tool({}))).toMatchObject({ exit: 1, out: '' })
+    expect(await run(['limit', 'remove', 'agents'], Response.json(overview), tool({}))).toMatchObject({ exit: 1, out: '' })
   })
 
   it('explains unavailable REST and MCP routes', async () => {
     const missing = { status: 404, error: 'Route not found' }
     for (const result of [
       await run(['limits'], Response.json(missing, { status: 404 })),
-      await run(['limit', 'remove', 'all'], tool(missing, true)),
+      await run(['limit', 'remove', 'agents'], Response.json(overview), tool(missing, true)),
     ]) {
       expect(result.exit).toBe(1)
       expect(result.err).toContain('A szerver még nem ismeri')
