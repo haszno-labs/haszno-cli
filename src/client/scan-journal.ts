@@ -4,7 +4,7 @@
  * Every scan is written to the file before anything else happens with it, so a closed terminal or a lost connection loses
  * nothing. A lot is noted with its request id before it is sent: sent again under the same id, the server counts it once.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { CONFIG_PATH, configRoot, profilesDir } from './config.js'
 import { CodedError } from './error.js'
@@ -53,12 +53,20 @@ export class ScanJournal {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
-    for (const line of text.split('\n')) {
-      // Only the last line can be half written.
-      try { if (line) this.apply(JSON.parse(line) as Entry) } catch (error) {
-        if (inspectOnly) throw error
-        // A partial local scan was never confirmed on the screen.
+    const lines = text.split('\n')
+    for (const [index, line] of lines.entries()) {
+      if (!line) continue
+      let entry: Entry
+      try { entry = JSON.parse(line) as Entry } catch {
+        // note() writes one JSON object per line. A torn final append was never confirmed.
+        if (index === lines.length - 1 && line.startsWith('{') && !line.endsWith('}')) {
+          text = text.slice(0, -line.length)
+          if (!inspectOnly) truncateSync(file, Buffer.byteLength(text))
+          break
+        }
+        throw new CodedError('Sérült beolvasási napló. Ellenőrizd a leltárt a folytatás előtt.', 'scan_corrupt')
       }
+      this.apply(entry)
     }
     // What is added next must not continue a half line.
     if (!inspectOnly && text && !text.endsWith('\n')) appendFileSync(file, '\n')

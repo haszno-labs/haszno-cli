@@ -364,7 +364,7 @@ describe('haszno stock count --scan', () => {
     } finally { rmSync(other, { force: true }) }
   })
 
-  it('ignores acknowledged scans without changing the other profile', async () => {
+  it.each(['', '\n{"t":"scan","code":'])('ignores acknowledged scans without changing the other profile: %s', async tail => {
     const other = join(dirname(JOURNAL), 'profiles', 'other', 'stock-count-haszno.example-3.jsonl')
     mkdirSync(dirname(other), { recursive: true })
     const entries = [
@@ -372,12 +372,12 @@ describe('haszno stock count --scan', () => {
       { t: 'lot', id: 'one', at: 2, taken: { A: 1 }, items: [{ code: 'A', counted: 1 }] },
       { t: 'done', id: 'one' },
     ].map(entry => JSON.stringify(entry)).join('\n')
-    writeFileSync(other, entries)
+    writeFileSync(other, entries + tail)
     try {
       const { answers, counted } = shop()
       await run(['3', '--scan'], answers, ['599001\n'])
       expect(counted()).toEqual({ 1: 1 })
-      expect(readFileSync(other, 'utf8')).toBe(entries)
+      expect(readFileSync(other, 'utf8')).toBe(entries + tail)
     } finally { rmSync(other, { force: true }) }
   })
 
