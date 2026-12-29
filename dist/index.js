@@ -9627,7 +9627,10 @@ async function requireJobAd(shopClient2, id) {
 }
 function searchParams(opts, limit) {
   const params = {};
-  if (opts.place?.trim()) params.place = opts.place.trim();
+  if (opts.place !== void 0) {
+    if (!opts.place.trim()) failCli("A --place \xE9rt\xE9ke nem lehet \xFCres.\n", 2);
+    params.place = opts.place.trim();
+  }
   if (opts.km !== void 0) params.km = String(parseIntIn(opts.km, "--km", 0, 200));
   if (opts.country !== void 0) {
     if (!/^[A-Za-z]{2}$/.test(opts.country)) failCli("A --country k\xE9tbet\u0171s orsz\xE1gk\xF3d legyen, pl. HU.\n", 2);
@@ -9677,8 +9680,8 @@ function searchCommand(params) {
   return words2.join(" ");
 }
 var NO_CV = "Ehhez \xF6n\xE9letrajz vagy k\xE9szs\xE9gek kellenek a profilodban: https://haszno.com/oneletrajzom (vagy: haszno oneletrajz set --help)\n";
-function notServedYet(err) {
-  if (err instanceof HasznoApiError && (err.status === 404 ? !/^(?:Állás nem található|Job not found)/.test(err.message) : err.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(err.message))) {
+function failJob(err, route) {
+  if (err instanceof HasznoApiError && (route === "best" ? err.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(err.message) : err.status === 404 && (err.code === "not_found" || !err.code) && !/^(?:Állás nem található|Job not found)/.test(err.message))) {
     failCli("A Haszno szervere ezt a parancsot m\xE9g nem ismeri. Addig: haszno jobs search\n", 1);
   }
   if (err instanceof HasznoApiError && err.code === "no_cv") {
@@ -9697,11 +9700,11 @@ function registerJobsCommands(program2, shopClient2) {
     if (text.length) params.q = text.join(" ");
     try {
       const r = await shopClient2.jobBoard.search(params);
+      if (params.place && !r.understood) process.stderr.write("A Haszno szervere a telep\xFCl\xE9st m\xE9g nem tudja sz\u0171rni: ezek az \xE1ll\xE1sok b\xE1rhol lehetnek.\n");
       if (getJsonFlag3(cmd)) {
         printJson4(r);
         return;
       }
-      if (params.place && !r.understood) process.stderr.write("A Haszno szervere a telep\xFCl\xE9st m\xE9g nem tudja sz\u0171rni: ezek az \xE1ll\xE1sok b\xE1rhol lehetnek.\n");
       if (r.understood) process.stdout.write(`Keres\xE9s: ${r.understood.q ?? "minden \xE1ll\xE1s"} \xB7 ${r.understood.place} \xE9s ${r.understood.km} km-es k\xF6rny\xE9ke
 `);
       process.stdout.write(r.total ? `${r.total} \xE1ll\xE1s
@@ -9733,7 +9736,7 @@ ${wider.join("")}`);
 ${CHANCE_NOTE}R\xE9szletek: haszno jobs chance <id>
 `);
     } catch (err) {
-      notServedYet(err);
+      failJob(err, "best");
     }
   });
   jobs.command("chance <id>").description("Mennyire fedi le az \xF6n\xE9letrajzod az \xE1ll\xE1st, \xE9s mi hi\xE1nyzik bel\u0151le").action(async (idStr, _opts, cmd) => {
@@ -9755,7 +9758,7 @@ ${chance.summary.split("\n").map(said).join("\n")}
 ` + list2("Megvan", chance.met) + list2("Hi\xE1nyzik az \xF6n\xE9letrajzodb\xF3l", chance.missing.filter((item) => !chance.blockers.includes(item))) + list2("Ezen m\xFAlhat", chance.blockers) + list2("Mit \xEDrj \xE1t az \xF6n\xE9letrajzodban", r.cvTips.map((tip) => `${tip.title}: ${tip.after}`)) + `
 ${CHANCE_NOTE}`);
     } catch (err) {
-      notServedYet(err);
+      failJob(err, "chance");
     }
   });
   addJobOptions(
