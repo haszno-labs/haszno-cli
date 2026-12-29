@@ -98,6 +98,9 @@ it('applies matching shop prices only once despite reordered object keys', async
 
 it('rejects expired or changed previews and inconsistent status', async () => {
   const { shop, products, preview } = fixture()
+  preview.changes[0].newPriceGross = -1
+  await expect(shop('plan prices --ids 7')).rejects.toThrow('Invalid')
+  preview.changes[0].newPriceGross = 12
   const { id } = await shop('plan prices --ids 7')
   preview.shopId++
   await expect(shop('resume ' + id)).rejects.toThrow('mismatch')

@@ -70,7 +70,11 @@ export function registerOperations(program: Command, client: HasznoClient, opts:
           if (error instanceof HasznoApiError) delay = Math.max(delay, error.retryAfterMs ?? 0)
           process.stderr.write('Temporary log retrieval failure; waiting before retry.\n')
         }
-        if (follow) await sleep(delay)
+        while (follow && delay > 0) {
+          const part = Math.min(delay, 2_147_483_647)
+          await sleep(part)
+          delay -= part
+        }
       } while (follow)
     })
 }
