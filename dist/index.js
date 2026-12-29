@@ -14305,7 +14305,7 @@ async function publish(source, o, cmd, opts) {
     return failCli(error, 1, { json });
   }
   if (json) printJson(saved);
-  else printLines([`K\xF6zz\xE9t\xE9ve: ${clean(saved.title)} (${clean(saved.key)}, ${clean(saved.revision)}. v\xE1ltozat)`, clean(saved.url)]);
+  else printLines([`K\xF6zz\xE9t\xE9ve: ${clean(saved.title)} (${clean(saved.key)})`, clean(saved.url)]);
   if (o.open) await openUrl(saved.url);
 }
 async function list2(cmd, opts) {
