@@ -2,7 +2,10 @@ import type { Command } from 'commander'
 import { existsSync, readdirSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type HasznoClient, type HttpOptions, isShopToken } from '../client/index.js'
-import { profilesDir, resolveConnection } from '../client/config.js'
+import { profilesDir, readConfigObject, resolveConnection } from '../client/config.js'
+import { join } from 'node:path'
+import { terminalJson } from '../client/text.js'
+import { DAILY_LIMIT_CODES, HasznoApiError, NetworkError } from '../client/error.js'
 import { mcpJson } from '../client/mcp-json.js'
 import { sanitize, truncate } from '../tui/screen.js'
 import { todayLines } from './today.js'
@@ -14,7 +17,11 @@ export function registerOperations(program: Command, client: HasznoClient, opts:
   const profiles = program.command('profiles').alias('profile').description('Saved logins: use --profile NAME login to create one')
   function list() {
     const names = existsSync(profilesDir) ? readdirSync(profilesDir, { withFileTypes: true })
-      .filter(d => d.isDirectory() && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(d.name)).map(d => d.name) : []
+      .filter(d => d.isDirectory() && d.name !== 'default' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(d.name))
+      .map(d => d.name).filter(name => {
+        const config = readConfigObject(join(profilesDir, name, 'config.json'))
+        return config.apiKey || config.basicAuth || config.adminToken
+      }) : []
     const profiles = ['default', ...names]
     if (json()) console.log(JSON.stringify({ active: profile, profiles }))
     else for (const name of profiles) line((profile === name ? '* ' : '  ') + name)
@@ -26,11 +33,11 @@ export function registerOperations(program: Command, client: HasznoClient, opts:
     .action(async () => {
       if (shop) {
         const data = await mcpJson<Parameters<typeof todayLines>[0]>('haszno_today', {}, { ...opts, timeoutMs: 120_000 })
-        if (json()) console.log(JSON.stringify(data))
+        if (json()) console.log(terminalJson(data))
         else todayLines(data).forEach(line)
       } else {
         const data = await client.stats.get()
-        if (json()) console.log(JSON.stringify(data))
+        if (json()) console.log(terminalJson(data))
         else for (const [name, value] of Object.entries(data)) line(name + ': ' + value)
       }
     })
@@ -39,13 +46,13 @@ export function registerOperations(program: Command, client: HasznoClient, opts:
     .option('--follow', 'Poll every 30 seconds; Ctrl-C to stop')
     .action(async ({ follow }) => {
       let seen = new Set<string>()
-      do {
+      async function poll() {
         const rows = shop
           ? (await client.manager.listActions({ limit: 50 })).map(({ id, status, createdAt }) => ({ id, status, at: createdAt }))
           : (await client.rules.listRuns({ limit: 50 })).map(({ id, at, summary }) => ({ id, at, summary }))
         const next = new Set<string>()
         for (const row of rows.reverse()) {
-          const key = JSON.stringify(row)
+          const key = terminalJson(row)
           if (!seen.has(key)) {
             if (json()) console.log(key)
             else line(row.at + ' #' + row.id + ' ' + ('status' in row ? row.status : row.summary))
@@ -53,7 +60,17 @@ export function registerOperations(program: Command, client: HasznoClient, opts:
           next.add(key)
         }
         seen = next
-        if (follow) await sleep(30_000)
+      }
+      do {
+        let delay = 30_000
+        try { await poll() } catch (error) {
+          const temporary = error instanceof NetworkError || (error instanceof HasznoApiError &&
+            (error.status >= 500 || (error.status === 429 && !DAILY_LIMIT_CODES.includes(error.code ?? ''))))
+          if (!follow || !temporary) throw error
+          if (error instanceof HasznoApiError) delay = Math.max(delay, error.retryAfterMs ?? 0)
+          process.stderr.write('Temporary log retrieval failure; waiting before retry.\n')
+        }
+        if (follow) await sleep(delay)
       } while (follow)
     })
 }

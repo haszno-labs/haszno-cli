@@ -10,6 +10,8 @@
  *   `id` works on { items: [...], total } too. Add `total` to keep that as well.
  * - Dots reach nested values and lists: `current.marginPct`, `items.sku`.
  */
+import { terminalJson } from './text.js'
+
 type Json = Record<string, unknown>
 
 const isRecord = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -81,7 +83,7 @@ export function filterOutput(text: string, fields: string[], warn: (message: str
   try { data = JSON.parse(text) } catch { return text }
   const { value, missing, available } = fields.length ? pickFields(data, fields) : { value: data, missing: [], available: [] }
   if (missing.length) warn(`Figyelmeztetés: nincs ilyen mező a válaszban: ${missing.join(', ')}. Elérhető mezők: ${available.join(', ')}\n`)
-  return JSON.stringify(value, null, !compact && text.trim().includes('\n') ? 2 : 0) + (text.endsWith('\n') ? '\n' : '')
+  return terminalJson(value, !compact && text.trim().includes('\n') ? 2 : 0) + (text.endsWith('\n') ? '\n' : '')
 }
 
 export function filterStdout(fields: string[], stdout: NodeJS.WriteStream = process.stdout, compact = false): void {

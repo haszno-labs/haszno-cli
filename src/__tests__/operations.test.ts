@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { filterOutput } from '../client/fields.js'
+import { HasznoApiError } from '../client/error.js'
 import type { HasznoClient } from '../client/index.js'
 import { registerWorkflow } from '../commands/workflow.js'
 
@@ -103,8 +104,7 @@ it('rejects expired or changed previews and inconsistent status', async () => {
   await expect(shop('apply ' + id + ' --yes')).rejects.toThrow('changed')
   preview.shopId--
   preview.expiresAt = new Date(0).toISOString()
-  const expired = await shop('plan prices --ids 7')
-  await expect(shop('apply ' + expired.id + ' --yes')).rejects.toThrow('Expired')
+  await expect(shop('plan prices --ids 7')).rejects.toThrow('expired')
   expect(products.applyPricePlan).not.toHaveBeenCalled()
 })
 
@@ -118,6 +118,18 @@ it.each(['timeout', 'mismatch'])('reconciles an uncertain price write: %s', asyn
   expect((await shop('resume ' + id)).status).toBe('applied')
   await expect(shop('apply ' + id + ' --yes')).rejects.toThrow()
   expect(products.applyPricePlan).toHaveBeenCalledTimes(1)
+})
+
+it('allows explicit retry after refusal but never trusts an excessive approval count', async () => {
+  const { run, proposals } = fixture()
+  const { id } = await run('plan proposals --ids 7')
+  proposals.approve.mockRejectedValueOnce(new HasznoApiError(429, 'limited'))
+  const apply = 'apply ' + id + ' --yes --accept-current'
+  await expect(run(apply)).rejects.toThrow('limited')
+  proposals.approve.mockResolvedValueOnce({ applied: 2, batchId: 'batch' })
+  await expect(run(apply)).rejects.toThrow('Invalid approval')
+  await expect(run('undo ' + id + ' --yes')).rejects.toThrow()
+  expect(proposals.rollback).not.toHaveBeenCalled()
 })
 
 it('isolates named profiles from default, legacy and environment credentials', () => {

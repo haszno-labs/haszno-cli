@@ -1,6 +1,8 @@
 import type { Command } from 'commander'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { HasznoApiError } from '../client/error.js'
+import { terminalJson } from '../client/text.js'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { CONFIG_PATH, type Connection } from '../client/config.js'
@@ -34,7 +36,19 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
   // Exclusive claims survive crashes: an ambiguous response never enables another write.
   function save(id: string, suffix: string, data: unknown) {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
-    writeFileSync(file(id, suffix), JSON.stringify(data), { flag: 'wx', mode: 0o600 })
+    const temp = file(id, randomUUID())
+    writeFileSync(temp, JSON.stringify(data), { flag: 'wx', mode: 0o600, flush: true })
+    try { linkSync(temp, file(id, suffix)) } finally { unlinkSync(temp) }
+  }
+  async function mutate<T>(id: string, marker: 'applying' | 'undoing', send: () => Promise<T>) {
+    save(id, marker, true)
+    try { return await send() } catch (error) {
+      // Only a definitive refusal permits another explicit, confirmed attempt.
+      if (error instanceof HasznoApiError && !error.mayHaveRun && [401, 403, 429].includes(error.status)) {
+        unlinkSync(file(id, marker))
+      }
+      throw error
+    }
   }
   function load(id: string, suffix: string) {
     try { return JSON.parse(readFileSync(file(id, suffix), 'utf8')) }
@@ -48,9 +62,10 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
     const expiresAt = plan.kind === 'prices' ? plan.preview.expiresAt : new Date(plan.expiresAt).toISOString()
     const receipt = plan.kind === 'proposals' ? load(id, 'applied') : undefined
     const rollback = load(id, 'undone')
-    console.log(JSON.stringify({ id, kind: plan.kind, status, expiresAt, changes, receipt, rollback,
+    if (status === 'preview' && Date.parse(expiresAt) <= Date.now()) status = 'expired'
+    console.log(terminalJson({ id, kind: plan.kind, status, expiresAt, changes, receipt, rollback,
       ...(plan.kind === 'proposals' && { approval: 'IDs only, not price-locked. Requires --accept-current and --yes.' }),
-    }, null, program.opts().json ? 0 : 2))
+    }, program.opts().json ? 0 : 2))
   }
 
   program.command('plan [kind]').description('Preview recommended prices (shop token) or pending proposals (account key)')
@@ -64,8 +79,11 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
       if (kind === 'prices' && isShopToken(connection.apiKey)) {
         const preview = await client.products.previewPrices({ ids })
         priceOperationId(preview.operationId)
-        if (preview.status !== 'preview' || !preview.shopId || !Array.isArray(preview.changes) ||
-            preview.changes.some(c => !ids.includes(c.productId))) throw new Error('Invalid price preview.')
+        if (preview.status !== 'preview' || !Number.isSafeInteger(preview.shopId) || preview.shopId < 1 ||
+            !(Date.parse(preview.expiresAt) > Date.now()) || !Array.isArray(preview.changes) || !preview.changes.length ||
+            new Set(preview.changes.map(c => c.productId)).size !== preview.changes.length ||
+            preview.changes.some(c => !ids.includes(c.productId) || !Number.isFinite(c.oldPriceGross) ||
+              !Number.isFinite(c.newPriceGross))) throw new Error('Invalid, empty or expired price preview.')
         plan = { kind, preview }
       } else if (kind === 'proposals' && !isShopToken(connection.apiKey)) {
         const changes = snapshot(ids, await client.proposals.list({ status: 'pending' }))
@@ -106,11 +124,10 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
             !(applied.applied > 0) || typeof applied.batchId !== 'string' || !applied.batchId.trim()) {
           throw new Error('Only a confirmed proposal batch supports undo.')
         }
-        save(id, 'undoing', true)
-        const result = await client.proposals.rollback({ batchId: applied.batchId })
-        save(id, 'undone', result)
+        const result = await mutate(id, 'undoing', () => client.proposals.rollback({ batchId: applied.batchId }))
+        save(id, 'undone', { rolledBack: result.rolledBack })
         if (result.rolledBack !== applied.applied) throw new Error('Incomplete rollback. Check resume and inspect proposals.')
-        console.log(JSON.stringify(result))
+        console.log(terminalJson({ rolledBack: result.rolledBack }))
         return
       }
       if (status !== 'preview') throw new Error('Already attempted. Check with resume; do not replay.')
@@ -118,8 +135,7 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         const live = await client.products.pricePlanStatus(plan.preview.operationId)
         if (live.status !== 'preview' || !(Date.parse(live.expiresAt) > Date.now()) ||
             !matches(live, plan.preview)) throw new Error('Expired or changed price plan.')
-        save(id, 'applying', true)
-        const result = await client.products.applyPricePlan(live.operationId)
+        const result = await mutate(id, 'applying', () => client.products.applyPricePlan(live.operationId))
         if (result.status !== 'applied' || !matches(result, live)) throw new Error('Apply not confirmed. Check resume.')
         save(id, 'applied', true)
       } else {
@@ -128,8 +144,11 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         if (!ids.length || !ids.every(n => Number.isSafeInteger(n) && n > 0) || !(plan.expiresAt > Date.now())) throw new Error('Invalid or expired proposal plan.')
         const live = snapshot(ids, await client.proposals.list({ status: 'pending' }))
         if (!isDeepStrictEqual(live, plan.changes) || !(plan.expiresAt > Date.now())) throw new Error('Proposals changed or expired. Create a new plan.')
-        save(id, 'applying', true)
-        const result = await client.proposals.approve({ ids })
+        const result = await mutate(id, 'applying', () => client.proposals.approve({ ids }))
+        if (!Number.isSafeInteger(result.applied) || result.applied < 0 || result.applied > ids.length ||
+            (result.batchId !== null && (typeof result.batchId !== 'string' || !result.batchId.trim()))) {
+          throw new Error('Invalid approval receipt. Inspect proposals before proceeding.')
+        }
         save(id, 'applied', { batchId: result.batchId, applied: result.applied })
         if (result.applied !== ids.length) throw new Error('Incomplete approval. Check resume for the batch receipt.')
         if (!result.batchId?.trim()) process.stderr.write('No rollback batch returned. Undo unavailable.\n')

@@ -6,7 +6,7 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { CONFIG_PATH } from './config.js'
+import { configRoot } from './config.js'
 import { CodedError } from './error.js'
 
 export interface LotItem { productId: string; variantId: string | null; counted: number; at: number; code: string; name: string }
@@ -63,7 +63,7 @@ export class ScanJournal {
 
   /** Throws while another running command reads into the same file. */
   static open(baseUrl: string, storeId: number): ScanJournal {
-    const file = join(dirname(CONFIG_PATH), `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, '_')}-${storeId}.jsonl`)
+    const file = join(configRoot, `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, '_')}-${storeId}.jsonl`)
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     const lock = `${file}.lock`
     const busy = () => new CodedError(`Ehhez a bolthoz már fut egy beolvasás ezen a gépen. Azt fejezd be előbb. Ha biztosan nem fut, töröld ezt a fájlt: ${lock}`, 'scan_running')

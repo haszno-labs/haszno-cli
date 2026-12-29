@@ -20,9 +20,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-const root = join(homedir(), '.config', 'haszno')
-export const profilesDir = join(root, 'profiles')
-const defaultPath = join(root, 'config.json')
+export const configRoot = join(homedir(), '.config', 'haszno')
+export const profilesDir = join(configRoot, 'profiles')
+const defaultPath = join(configRoot, 'config.json')
 export let CONFIG_PATH = defaultPath
 
 export function selectProfile(name: string) {
