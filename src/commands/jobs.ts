@@ -188,7 +188,10 @@ interface SearchOpts {
 
 function searchParams(opts: SearchOpts, limit: { key: string; max: number }): Record<string, string> {
   const params: Record<string, string> = {}
-  if (opts.place?.trim()) params.place = opts.place.trim()
+  if (opts.place !== undefined) {
+    if (!opts.place.trim()) failCli('A --place értéke nem lehet üres.\n', 2)
+    params.place = opts.place.trim()
+  }
   if (opts.km !== undefined) params.km = String(parseIntIn(opts.km, '--km', 0, 200))
   if (opts.country !== undefined) {
     if (!/^[A-Za-z]{2}$/.test(opts.country)) failCli('A --country kétbetűs országkód legyen, pl. HU.\n', 2)
@@ -250,9 +253,11 @@ function searchCommand(params: Record<string, string>): string | null {
 
 const NO_CV = 'Ehhez önéletrajz vagy készségek kellenek a profilodban: https://haszno.com/oneletrajzom (vagy: haszno oneletrajz set --help)\n'
 
-/** A server from before these two routes takes „best” for a job id, and has nothing at /chance. */
-function notServedYet(err: unknown): never {
-  if (err instanceof HasznoApiError && (err.status === 404 ? !/^(?:Állás nem található|Job not found)/.test(err.message) : err.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(err.message))) {
+/** A server from before these two routes takes „best” for a job id (400), and has nothing at /chance (404 not_found). */
+function failJob(err: unknown, route: 'best' | 'chance'): never {
+  if (err instanceof HasznoApiError && (route === 'best'
+    ? err.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(err.message)
+    : err.status === 404 && (err.code === 'not_found' || !err.code) && !/^(?:Állás nem található|Job not found)/.test(err.message))) {
     failCli('A Haszno szervere ezt a parancsot még nem ismeri. Addig: haszno jobs search\n', 1)
   }
   if (err instanceof HasznoApiError && err.code === 'no_cv') {
@@ -286,11 +291,11 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
       if (text.length) params.q = text.join(' ')
       try {
         const r = await shopClient.jobBoard.search(params)
+        if (params.place && !r.understood) process.stderr.write('A Haszno szervere a települést még nem tudja szűrni: ezek az állások bárhol lehetnek.\n')
         if (getJsonFlag(cmd)) {
           printJson(r)
           return
         }
-        if (params.place && !r.understood) process.stderr.write('A Haszno szervere a települést még nem tudja szűrni: ezek az állások bárhol lehetnek.\n')
         if (r.understood) process.stdout.write(`Keresés: ${r.understood.q ?? 'minden állás'} · ${r.understood.place} és ${r.understood.km} km-es környéke\n`)
         process.stdout.write(r.total ? `${r.total} állás\n\n` : 'Nincs találat.\n')
         for (const job of r.items) process.stdout.write(jobLines(job))
@@ -315,7 +320,7 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
         for (const { chance, ...job } of r.items) process.stdout.write(jobLines(job, chance))
         if (r.items.length) process.stdout.write(`\n${CHANCE_NOTE}Részletek: haszno jobs chance <id>\n`)
       } catch (err) {
-        notServedYet(err)
+        failJob(err, 'best')
       }
     })
 
@@ -340,7 +345,7 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
           + list('Mit írj át az önéletrajzodban', r.cvTips.map((tip) => `${tip.title}: ${tip.after}`))
           + `\n${CHANCE_NOTE}`)
       } catch (err) {
-        notServedYet(err)
+        failJob(err, 'chance')
       }
     })
 

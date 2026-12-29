@@ -237,6 +237,12 @@ describe('haszno jobs search / best / chance', () => {
     expect(r.out).not.toContain('1 állás')
   })
 
+  it('an empty town is refused before any request', async () => {
+    const r = await run({}, 'search', '--place', ' ')
+    expect(r.failed).toBe(true)
+    expect(r.calls).toEqual([])
+  })
+
   it('a wrong radius is refused before any request', async () => {
     const r = await run({}, 'search', '--km', '500')
     expect(r.failed).toBe(true)
