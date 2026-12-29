@@ -6,7 +6,7 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { configRoot } from './config.js'
+import { CONFIG_PATH, configRoot } from './config.js'
 import { CodedError } from './error.js'
 
 export interface LotItem { productId: string; variantId: string | null; counted: number; at: number; code: string; name: string }
@@ -46,7 +46,7 @@ export class ScanJournal {
   readonly lots = new Map<string, Lot>()
   readonly left: LeftOut[] = []
 
-  private constructor(readonly file: string) {
+  private constructor(readonly file: string, private readonly lock: string) {
     let text = ''
     try {
       text = readFileSync(file, 'utf8')
@@ -63,9 +63,11 @@ export class ScanJournal {
 
   /** Throws while another running command reads into the same file. */
   static open(baseUrl: string, storeId: number): ScanJournal {
-    const file = join(configRoot, `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, '_')}-${storeId}.jsonl`)
+    const name = `stock-count-${new URL(baseUrl).host.replace(/[^\w.-]/g, '_')}-${storeId}.jsonl`
+    const file = join(dirname(CONFIG_PATH), name)
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-    const lock = `${file}.lock`
+    // Keep pending scans private but serialize access to the same store across profiles.
+    const lock = join(configRoot, `${name}.lock`)
     const busy = () => new CodedError(`Ehhez a bolthoz már fut egy beolvasás ezen a gépen. Azt fejezd be előbb. Ha biztosan nem fut, töröld ezt a fájlt: ${lock}`, 'scan_running')
     const take = () => writeFileSync(lock, String(process.pid), { flag: 'wx', mode: 0o600 })
     try {
@@ -92,7 +94,7 @@ export class ScanJournal {
       }
     }
     try {
-      return new ScanJournal(file)
+      return new ScanJournal(file, lock)
     } catch (error) {
       rmSync(lock, { force: true })
       throw error
@@ -116,7 +118,7 @@ export class ScanJournal {
 
   close(finished: boolean): void {
     if (finished) rmSync(this.file, { force: true })
-    rmSync(`${this.file}.lock`, { force: true })
+    rmSync(this.lock, { force: true })
   }
 
   private apply(entry: Entry): void {

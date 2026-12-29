@@ -116,6 +116,7 @@ it.each(['timeout', 'mismatch'])('reconciles an uncertain price write: %s', asyn
   await expect(shop('apply ' + id + ' --yes')).rejects.toThrow()
   preview.status = 'applied'
   expect((await shop('resume ' + id)).status).toBe('applied')
+  expect((await shop('diff ' + id)).status).toBe('applied')
   await expect(shop('apply ' + id + ' --yes')).rejects.toThrow()
   expect(products.applyPricePlan).toHaveBeenCalledTimes(1)
 })
@@ -130,6 +131,22 @@ it('allows explicit retry after refusal but never trusts an excessive approval c
   await expect(run(apply)).rejects.toThrow('Invalid approval')
   await expect(run('undo ' + id + ' --yes')).rejects.toThrow()
   expect(proposals.rollback).not.toHaveBeenCalled()
+})
+
+it('rejects invalid snapshots and keeps impossible rollback counts unknown', async () => {
+  const { run, proposals, row } = fixture()
+  row.proposedPriceGross = NaN
+  await expect(run('plan proposals --ids 7')).rejects.toThrow('Invalid proposal')
+  row.proposedPriceGross = 12
+  const { id } = await run('plan proposals --ids 7')
+  const apply = 'apply ' + id + ' --yes --accept-current'
+  await Promise.allSettled([run(apply), run(apply)])
+  expect(proposals.approve).toHaveBeenCalledTimes(1)
+  proposals.rollback.mockResolvedValue({ rolledBack: 2 })
+  const undo = 'undo ' + id + ' --yes'
+  await Promise.allSettled([run(undo), run(undo)])
+  expect(proposals.rollback).toHaveBeenCalledTimes(1)
+  expect((await run('resume ' + id)).status).toBe('undo_unknown')
 })
 
 it('isolates named profiles from default, legacy and environment credentials', () => {

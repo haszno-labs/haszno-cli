@@ -1,6 +1,6 @@
 import type { Command } from 'commander'
 import { createHash, randomUUID } from 'node:crypto'
-import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { HasznoApiError } from '../client/error.js'
 import { terminalJson } from '../client/text.js'
 import { dirname, join } from 'node:path'
@@ -21,6 +21,10 @@ function snapshot(ids: number[], rows: Proposal[]): Change[] {
   return ids.map(proposalId => {
     const row = rows.find(p => p.id === proposalId && p.status === 'pending')
     if (!row) throw new Error('Missing or no longer pending proposal. Create a new plan.')
+    if (!Number.isSafeInteger(row.productId) || row.productId < 1 || !Number.isFinite(row.oldPriceGross) ||
+        !Number.isFinite(row.proposedPriceGross) || row.oldPriceGross < 0 || row.proposedPriceGross < 0) {
+      throw new Error('Invalid proposal preview.')
+    }
     return { proposalId, productId: row.productId, oldPriceGross: row.oldPriceGross, newPriceGross: row.proposedPriceGross }
   })
 }
@@ -37,8 +41,10 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
   function save(id: string, suffix: string, data: unknown) {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     const temp = file(id, randomUUID())
-    writeFileSync(temp, JSON.stringify(data), { flag: 'wx', mode: 0o600, flush: true })
-    try { linkSync(temp, file(id, suffix)) } finally { unlinkSync(temp) }
+    try {
+      writeFileSync(temp, JSON.stringify(data), { flag: 'wx', mode: 0o600, flush: true })
+      linkSync(temp, file(id, suffix))
+    } finally { rmSync(temp, { force: true }) }
   }
   async function mutate<T>(id: string, marker: 'applying' | 'undoing', send: () => Promise<T>) {
     save(id, marker, true)
@@ -103,7 +109,7 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
     cmd.action(async (id: string, { yes, acceptCurrent }) => {
       const plan: Plan = load(id, 'json')
       if (!plan) throw new Error('Plan not found in this profile and connection.')
-      const applied = load(id, 'applied')
+      const applied = load(id, 'applied') || (plan.kind === 'prices' && load(id, 'reconciled'))
       const rollback = load(id, 'undone')
       const status = rollback ? (rollback.rolledBack === applied.applied ? 'undone' : 'undo_incomplete')
         : load(id, 'undoing') ? 'undo_unknown'
@@ -114,6 +120,11 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
         if (plan.kind === 'prices') {
           const live = await client.products.pricePlanStatus(plan.preview.operationId)
           if (!matches(live, plan.preview)) throw new Error('Price plan mismatch.')
+          if (live.status === 'applied' && !applied) {
+            try { save(id, 'reconciled', true) } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+            }
+          }
           return show(id, plan, live.status === 'preview' && status !== 'preview' ? status : live.status)
         }
         return show(id, plan, status)
@@ -125,6 +136,9 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
           throw new Error('Only a confirmed proposal batch supports undo.')
         }
         const result = await mutate(id, 'undoing', () => client.proposals.rollback({ batchId: applied.batchId }))
+        if (!Number.isSafeInteger(result.rolledBack) || result.rolledBack < 0 || result.rolledBack > applied.applied) {
+          throw new Error('Invalid rollback receipt. Inspect proposals before proceeding.')
+        }
         save(id, 'undone', { rolledBack: result.rolledBack })
         if (result.rolledBack !== applied.applied) throw new Error('Incomplete rollback. Check resume and inspect proposals.')
         console.log(terminalJson({ rolledBack: result.rolledBack }))
