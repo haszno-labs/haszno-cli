@@ -504,6 +504,19 @@ haszno shop reservations
 
 ---
 
+## Jobs — search and see what fits you
+
+```bash
+haszno jobs search raktáros --place Békéscsaba --km 30   # postings in and around a town
+haszno jobs best --country HU                            # the postings your own CV covers best
+haszno jobs chance <id>                                  # what your CV shows, what it does not mention, what may decide
+```
+
+`best` and `chance` need a CV or skills on Haszno (<https://haszno.com/oneletrajzom>), are free and store nothing.
+The score says how well the CV covers the posting, not how likely you are to be hired.
+
+---
+
 ## Jobs — post job ads as a company
 
 A job ad is a normal marketplace ad (`szolgaltatas` / `allas`). The account must have a company (`kereskedo`) seller profile: `haszno shop profile seller-type kereskedo …` or `haszno signup --company`.

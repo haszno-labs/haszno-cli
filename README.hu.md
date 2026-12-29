@@ -576,6 +576,9 @@ haszno shop reservations
 Az álláshirdetés egy hagyományos piactéri hirdetés (`szolgaltatas` / `allas`). A fióknak céges (`kereskedo`) eladói profil kell: `haszno shop profile seller-type kereskedo …` vagy `haszno signup --company`.
 
 ```bash
+haszno jobs search raktáros --place Békéscsaba --km 30   # állások egy településen és környékén
+haszno jobs best --country HU           # az önéletrajzodhoz leginkább illő állások
+haszno jobs chance <id>                 # mi van meg, mi hiányzik az önéletrajzodból, min múlhat
 haszno jobs fields                      # megengedett értékek (offline)
 haszno jobs post --title "Pultos" --description "<min. 30 karakter>" \
   --field vendeglatas --employment teljes --workplace helyszini \

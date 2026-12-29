@@ -1,8 +1,11 @@
 /**
- * CLI commands — álláshirdetések cégként.
+ * CLI commands — álláskeresés, és álláshirdetések cégként.
  *
  * Command group: haszno jobs
  *
+ *   haszno jobs search        Állások keresése (településre is)
+ *   haszno jobs best          A saját önéletrajzodhoz leginkább illő állások
+ *   haszno jobs chance <id>   Mennyire fedi le az önéletrajzod az állást
  *   haszno jobs post          Álláshirdetés feladása (cég kereskedő profillal)
  *   haszno jobs list          Saját álláshirdetések
  *   haszno jobs edit <id>     Álláshirdetés szerkesztése
@@ -16,7 +19,8 @@
 import { createInterface } from 'node:readline'
 import type { Command } from 'commander'
 import { declined, exitCli, failCli } from '../client/cli-error.js'
-import type { ShopAdPostBody, ShopHasznoClient, ShopMyAd } from '../client/shop.js'
+import { HasznoApiError } from '../client/error.js'
+import type { BoardJob, JobChance, ShopAdPostBody, ShopHasznoClient, ShopMyAd } from '../client/shop.js'
 import { handleError, printJson } from './account.js'
 
 const CATEGORY = 'szolgaltatas'
@@ -170,8 +174,169 @@ async function requireJobAd(shopClient: ShopHasznoClient, id: number): Promise<v
   if (ad.subcategory !== SUBCATEGORY) failCli(`A #${id} hirdetés nem álláshirdetés.\n`, 1)
 }
 
+interface SearchOpts {
+  place?: string
+  km?: string
+  country?: string
+  remote?: boolean
+  sector?: string
+  posted?: string
+  salary?: boolean
+  limit?: string
+  page?: string
+}
+
+function searchParams(opts: SearchOpts, limit: { key: string; max: number }): Record<string, string> {
+  const params: Record<string, string> = {}
+  if (opts.place?.trim()) params.place = opts.place.trim()
+  if (opts.km !== undefined) params.km = String(parseIntIn(opts.km, '--km', 0, 200))
+  if (opts.country !== undefined) {
+    if (!/^[A-Za-z]{2}$/.test(opts.country)) failCli('A --country kétbetűs országkód legyen, pl. HU.\n', 2)
+    params.country = opts.country.toUpperCase()
+  }
+  if (opts.remote) params.remote = '1'
+  if (opts.sector !== undefined) params.sector = opts.sector
+  if (opts.posted !== undefined) {
+    if (!['24h', '3d', '7d', '30d'].includes(opts.posted)) failCli('A --posted értéke: 24h, 3d, 7d vagy 30d.\n', 2)
+    params.posted = opts.posted
+  }
+  if (opts.salary) params.salary = '1'
+  if (opts.page !== undefined) params.page = String(parseIntIn(opts.page, '--page', 1, 1000))
+  params[limit.key] = String(parseIntIn(opts.limit ?? '10', '--limit', 1, limit.max))
+  return params
+}
+
+/** Texts of a posting are written by strangers: no control characters reach the terminal. */
+// eslint-disable-next-line no-control-regex
+const said = (s: string) => s.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim()
+
+const LEVELS: Record<string, string> = { high: 'jó', medium: 'közepes', low: 'kevés' }
+const PERIODS: Record<string, string> = { ora: 'óra', nap: 'nap', ho: 'hó', ev: 'év' }
+
+function jobLines(job: BoardJob, chance?: JobChance): string {
+  const { min, max, currency, period } = job.salary ?? {}
+  const pay = [...new Set([min, max].filter((n): n is number => n != null))].map((n) => n.toLocaleString('hu-HU')).join('–')
+  const facts = [
+    said(job.company),
+    `${said(job.location.text ?? job.location.countries.join(', '))}${job.distanceKm != null ? ` (${job.distanceKm} km)` : ''}`,
+    job.location.remote ? 'távmunka' : '',
+    pay ? `${pay} ${currency}${period ? ` / ${PERIODS[period] ?? period}` : ''}` : '',
+    `megbízhatóság ${job.trust.score}/100`,
+  ].filter(Boolean)
+  return `  #${job.id}  ${said(job.title)}${chance ? `  — illik: ${chance.score}/100 (${LEVELS[chance.level] ?? chance.level})` : ''}\n`
+    + `      ${facts.join(' · ')}\n`
+    + (job.trust.warning ? '      ⚠ Csalásra utaló jel van a hirdetésben: ne adj meg benne személyes adatot.\n' : '')
+    + `      ${job.hasznoUrl}\n`
+}
+
+const shellWord = (s: string) => (/^[\p{L}\p{N}_:.-]+$/u.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`)
+
+/** The command of a suggested search; null when it has a filter this command does not know. */
+function searchCommand(params: Record<string, string>): string | null {
+  const flags: Record<string, string> = { place: '--place', km: '--km', country: '--country', sector: '--sector', posted: '--posted' }
+  const words = ['haszno jobs search']
+  if (params.q) words.push(shellWord(params.q))
+  for (const [key, value] of Object.entries(params)) {
+    if (key === 'q' || key === 'pageSize' || key === 'page') continue
+    if (key === 'remote' || key === 'salary') words.push(`--${key}`)
+    else if (flags[key]) words.push(flags[key], shellWord(value))
+    else return null
+  }
+  return words.join(' ')
+}
+
+/** A server from before these two routes takes „best” for a job id, and has nothing at /chance. */
+function notServedYet(err: unknown): never {
+  if (err instanceof HasznoApiError && (err.status === 404 ? !/^(?:Állás nem található|Job not found)/.test(err.message) : err.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(err.message))) {
+    failCli('A Haszno szervere ezt a parancsot még nem ismeri. Addig: haszno jobs search\n', 1)
+  }
+  if (err instanceof HasznoApiError && err.code === 'no_cv') {
+    failCli('Ehhez önéletrajz vagy készségek kellenek a profilodban: https://haszno.com/oneletrajzom (vagy: haszno oneletrajz set --help)\n', 1)
+  }
+  return handleError(err)
+}
+
+const CHANCE_NOTE = 'A pontszám azt mutatja, mennyire fedi le az önéletrajzod a hirdetést. Nem annak az esélye, hogy felvesznek.\n'
+
+function addSearchOptions(cmd: Command): Command {
+  return cmd
+    .option('--place <település>', 'Település, pl. Békéscsaba')
+    .option('--km <n>', 'Sugár a település körül (0–200, alapért. 30)')
+    .option('--country <kód>', 'Kétbetűs országkód, pl. HU')
+    .option('--remote', 'Csak távmunka')
+    .option('--sector <szakterület>', 'Szakterület, pl. logisztika')
+    .option('--posted <idő>', 'Ennyi időn belül feladva: 24h | 3d | 7d | 30d')
+}
+
 export function registerJobsCommands(program: Command, shopClient: ShopHasznoClient): void {
-  const jobs = program.command('jobs').description('Álláshirdetések cégként — feladás, kezelés')
+  const jobs = program.command('jobs').description('Álláskeresés, és álláshirdetések cégként — feladás, kezelés')
+
+  // ── search / best / chance ──────────────────────────────────────────────────
+  addSearchOptions(jobs.command('search [szöveg...]').description('Állások keresése az állástáblán'))
+    .option('--salary', 'Csak ahol a bér is szerepel')
+    .option('--limit <n>', 'Ennyi találat (1–50, alapért. 10)')
+    .option('--page <n>', 'Oldal')
+    .action(async (text: string[], opts: SearchOpts, cmd: Command) => {
+      const params = searchParams(opts, { key: 'pageSize', max: 50 })
+      if (text.length) params.q = text.join(' ')
+      try {
+        const r = await shopClient.jobBoard.search(params)
+        if (getJsonFlag(cmd)) {
+          printJson(r)
+          return
+        }
+        if (r.understood) process.stdout.write(`Keresés: ${r.understood.q ?? 'minden állás'} · ${r.understood.place} és ${r.understood.km} km-es környéke\n`)
+        process.stdout.write(r.total ? `${r.total} állás\n\n` : 'Nincs találat.\n')
+        for (const job of r.items) process.stdout.write(jobLines(job))
+        const wider = (r.suggestions ?? []).flatMap((s) => { const line = searchCommand(s.params); return line ? [`  ${line}   # ${s.total} állás\n`] : [] })
+        if (wider.length) process.stdout.write(`Ezeknek van találatuk:\n${wider.join('')}`)
+      } catch (err) {
+        handleError(err)
+      }
+    })
+
+  addSearchOptions(jobs.command('best').description('A saját önéletrajzodhoz leginkább illő állások'))
+    .option('--limit <n>', 'Ennyi állás (1–20, alapért. 10)')
+    .action(async (opts: SearchOpts, cmd: Command) => {
+      const params = searchParams(opts, { key: 'limit', max: 20 })
+      try {
+        const r = await shopClient.jobBoard.best(params)
+        if (getJsonFlag(cmd)) {
+          printJson(r)
+          return
+        }
+        if (!r.items.length) process.stdout.write('Nincs az önéletrajzodhoz illő állás ezekkel a szűrőkkel.\n')
+        for (const { chance, ...job } of r.items) process.stdout.write(jobLines(job, chance))
+        if (r.items.length) process.stdout.write(`\n${CHANCE_NOTE}Részletek: haszno jobs chance <id>\n`)
+      } catch (err) {
+        notServedYet(err)
+      }
+    })
+
+  jobs
+    .command('chance <id>')
+    .description('Mennyire fedi le az önéletrajzod az állást, és mi hiányzik belőle')
+    .action(async (idStr: string, _opts: Record<string, unknown>, cmd: Command) => {
+      const id = Number(idStr.replace(/^#/, ''))
+      if (!Number.isInteger(id) || id <= 0) failCli('Érvénytelen állás-azonosító.\n', 2)
+      try {
+        const r = await shopClient.jobBoard.chance(id)
+        if (getJsonFlag(cmd)) {
+          printJson(r)
+          return
+        }
+        const { chance } = r
+        const list = (title: string, items: string[]) => (items.length ? `\n${title}:\n${items.map((item) => `  - ${said(item)}\n`).join('')}` : '')
+        process.stdout.write(`#${id}: ${chance.score}/100 (${LEVELS[chance.level] ?? chance.level})\n${chance.summary.split('\n').map(said).join('\n')}\n`
+          + list('Megvan', chance.met)
+          + list('Hiányzik az önéletrajzodból', chance.missing.filter((item) => !chance.blockers.includes(item)))
+          + list('Ezen múlhat', chance.blockers)
+          + list('Mit írj át az önéletrajzodban', r.cvTips.map((tip) => `${tip.title}: ${tip.after}`))
+          + `\n${CHANCE_NOTE}`)
+      } catch (err) {
+        notServedYet(err)
+      }
+    })
 
   // ── post ────────────────────────────────────────────────────────────────────
   addJobOptions(

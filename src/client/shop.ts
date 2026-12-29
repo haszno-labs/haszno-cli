@@ -15,6 +15,39 @@ import { CLI_VERSION } from './version.js'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
+export interface BoardJob {
+  id: number
+  title: string
+  company: string
+  location: { text: string | null; countries: string[]; remote: boolean }
+  salary: { min: number | null; max: number | null; currency: string; period: string | null } | null
+  trust: { score: number; level: string; warning: boolean }
+  hasznoUrl: string
+  /** Only in a search with a town; null when the posting's town is not known. */
+  distanceKm?: number | null
+}
+
+export interface BoardJobList {
+  items: BoardJob[]
+  total: number
+  page: number
+  /** How a search with a town was read. */
+  understood?: { q: string | null; place: string; km: number }
+  /** Wider searches that do have results, when this one has none. */
+  suggestions?: Array<{ change: string; params: Record<string, string>; total: number }>
+}
+
+/** How well the CV covers a posting; not the probability of being hired. */
+export interface JobChance {
+  score: number
+  level: string
+  method: string
+  met: string[]
+  missing: string[]
+  blockers: string[]
+  summary: string
+}
+
 export interface ShopAttrDef {
   key: string
   label: string
@@ -606,6 +639,15 @@ export interface ShopHasznoClient {
     /** POST /api/v1/shop/my/moderation/:id/appeal — scope: write; message min 10 chars */
     appeal(id: number, message: string): Promise<ShopModerationAppealResult>
   }
+  /** The job board's external postings, scope: read. */
+  jobBoard: {
+    /** GET /api/v1/shop/agent/jobs */
+    search(params: Record<string, string>): Promise<BoardJobList>
+    /** GET /api/v1/shop/agent/jobs/best — the postings the caller's own CV covers best */
+    best(params: Record<string, string>): Promise<{ hasCv: boolean; considered: number; items: Array<BoardJob & { chance: JobChance }> }>
+    /** GET /api/v1/shop/agent/jobs/:id/chance */
+    chance(id: number): Promise<{ jobId: number; chance: JobChance; cvTips: Array<{ title: string; before?: string; after: string }> }>
+  }
 }
 
 const SORT_MAP: Record<string, string> = {
@@ -616,8 +658,18 @@ const SORT_MAP: Record<string, string> = {
 
 export function createShopClient(opts: HttpOptions): ShopHasznoClient {
   const o = opts
+  const withQuery = (path: string, params: Record<string, string>) => {
+    const qs = new URLSearchParams(params).toString()
+    return qs ? `${path}?${qs}` : path
+  }
 
   return {
+    jobBoard: {
+      search: (params) => get(withQuery('/api/v1/shop/agent/jobs', params), o),
+      best: (params) => get(withQuery('/api/v1/shop/agent/jobs/best', params), o),
+      chance: (id) => get(`/api/v1/shop/agent/jobs/${id}/chance`, o),
+    },
+
     categories: {
       list: async () => {
         const taxonomy = await get<ShopTaxonomy>('/api/v1/shop/taxonomy', o)
