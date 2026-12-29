@@ -200,7 +200,8 @@ export function registerStockCommands(program: Command, opts: HttpOptions): void
   async function scan(storeId: number, open: Count | null): Promise<LeftOut[]> {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig)
     const journal = ScanJournal.open(baseUrl, storeId)
-    const goOn = `haszno stock count ${storeId} --scan`
+    const profile = program.opts().profile ?? process.env.HASZNO_PROFILE
+    const goOn = `haszno${profile ? ' --profile ' + profile : ''} stock count ${storeId} --scan`
     const interrupted = () => {
       const n = journal.waiting
       journal.close(false)

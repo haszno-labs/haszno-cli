@@ -88,15 +88,16 @@ export async function checkForUpdate(
   version: string,
   run: (args: string[], timeout: number) => string,
   getDigest: (version: string) => Promise<string>,
+  component: '@haszno/cli' | '@haszno/mcp' = packageName,
 ) {
-  const latest: unknown = JSON.parse(run(['view', packageName + '@latest', 'version', '--json'], 40_000))
+  const latest: unknown = JSON.parse(run(['view', component + '@latest', 'version', '--json'], 40_000))
   if (!newerStableVersion(version, latest)) return null
   const expected = (await getDigest(latest)).trim()
   if (!/^[a-f0-9]{128}$/.test(expected)) throw new Error('Hiányzik a kézbesített kiadás érvényes SHA-512 ellenőrzőösszege.')
   const stage = mkdtempSync(join(tmpdir(), 'haszno-cli-update-'))
   try {
-    run(['pack', packageName + '@' + latest, '--pack-destination', stage], 60_000)
-    const archive = join(stage, `haszno-cli-${latest}.tgz`)
+    run(['pack', component + '@' + latest, '--pack-destination', stage], 60_000)
+    const archive = join(stage, `haszno-${component.split('/')[1]}-${latest}.tgz`)
     const actual = createHash('sha512').update(readFileSync(archive)).digest('hex')
     if (actual !== expected) throw new Error('A letöltött csomag SHA-512 ellenőrzőösszege eltér a hivatalos kiadástól.')
     run(['install', archive], 90_000)
@@ -106,8 +107,8 @@ export async function checkForUpdate(
   }
 }
 
-async function officialDigest(version: string) {
-  const response = await fetch(`${releaseBase}v${version}/npm-sha512.txt`, { signal: AbortSignal.timeout(15_000) })
+async function officialDigest(version: string, base = releaseBase) {
+  const response = await fetch(`${base}v${version}/npm-sha512.txt`, { signal: AbortSignal.timeout(15_000) })
   if (!response.ok) throw new Error(`A GitHub-kiadás ellenőrzőösszege nem elérhető (HTTP ${response.status}); nincs telepítés.`)
   return response.text()
 }
@@ -117,15 +118,16 @@ function systemctl(...args: string[]) {
 }
 
 // Only an existing sibling npm installation, never a project dependency or a linked checkout.
-export function updateMcp(prefix: string, install: boolean, run: (args: string[], timeout: number) => string) {
+export async function updateMcp(prefix: string, install: boolean, run: (args: string[], timeout: number) => string) {
   const dir = join(prefix, 'lib/node_modules/@haszno/mcp')
   if (!existsSync(dir) || realpathSync(dir) !== dir || statSync(dir).uid !== process.getuid?.()) return null
   const { name, version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   if (name !== '@haszno/mcp' || typeof version !== 'string' || !stableVersion.test(version)) return null
-  const latest = JSON.parse(run(['view', '@haszno/mcp@latest', 'version', '--json'], 40_000))
+  const latest = install
+    ? await checkForUpdate(version, run, v => officialDigest(v, 'https://github.com/haszno-labs/haszno-mcp/releases/download/'), '@haszno/mcp')
+    : JSON.parse(run(['view', '@haszno/mcp@latest', 'version', '--json'], 40_000))
   const available = newerStableVersion(version, latest) ? latest : null
   if (install && available) {
-    run(['install', '@haszno/mcp@' + available], 90_000)
     if (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version !== available) throw new Error('MCP update not confirmed.')
   }
   return { version, available, installed: Boolean(install && available) }
@@ -164,7 +166,7 @@ export function registerUpdateCommands(program: Command) {
         ? await checkForUpdate(version, run, officialDigest)
         : JSON.parse(run(['view', packageName + '@latest', 'version', '--json'], 40_000))
       const available = newerStableVersion(version, latest) ? latest : null
-      const mcp = updateMcp(prefix, Boolean(yes), run)
+      const mcp = await updateMcp(prefix, Boolean(yes), run)
       const skill = updateSkill(Boolean(yes))
       const result = { packageName, version, available, installed: Boolean(yes && available), mcp, skill }
       console.log(JSON.stringify(result, null, program.opts().json ? 0 : 2))

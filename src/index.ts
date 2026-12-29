@@ -116,7 +116,8 @@ process.stdout.on('error', (err: NodeJS.ErrnoException) => {
 
 const profile = argvFlag('--profile') ?? process.env.HASZNO_PROFILE ?? 'default'
 try { selectProfile(profile) } catch (error) { failCli(error, 2) }
-if (profile !== 'default' && (argvFlag('--api-key') || process.env.HASZNO_API_TOKEN || process.env.HASZNO_API_KEY ||
+if (profile !== 'default' && (argvFlag('--admin-token') !== undefined || process.env.HASZNO_ADMIN_TOKEN ||
+    argvFlag('--api-key') !== undefined || process.env.HASZNO_API_TOKEN || process.env.HASZNO_API_KEY ||
     process.env.HASZNO_BASIC || process.env.ARFUTAR_API_KEY || process.env.ARFUTAR_BASIC)) {
   failCli('Named profiles require a saved login. Remove API credential overrides first.', 2)
 }

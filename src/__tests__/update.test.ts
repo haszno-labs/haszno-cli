@@ -5,23 +5,28 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkForUpdate, newerStableVersion, updateMcp, updateUnitFiles } from '../commands/update.js'
 
-it.skipIf(!process.getuid)('updates an installed sibling MCP only after confirmation', () => {
+it.skipIf(!process.getuid)('checks the sibling MCP archive before installation', async () => {
   const prefix = mkdtempSync(join(tmpdir(), 'haszno-test-'))
   const dir = join(prefix, 'lib/node_modules/@haszno/mcp')
   const save = (version: string) => writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@haszno/mcp', version }))
   const run = vi.fn((args: string[]) => {
+    if (args[0] === 'pack') writeFileSync(join(args[3], 'haszno-mcp-0.18.1.tgz'), 'archive')
     if (args[0] === 'install') save('0.18.1')
     return '"0.18.1"'
   })
   try {
-    expect(updateMcp(prefix, true, run)).toBeNull()
+    expect(await updateMcp(prefix, true, run)).toBeNull()
     mkdirSync(dir, { recursive: true })
     save('0.18.0')
-    expect(updateMcp(prefix, false, run)?.installed).toBe(false)
+    expect((await updateMcp(prefix, false, run))?.installed).toBe(false)
     expect(run).toHaveBeenCalledTimes(1)
-    expect(updateMcp(prefix, true, run)?.installed).toBe(true)
-    expect(run).toHaveBeenLastCalledWith(['install', '@haszno/mcp@0.18.1'], 90_000)
-  } finally { rmSync(prefix, { recursive: true, force: true }) }
+    const digest = createHash('sha512').update('archive').digest('hex')
+    const fetcher = vi.fn(async () => new Response(digest))
+    vi.stubGlobal('fetch', fetcher)
+    expect((await updateMcp(prefix, true, run))?.installed).toBe(true)
+    expect(fetcher).toHaveBeenCalledWith('https://github.com/haszno-labs/haszno-mcp/releases/download/v0.18.1/npm-sha512.txt', expect.anything())
+    expect(run).toHaveBeenLastCalledWith(['install', expect.stringContaining('haszno-mcp-0.18.1.tgz')], 90_000)
+  } finally { vi.unstubAllGlobals(); rmSync(prefix, { recursive: true, force: true }) }
 })
 
 describe('automatic CLI updates', () => {

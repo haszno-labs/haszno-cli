@@ -96,6 +96,10 @@ it('keeps dry-run and resume read-only and requires a separate reversed price pl
   await shop('apply ' + id + ' --yes')
   const reverse = { ...preview, undoOf: preview.operationId, operationId: '01234567-1234-4234-8234-123456789abc',
     changes: [{ productId: 7, oldPriceGross: 12, newPriceGross: 10 }] }
+  preview.status = 'expired'
+  await expect(shop('undo ' + id + ' --yes')).rejects.toThrow('conflicts')
+  await expect(shop('resume ' + id)).rejects.toThrow('conflicts')
+  preview.status = 'applied'
   products.previewPrices.mockResolvedValueOnce({ ...reverse, shopId: 2 }).mockResolvedValueOnce(reverse)
   await expect(shop('undo ' + id + ' --yes')).rejects.toThrow('Invalid reversal')
   const next = await shop('undo ' + id + ' --yes')
@@ -182,5 +186,7 @@ it('isolates named profiles from default, legacy and environment credentials', (
   expect(JSON.parse(cli(['--profile=north']).stdout).userName).toBe('haszno/profiles/north')
   expect(JSON.parse(cli(['--profile', 'south']).stdout).authenticated).toBe(false)
   expect(cli(['--profile', 'north'], { HASZNO_API_KEY: 'override' }).status).toBe(2)
+  expect(cli(['--profile', 'north'], { HASZNO_ADMIN_TOKEN: 'override' }).status).toBe(2)
+  expect(cli(['--profile', 'north', '--admin-token=override']).status).toBe(2)
   expect(cli(['--profile', 'north', '--profile', 'south']).status).toBe(2)
 })

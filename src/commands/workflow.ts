@@ -75,7 +75,7 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
     const rollback = load(id, 'undone')
     if (status === 'preview' && Date.parse(expiresAt) <= Date.now()) status = 'expired'
     console.log(terminalJson({ id, kind: plan.kind, status, expiresAt, changes, receipt, rollback,
-      ...(plan.kind === 'prices' && { undoOf: plan.preview.undoOf, skipped: plan.preview.skipped }),
+      ...(plan.kind === 'prices' && { operationId: plan.preview.operationId, undoOf: plan.preview.undoOf, skipped: plan.preview.skipped }),
       ...(plan.kind === 'proposals' && { approval: 'IDs only, not price-locked. Requires --accept-current and --yes.' }),
     }, program.opts().json ? 0 : 2))
   }
@@ -121,13 +121,14 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
       const rollback = load(id, 'undone')
       const status = rollback ? (rollback.rolledBack === applied.applied ? 'undone' : 'undo_incomplete')
         : load(id, 'undoing') ? 'undo_unknown'
-        : applied && plan.kind === 'proposals' && applied.applied !== plan.changes.length ? 'apply_incomplete'
+        : applied && plan.kind === 'proposals' && (!applied.batchId || applied.applied !== plan.changes.length) ? 'apply_incomplete'
         : applied ? 'applied' : load(id, 'applying') ? 'apply_unknown' : 'preview'
       if (verb === 'diff' || dryRun) return show(id, plan, status)
       if (verb === 'resume' || resume) {
         if (plan.kind === 'prices') {
           const live = await client.products.pricePlanStatus(plan.preview.operationId)
           if (!matches(live, plan.preview) || !['preview', 'applied', 'expired'].includes(live.status)) throw new Error('Price plan mismatch.')
+          if (applied && live.status !== 'applied') throw new Error('Price plan status conflicts with local receipt.')
           if (live.status === 'applied' && !applied) {
             try { save(id, 'reconciled', true) } catch (error) {
               if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
@@ -141,9 +142,13 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
       if (verb === 'undo' && plan.kind === 'prices') {
         if (status !== 'applied') throw new Error('Only applied prices can be reversed. Check resume first.')
         const source = plan.preview
+        const live = await client.products.pricePlanStatus(source.operationId)
+        if (live.status !== 'applied' || !matches(live, source)) throw new Error('Price plan status conflicts with local receipt.')
         const reversal = await client.products.previewPrices({ undoOf: source.operationId })
         priceOperationId(reversal.operationId)
+        const covered = [...reversal.changes, ...(reversal.skipped ?? [])].map(c => c.productId)
         if (reversal.status !== 'preview' || reversal.shopId !== source.shopId || reversal.undoOf !== source.operationId ||
+            covered.length !== source.changes.length || !source.changes.every(c => covered.includes(c.productId)) ||
             reversal.operationId === source.operationId || !(Date.parse(reversal.expiresAt) > Date.now()) ||
             !Array.isArray(reversal.changes) || new Set(reversal.changes.map(c => c.productId)).size !== reversal.changes.length ||
             !reversal.changes.every(c => source.changes.some(p => p.productId === c.productId &&
@@ -193,7 +198,7 @@ export function registerWorkflow(program: Command, client: HasznoClient, connect
           throw new Error('Approval returned but local storage failed. Do not retry.')
         }
         if (result.applied !== ids.length) throw new Error('Incomplete approval. Check resume for the batch receipt.')
-        if (!result.batchId?.trim()) process.stderr.write('No rollback batch returned. Undo unavailable.\n')
+        if (!result.batchId?.trim()) throw new Error('Approval recorded without rollback ID. Undo unavailable; do not retry.')
       }
       show(id, plan, 'applied')
     })

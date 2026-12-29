@@ -8,13 +8,13 @@ import { join } from 'node:path'
 import { terminalJson } from '../client/text.js'
 import { DAILY_LIMIT_CODES, HasznoApiError, NetworkError } from '../client/error.js'
 import { mcpJson } from '../client/mcp-json.js'
-import { sanitize, truncate } from '../tui/screen.js'
+import { sanitize } from '../tui/screen.js'
 import { todayLines } from './today.js'
 
 export function registerOperations(program: Command, client: HasznoClient, opts: HttpOptions, profile: string) {
   const shop = isShopToken(resolveConnection(opts).apiKey)
   const json = () => Boolean(program.opts().json)
-  const line = (s: string) => console.log(truncate(sanitize(s), process.stdout.columns || 120))
+  const line = (s: string) => console.log(sanitize(s))
   const profiles = program.command('profiles').alias('profile').description('Saved logins: use --profile NAME login to create one')
   function list() {
     const names = existsSync(profilesDir) ? readdirSync(profilesDir, { withFileTypes: true })

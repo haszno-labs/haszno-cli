@@ -11,6 +11,7 @@
  * - Dots reach nested values and lists: `current.marginPct`, `items.sku`.
  */
 import { terminalJson } from './text.js'
+import { sanitize } from '../tui/screen.js'
 
 type Json = Record<string, unknown>
 
@@ -82,7 +83,7 @@ export function filterOutput(text: string, fields: string[], warn: (message: str
   let data: unknown
   try { data = JSON.parse(text) } catch { return text }
   const { value, missing, available } = fields.length ? pickFields(data, fields) : { value: data, missing: [], available: [] }
-  if (missing.length) warn(`Figyelmeztetés: nincs ilyen mező a válaszban: ${missing.join(', ')}. Elérhető mezők: ${available.join(', ')}\n`)
+  if (missing.length) warn(sanitize(`Figyelmeztetés: nincs ilyen mező a válaszban: ${missing.join(', ')}. Elérhető mezők: ${available.join(', ')}`) + '\n')
   return terminalJson(value, !compact && text.trim().includes('\n') ? 2 : 0) + (text.endsWith('\n') ? '\n' : '')
 }
 
