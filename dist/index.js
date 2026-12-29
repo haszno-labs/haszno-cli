@@ -817,6 +817,7 @@ function createLegacyClient(opts, signedOut) {
 // src/commands/operations.ts
 import { existsSync, readdirSync } from "fs";
 import { setTimeout as sleep2 } from "timers/promises";
+import { createInterface } from "readline";
 import { join } from "path";
 
 // src/client/text.ts
@@ -1186,7 +1187,7 @@ function registerOperations(program2, client2, opts, profile2) {
   }
   profiles.action(list2);
   profiles.command("list").action(list2);
-  program2.command("status").alias("dashboard").description("Shop priorities or account statistics (read only)").action(async () => {
+  async function status() {
     if (shop) {
       const data = await mcpJson("haszno_today", {}, { ...opts, timeoutMs: 12e4 });
       if (json()) console.log(terminalJson(data));
@@ -1196,11 +1197,34 @@ function registerOperations(program2, client2, opts, profile2) {
       if (json()) console.log(terminalJson(data));
       else for (const [name, value] of Object.entries(data)) line(name + ": " + value);
     }
+  }
+  program2.command("status").description("Shop priorities or account statistics (read only)").action(status);
+  program2.command("dashboard").description("Shop dashboard: refresh on Enter, q to quit").action(async () => {
+    await status();
+    if (json() || !process.stdin.isTTY || !process.stdout.isTTY) return;
+    const ui = createInterface({ input: process.stdin, output: process.stdout });
+    ui.setPrompt("Enter: friss\xEDt\xE9s \xB7 q: kil\xE9p\xE9s > ");
+    try {
+      ui.prompt();
+      for await (const input of ui) {
+        if (input.trim().toLowerCase() === "q") break;
+        if (!input.trim()) await status();
+        ui.prompt();
+      }
+    } finally {
+      ui.close();
+    }
+  });
+  program2.command("diagnose <area>").description("Check checkout readiness in the saved webshop draft, without a test payment").option("--slug <slug>", "Webshop slug").action(async (area, { slug }) => {
+    if (area !== "checkout" || !shop) throw new Error("Use diagnose checkout with a shop token.");
+    const health = await mcpJson("haszno_webshop_health", { slug, outside: false }, opts);
+    if (health?.readiness == null) throw new Error("Checkout readiness unavailable.");
+    console.log(terminalJson({ readiness: health.readiness, livePaymentTested: false }, json() ? 0 : 2));
   });
   program2.command("logs").description("Recent shop actions or account rule runs (read only)").option("--follow", "Poll every 30 seconds; Ctrl-C to stop").action(async ({ follow }) => {
     let seen = /* @__PURE__ */ new Set();
     async function poll() {
-      const rows3 = shop ? (await client2.manager.listActions({ limit: 50 })).map(({ id, status, createdAt }) => ({ id, status, at: createdAt })) : (await client2.rules.listRuns({ limit: 50 })).map(({ id, at, summary }) => ({ id, at, summary }));
+      const rows3 = shop ? (await client2.manager.listActions({ limit: 50 })).map(({ id, status: status2, createdAt }) => ({ id, status: status2, at: createdAt })) : (await client2.rules.listRuns({ limit: 50 })).map(({ id, at, summary }) => ({ id, at, summary }));
       const next = /* @__PURE__ */ new Set();
       for (const row of rows3.reverse()) {
         const key = terminalJson(row);
@@ -1550,7 +1574,7 @@ function registerProductsCommands(program2, client2) {
 
 // src/commands/workflow.ts
 function matches(a, b) {
-  return a.operationId === b.operationId && a.shopId === b.shopId && a.expiresAt === b.expiresAt && isDeepStrictEqual(a.changes, b.changes);
+  return a.operationId === b.operationId && a.shopId === b.shopId && a.expiresAt === b.expiresAt && a.undoOf === b.undoOf && isDeepStrictEqual(a.changes, b.changes);
 }
 function snapshot(ids2, rows3) {
   return ids2.map((proposalId) => {
@@ -1620,6 +1644,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
       changes,
       receipt,
       rollback,
+      ...plan.kind === "prices" && { undoOf: plan.preview.undoOf, skipped: plan.preview.skipped },
       ...plan.kind === "proposals" && { approval: "IDs only, not price-locked. Requires --accept-current and --yes." }
     }, program2.opts().json ? 0 : 2));
   }
@@ -1646,18 +1671,18 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
       diff: "Show the saved preview",
       resume: "Read status without replaying a write",
       apply: "Apply a price preview or approve proposal IDs once",
-      undo: "Roll back a confirmed proposal batch once"
+      undo: "Prepare a price reversal or roll back a proposal batch"
     }[verb]);
-    if (verb === "apply" || verb === "undo") cmd.option("--yes", "Confirm this plan ID");
+    if (verb === "apply" || verb === "undo") cmd.option("--yes", "Confirm this plan ID").option("--dry-run", "Show the local plan only; never submit a change").option("--resume", "Check status instead of sending a change");
     if (verb === "apply") cmd.option("--accept-current", "Approve proposal IDs at server decision time; prices are not locked");
-    cmd.action(async (id, { yes, acceptCurrent }) => {
+    cmd.action(async (id, { yes, acceptCurrent, dryRun, resume }) => {
       const plan = load(id, "json");
       if (!plan) throw new Error("Plan not found in this profile and connection.");
       const applied = load(id, "applied") || plan.kind === "prices" && load(id, "reconciled");
       const rollback = load(id, "undone");
       const status = rollback ? rollback.rolledBack === applied.applied ? "undone" : "undo_incomplete" : load(id, "undoing") ? "undo_unknown" : applied && plan.kind === "proposals" && applied.applied !== plan.changes.length ? "apply_incomplete" : applied ? "applied" : load(id, "applying") ? "apply_unknown" : "preview";
-      if (verb === "diff") return show3(id, plan, status);
-      if (verb === "resume") {
+      if (verb === "diff" || dryRun) return show3(id, plan, status);
+      if (verb === "resume" || resume) {
         if (plan.kind === "prices") {
           const live = await client2.products.pricePlanStatus(plan.preview.operationId);
           if (!matches(live, plan.preview) || !["preview", "applied", "expired"].includes(live.status)) throw new Error("Price plan mismatch.");
@@ -1673,6 +1698,18 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
         return show3(id, plan, status);
       }
       if (!yes) throw new Error("Review with diff first, then confirm with --yes.");
+      if (verb === "undo" && plan.kind === "prices") {
+        if (status !== "applied") throw new Error("Only applied prices can be reversed. Check resume first.");
+        const source = plan.preview;
+        const reversal = await client2.products.previewPrices({ undoOf: source.operationId });
+        priceOperationId(reversal.operationId);
+        if (reversal.status !== "preview" || reversal.shopId !== source.shopId || reversal.undoOf !== source.operationId || reversal.operationId === source.operationId || !(Date.parse(reversal.expiresAt) > Date.now()) || !Array.isArray(reversal.changes) || new Set(reversal.changes.map((c) => c.productId)).size !== reversal.changes.length || !reversal.changes.every((c) => source.changes.some((p) => p.productId === c.productId && p.newPriceGross === c.oldPriceGross && p.oldPriceGross === c.newPriceGross))) throw new Error("Invalid reversal preview.");
+        if (!reversal.changes.length) return console.log(terminalJson({ status: "nothing_to_reverse", skipped: reversal.skipped }));
+        const next = randomUUID2();
+        const undo = { kind: "prices", preview: reversal };
+        save(next, "json", undo);
+        return show3(next, undo, "preview");
+      }
       if (verb === "undo") {
         if (plan.kind !== "proposals" || !["applied", "apply_incomplete"].includes(status) || !(applied.applied > 0) || typeof applied.batchId !== "string" || !applied.batchId.trim()) {
           throw new Error("Only a confirmed proposal batch supports undo.");
@@ -2711,8 +2748,8 @@ Rendel\xE9s #${o.id}`);
 }
 async function interactiveConfirm(question) {
   if (!process.stdin.isTTY) return false;
-  const { createInterface: createInterface9 } = await import("readline");
-  const rl = createInterface9({ input: process.stdin, output: process.stdout });
+  const { createInterface: createInterface10 } = await import("readline");
+  const rl = createInterface10({ input: process.stdin, output: process.stdout });
   return new Promise((resolve4) => {
     rl.question(`${question} [i/n] `, (answer2) => {
       rl.close();
@@ -4334,7 +4371,7 @@ A rendel\xE9s a haszno pack els\u0151 oszlop\xE1nak azonos\xEDt\xF3ja (ID), nem 
 import { randomUUID as randomUUID4 } from "crypto";
 import { once } from "events";
 import { readFileSync as readFileSync7, statSync as statSync2 } from "fs";
-import { createInterface } from "readline";
+import { createInterface as createInterface2 } from "readline";
 
 // src/client/scan-journal.ts
 import { appendFileSync, mkdirSync as mkdirSync4, readFileSync as readFileSync6, renameSync, rmSync as rmSync2, statSync, writeFileSync as writeFileSync4 } from "fs";
@@ -4705,7 +4742,7 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
       if (open?.items.length) say(`Megkezdett lelt\xE1r: ${open.items.length} t\xE9tel van benne, a beolvas\xE1sok ezekhez ad\xF3dnak hozz\xE1. Ha el\xF6lr\u0151l kezden\xE9d, el\u0151bb dobd el itt: ${PAGE4}`);
       if (journal.waiting) say(`${journal.waiting} beolvas\xE1s megmaradt a legut\xF3bbi alkalomr\xF3l, most ezek is felmennek.`);
       say(`Olvasd be a vonalk\xF3dokat: minden beolvas\xE1s egy darab. V\xE9ge: Ctrl+D (Windowson Ctrl+Z, Enter). ${NOT_PACKED}`);
-      const input = createInterface({ input: process.stdin });
+      const input = createInterface2({ input: process.stdin });
       const closed = once(input, "close");
       let failed;
       input.on("line", (line) => {
@@ -5367,7 +5404,7 @@ function registerGoogleCommands(program2, httpOpts) {
 
 // src/commands/feeds.ts
 import { readFile } from "fs/promises";
-import { createInterface as createInterface3 } from "readline";
+import { createInterface as createInterface4 } from "readline";
 import { InvalidArgumentError as InvalidArgumentError2 } from "commander";
 function getJson(cmd) {
   return Boolean(cmd.optsWithGlobals().json);
@@ -5388,7 +5425,7 @@ async function readContent(filePath) {
   return Buffer.concat(chunks).toString("utf-8");
 }
 async function askConfirm2(question) {
-  const rl = createInterface3({ input: process.stdin, output: process.stdout });
+  const rl = createInterface4({ input: process.stdin, output: process.stdout });
   return new Promise((resolve4) => {
     rl.question(`${question} [y/N] `, (ans) => {
       rl.close();
@@ -5604,7 +5641,7 @@ function registerFeedsCommands(program2, client2) {
 // src/commands/account.ts
 import { chmodSync as chmodSync3, existsSync as existsSync3, writeFileSync as writeFileSync6, mkdirSync as mkdirSync6 } from "fs";
 import { dirname as dirname6 } from "path";
-import { createInterface as createInterface4 } from "readline";
+import { createInterface as createInterface5 } from "readline";
 
 // src/client/shop.ts
 import { readFileSync as readFileSync8 } from "fs";
@@ -6358,7 +6395,7 @@ function handleError2(err) {
 }
 async function askConfirm3(message) {
   if (!process.stdin.isTTY) return false;
-  const rl = createInterface4({ input: process.stdin, output: process.stderr });
+  const rl = createInterface5({ input: process.stdin, output: process.stderr });
   return new Promise((resolve4) => {
     rl.question(`${message} [y/N] `, (ans) => {
       rl.close();
@@ -6367,7 +6404,7 @@ async function askConfirm3(message) {
   });
 }
 async function askInput(message, output = process.stdout) {
-  const rl = createInterface4({ input: process.stdin, output });
+  const rl = createInterface5({ input: process.stdin, output });
   return new Promise((resolve4) => {
     rl.question(message, (ans) => {
       rl.close();
@@ -6377,7 +6414,7 @@ async function askInput(message, output = process.stdout) {
 }
 async function readPasswordNoEcho(prompt) {
   if (!process.stdin.isTTY) {
-    const rl = createInterface4({ input: process.stdin });
+    const rl = createInterface5({ input: process.stdin });
     return new Promise((resolve4) => {
       rl.once("line", (line) => {
         resolve4(line.trim());
@@ -8105,7 +8142,7 @@ function registerActionsCommands(program2, client2) {
 }
 
 // src/commands/shop.ts
-import { createInterface as createInterface5 } from "readline";
+import { createInterface as createInterface6 } from "readline";
 import { readFileSync as readFileSync11, readdirSync as readdirSync2, statSync as statSync5 } from "fs";
 import { join as join7, extname } from "path";
 function getJsonFlag2(cmd) {
@@ -8191,7 +8228,7 @@ function printReservation(r) {
 }
 async function askConfirm4(message) {
   if (!process.stdin.isTTY) return false;
-  const rl = createInterface5({ input: process.stdin, output: process.stderr });
+  const rl = createInterface6({ input: process.stdin, output: process.stderr });
   return new Promise((resolve4) => {
     rl.question(`${message} [y/N] `, (ans) => {
       rl.close();
@@ -9481,7 +9518,7 @@ K\xE9sz. Feladva: ${posted}/${rows3.length} hirdet\xE9s.
 }
 
 // src/commands/jobs.ts
-import { createInterface as createInterface6 } from "readline";
+import { createInterface as createInterface7 } from "readline";
 var CATEGORY = "szolgaltatas";
 var SUBCATEGORY = "allas";
 var AD_URL = "https://haszno.com/hirdetes/";
@@ -9542,7 +9579,7 @@ function getJsonFlag3(cmd) {
   }
 }
 async function askConfirm5(message) {
-  const rl = createInterface6({ input: process.stdin, output: process.stderr });
+  const rl = createInterface7({ input: process.stdin, output: process.stderr });
   return new Promise((resolve4) => {
     rl.question(`${message} [y/N] `, (ans) => {
       rl.close();
@@ -11699,7 +11736,7 @@ import { dirname as dirname7, join as join9 } from "path";
 
 // src/bridge/acp.ts
 import { spawn as spawn2 } from "child_process";
-import { createInterface as createInterface7 } from "readline";
+import { createInterface as createInterface8 } from "readline";
 function spawnTransport(command, args, env) {
   const child = spawn2(command, args, {
     stdio: ["pipe", "pipe", "ignore"],
@@ -11722,7 +11759,7 @@ function spawnTransport(command, args, env) {
       if (!closed) child.stdin?.write(line + "\n");
     },
     onLine: (cb) => {
-      if (child.stdout) createInterface7({ input: child.stdout }).on("line", cb);
+      if (child.stdout) createInterface8({ input: child.stdout }).on("line", cb);
     },
     onClose: (cb) => {
       closeCbs.push(cb);
@@ -15136,7 +15173,7 @@ function registerSupplierCommands(program2, http) {
 // src/commands/update.ts
 import { execFileSync as execFileSync2 } from "child_process";
 import { createHash as createHash2 } from "crypto";
-import { constants, accessSync, mkdirSync as mkdirSync11, mkdtempSync, readFileSync as readFileSync21, realpathSync as realpathSync3, renameSync as renameSync3, rmSync as rmSync3, statSync as statSync7, writeFileSync as writeFileSync14 } from "fs";
+import { constants, accessSync, existsSync as existsSync6, mkdirSync as mkdirSync11, mkdtempSync, readFileSync as readFileSync21, realpathSync as realpathSync3, renameSync as renameSync3, rmSync as rmSync3, statSync as statSync7, writeFileSync as writeFileSync14 } from "fs";
 import { homedir as homedir4, tmpdir } from "os";
 import { dirname as dirname9, isAbsolute as isAbsolute2, join as join12 } from "path";
 var packageName = "@haszno/cli";
@@ -15253,14 +15290,52 @@ async function officialDigest(version) {
 function systemctl(...args) {
   execFileSync2("systemctl", ["--user", ...args], { timeout: 15e3, stdio: "inherit" });
 }
+function updateMcp(prefix, install, run2) {
+  const dir = join12(prefix, "lib/node_modules/@haszno/mcp");
+  if (!existsSync6(dir) || realpathSync3(dir) !== dir || statSync7(dir).uid !== process.getuid?.()) return null;
+  const { name, version } = JSON.parse(readFileSync21(join12(dir, "package.json"), "utf8"));
+  if (name !== "@haszno/mcp" || typeof version !== "string" || !stableVersion.test(version)) return null;
+  const latest = JSON.parse(run2(["view", "@haszno/mcp@latest", "version", "--json"], 4e4));
+  const available = newerStableVersion(version, latest) ? latest : null;
+  if (install && available) {
+    run2(["install", "@haszno/mcp@" + available], 9e4);
+    if (JSON.parse(readFileSync21(join12(dir, "package.json"), "utf8")).version !== available) throw new Error("MCP update not confirmed.");
+  }
+  return { version, available, installed: Boolean(install && available) };
+}
+function updateSkill(install) {
+  const link = join12(homedir4(), ".claude/skills/haszno");
+  if (!existsSync6(link)) return null;
+  const dir = realpathSync3(link);
+  if (dirname9(dir) !== join12(homedir4(), ".haszno/skill/versions") || statSync7(dir).uid !== process.getuid?.()) return null;
+  const record = JSON.parse(readFileSync21(join12(dir, ".haszno-release.json"), "utf8"));
+  const updater = join12(dir, "update/update.mjs");
+  if (realpathSync3(updater) !== updater || statSync7(updater).uid !== process.getuid?.() || createHash2("sha256").update(readFileSync21(updater)).digest("hex") !== record.files?.["update/update.mjs"]) {
+    throw new Error("The standalone skill updater was modified.");
+  }
+  const run2 = (action) => execFileSync2(process.execPath, [updater, action], {
+    cwd: homedir4(),
+    env: { HOME: homedir4(), PATH: "/usr/bin:/bin" },
+    timeout: 9e4,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  const before = JSON.parse(run2("status"));
+  if (install) run2("now");
+  const version = install ? JSON.parse(run2("status")).version : before.version;
+  return { version, installed: before.version !== version, waiting: before.waiting };
+}
 function registerUpdateCommands(program2) {
-  const update = program2.command("update").description("Manage background Haszno CLI updates (Linux with systemd)").option("--all", "Check all CLI-managed packages (currently @haszno/cli only)").option("--yes", "Install the verified compatible update").action(async ({ all, yes }) => {
+  const update = program2.command("update").description("Manage background Haszno CLI updates (Linux with systemd)").option("--all", "Check the CLI, sibling global MCP and installer-managed skill").option("--yes", "Install the verified compatible update").action(async ({ all, yes }) => {
     if (!all) return update.help();
     const { prefix, version } = installedCli();
     const run2 = (args, timeout) => runNpm(prefix, args, timeout);
     const latest = yes ? await checkForUpdate(version, run2, officialDigest) : JSON.parse(run2(["view", packageName + "@latest", "version", "--json"], 4e4));
     const available = newerStableVersion(version, latest) ? latest : null;
-    console.log(program2.opts().json ? JSON.stringify({ packageName, version, available, installed: Boolean(yes && available) }) : `${packageName} ${version}: ${available ? (yes ? "installed " : "available ") + available : "no compatible update"}`);
+    const mcp = updateMcp(prefix, Boolean(yes), run2);
+    const skill = updateSkill(Boolean(yes));
+    const result = { packageName, version, available, installed: Boolean(yes && available), mcp, skill };
+    console.log(JSON.stringify(result, null, program2.opts().json ? 0 : 2));
   });
   update.command("enable").description("Enable automatic stable updates").action(() => {
     const { cli } = installedCli();
@@ -15662,23 +15737,23 @@ var LOGIN_HINT = "A Higgsfield CLI nincs bejelentkezve. Futtasd: higgsfield auth
 var NO_CREDITS = "A Higgsfield-fi\xF3kodban nincs kredit (0). A vide\xF3gener\xE1l\xE1shoz Higgsfield-el\u0151fizet\xE9s kell: https://higgsfield.ai";
 var MissingBinaryError = class extends Error {
 };
-function resolveWindowsHiggsfield(env, existsSync9) {
+function resolveWindowsHiggsfield(env, existsSync10) {
   const allowCmdShim = (env.PATHEXT ?? ".CMD").split(";").some((ext) => ext.trim().toLowerCase() === ".cmd");
   for (const dir of (env.PATH ?? env.Path ?? "").split(";")) {
     const value = dir.trim().replace(/^"(.*)"$/, "$1");
     if (!value) continue;
     const prefix = path.win32.resolve(value);
     const shim = path.win32.join(prefix, "higgsfield");
-    if (existsSync9(`${shim}.exe`)) return { exe: `${shim}.exe` };
-    if (!existsSync9(shim) && !(allowCmdShim && existsSync9(`${shim}.cmd`))) continue;
+    if (existsSync10(`${shim}.exe`)) return { exe: `${shim}.exe` };
+    if (!existsSync10(shim) && !(allowCmdShim && existsSync10(`${shim}.cmd`))) continue;
     const entry = path.win32.join(prefix, "node_modules", "@higgsfield", "cli", "bin", "higgsfield.js");
-    if (existsSync9(entry)) return { entry };
+    if (existsSync10(entry)) return { entry };
   }
   return void 0;
 }
-function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync9 = fs.existsSync } = {}) {
+function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync10 = fs.existsSync } = {}) {
   return async (args, opts = {}) => {
-    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync9) : void 0;
+    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync10) : void 0;
     const entry = win?.entry;
     if (platform === "win32" && !win) {
       throw new PrereqError("A Higgsfield CLI Windows-ind\xEDt\xF3f\xE1jlja (higgsfield.js) nem tal\xE1lhat\xF3. Ellen\u0151rizd a PATH be\xE1ll\xEDt\xE1s\xE1t, vagy telep\xEDtsd \xFAjra: npm i -g @higgsfield/cli");
@@ -15911,7 +15986,7 @@ function registerVideoCommands(program2, http, depsOverride) {
 // src/commands/media.ts
 import { mkdirSync as mkdirSync13, writeFileSync as writeFileSync16 } from "fs";
 import { join as join15 } from "path";
-import { createInterface as createInterface8 } from "readline/promises";
+import { createInterface as createInterface9 } from "readline/promises";
 import { InvalidArgumentError as InvalidArgumentError5, Option as Option8 } from "commander";
 var MODELS = ["marketing-image", "soul-2", "seedance-2.5", "kling-4.5", "muse-video-2", "video-swap"];
 var ASPECTS2 = ["1:1", "9:16", "4:3", "3:4", "16:9"];
@@ -15922,7 +15997,7 @@ var defaults = {
   fetchFn: (...args) => fetch(...args),
   async confirm(question) {
     if (!process.stdin.isTTY) return false;
-    const rl = createInterface8({ input: process.stdin, output: process.stderr });
+    const rl = createInterface9({ input: process.stdin, output: process.stderr });
     try {
       return /^(i|igen|y|yes)$/i.test((await rl.question(question)).trim());
     } finally {
@@ -16636,7 +16711,7 @@ function registerDocsCommands(program2, { fetch: fetchFn, cacheDir = defaultDocs
 
 // src/commands/mailer.ts
 import { randomUUID as randomUUID7 } from "crypto";
-import { existsSync as existsSync7, readFileSync as readFileSync26, writeFileSync as writeFileSync18 } from "fs";
+import { existsSync as existsSync8, readFileSync as readFileSync26, writeFileSync as writeFileSync18 } from "fs";
 import { Option as Option11 } from "commander";
 
 // src/client/mailer.ts
@@ -16948,7 +17023,7 @@ function registerMailerCommands(program2, opts) {
     assertSecureUrl(url);
     if (o.write !== void 0) {
       try {
-        writeFileSync18(o.write, withBaseUrl(existsSync7(o.write) ? readFileSync26(o.write, "utf8") : "", url), { mode: 384 });
+        writeFileSync18(o.write, withBaseUrl(existsSync8(o.write) ? readFileSync26(o.write, "utf8") : "", url), { mode: 384 });
       } catch {
         failCli(`Nem \xEDrhat\xF3: ${o.write}`, 1, { json });
       }
@@ -17291,7 +17366,7 @@ function registerDataCommands(program2, httpOpts, stdin = readStdin2) {
 
 // src/commands/init.ts
 import { spawn as spawn5 } from "child_process";
-import { existsSync as existsSync8 } from "fs";
+import { existsSync as existsSync9 } from "fs";
 import { homedir as homedir7 } from "os";
 import { join as join17 } from "path";
 var SKILL_REF = "v0.3.0";
@@ -17374,7 +17449,7 @@ A token a konfigur\xE1ci\xF3s f\xE1jlba ker\xFCl; megl\xE9v\u0151 f\xE1jlr\xF3l 
       const skillDir = join17(env["CLAUDE_SKILL_DIR"] || join17(home, ".claude", "skills"), "haszno");
       const step = { target: "skill", status: "skipped", path: skillDir };
       steps.push(step);
-      if (existsSync8(skillDir)) step.status = "exists";
+      if (existsSync9(skillDir)) step.status = "exists";
       else {
         pending.push({
           step,
