@@ -1574,7 +1574,7 @@ function registerProductsCommands(program2, client2) {
 
 // src/commands/workflow.ts
 function matches(a, b) {
-  return a.operationId === b.operationId && a.shopId === b.shopId && a.expiresAt === b.expiresAt && a.undoOf === b.undoOf && isDeepStrictEqual(a.changes, b.changes);
+  return a.operationId === b.operationId && a.shopId === b.shopId && a.expiresAt === b.expiresAt && a.undoOf === b.undoOf && isDeepStrictEqual(a.changes, b.changes) && isDeepStrictEqual(a.skipped, b.skipped);
 }
 function snapshot(ids2, rows3) {
   return ids2.map((proposalId) => {
@@ -1614,12 +1614,12 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
         }
       }
     } catch (error) {
-      if (linked && (suffix === "applying" || suffix === "undoing")) unlinkSync(file(id, suffix));
+      if (linked && ["applying", "recovering", "undoing"].includes(suffix)) unlinkSync(file(id, suffix));
       throw error;
     }
   }
   async function mutate(id, marker, send2) {
-    save(id, marker, true);
+    save(id, marker, { pid: process.pid });
     try {
       return await send2();
     } catch (error) {
@@ -1682,7 +1682,8 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
     }[verb]);
     if (verb === "apply" || verb === "undo") cmd.option("--yes", "Confirm this plan ID").option("--dry-run", "Show the local plan only; never submit a change").option("--resume", "Check status instead of sending a change");
     if (verb === "apply") cmd.option("--accept-current", "Approve proposal IDs at server decision time; prices are not locked");
-    cmd.action(async (id, { yes, acceptCurrent, dryRun, resume }) => {
+    if (verb === "apply") cmd.option("--recover", "Recover an interrupted, still pending price plan once");
+    cmd.action(async (id, { yes, acceptCurrent, dryRun, resume, recover }) => {
       const plan = load(id, "json");
       if (!plan) throw new Error("Plan not found in this profile and connection.");
       const applied = load(id, "applied") || plan.kind === "prices" && load(id, "reconciled");
@@ -1739,11 +1740,23 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
         console.log(terminalJson({ rolledBack: result.rolledBack }));
         return;
       }
-      if (status !== "preview") throw new Error("Already attempted. Check with resume; do not replay.");
+      if (recover) {
+        if (plan.kind !== "prices" || status !== "apply_unknown" || load(id, "recovering")) {
+          throw new Error("Recovery requires an interrupted price plan. Check resume.");
+        }
+        const pid = load(id, "applying")?.pid;
+        if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Cannot verify previous process.");
+        try {
+          process.kill(pid, 0);
+          throw new Error("Previous process is still active.");
+        } catch (error) {
+          if (error.code !== "ESRCH") throw error;
+        }
+      } else if (status !== "preview") throw new Error("Already attempted. Check with resume; do not replay.");
       if (plan.kind === "prices") {
         const live = await client2.products.pricePlanStatus(plan.preview.operationId);
         if (live.status !== "preview" || !(Date.parse(live.expiresAt) > Date.now()) || !matches(live, plan.preview)) throw new Error("Expired or changed price plan.");
-        const result = await mutate(id, "applying", () => client2.products.applyPricePlan(live.operationId));
+        const result = await mutate(id, recover ? "recovering" : "applying", () => client2.products.applyPricePlan(live.operationId));
         if (result.status !== "applied" || !matches(result, live)) throw new Error("Apply not confirmed. Check resume.");
         try {
           save(id, "applied", true);
@@ -1757,7 +1770,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
         const live = snapshot(ids2, await client2.proposals.list({ status: "pending" }));
         if (!isDeepStrictEqual(live, plan.changes) || !(plan.expiresAt > Date.now())) throw new Error("Proposals changed or expired. Create a new plan.");
         const result = await mutate(id, "applying", () => client2.proposals.approve({ ids: ids2 }));
-        if (!Number.isSafeInteger(result.applied) || result.applied < 0 || result.applied > ids2.length || result.batchId !== null && (typeof result.batchId !== "string" || !result.batchId.trim())) {
+        if (!Number.isSafeInteger(result.applied) || result.applied < 0 || result.applied > ids2.length || result.batchId != null && (typeof result.batchId !== "string" || !result.batchId.trim())) {
           throw new Error("Invalid approval receipt. Inspect proposals before proceeding.");
         }
         const receipt = { batchId: result.batchId, applied: result.applied };
@@ -4406,7 +4419,7 @@ var alive = (pid) => {
   }
 };
 var ScanJournal = class _ScanJournal {
-  constructor(file, lock) {
+  constructor(file, lock, inspectOnly = false) {
     this.file = file;
     this.lock = lock;
     let text = "";
@@ -4418,10 +4431,11 @@ var ScanJournal = class _ScanJournal {
     for (const line of text.split("\n")) {
       try {
         if (line) this.apply(JSON.parse(line));
-      } catch {
+      } catch (error) {
+        if (inspectOnly) throw error;
       }
     }
-    if (text && !text.endsWith("\n")) appendFileSync(file, "\n");
+    if (!inspectOnly && text && !text.endsWith("\n")) appendFileSync(file, "\n");
   }
   file;
   lock;
@@ -4466,7 +4480,15 @@ var ScanJournal = class _ScanJournal {
           if (entry.isDirectory()) dirs.push(join5(profilesDir, entry.name));
         }
       }
-      if (dirs.some((dir) => join5(dir, name) !== file && existsSync2(join5(dir, name)))) {
+      if (dirs.some((dir) => {
+        const other = join5(dir, name);
+        if (other === file || !existsSync2(other)) return false;
+        try {
+          return new _ScanJournal(other, lock, true).waiting > 0;
+        } catch {
+          return true;
+        }
+      })) {
         throw new CodedError("Egy m\xE1sik profilban f\xE9lbemaradt a beolvas\xE1s. El\u0151bb ott fejezd be a --scan paranccsal.", "scan_pending");
       }
       return new _ScanJournal(file, lock);
@@ -4908,113 +4930,121 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
       if (fromFile.counted.size > MAX_ROWS) refuse(`Egy lelt\xE1rban legfeljebb ${MAX_ROWS} t\xE9tel lehet, a f\xE1jlban ${fromFile.counted.size} k\xF3d van. Bontsd t\xF6bb r\xE9szre, \xE9s mentsd \u0151ket egym\xE1s ut\xE1n.`);
     }
     requireLogin(opts, json);
-    const command = countCommand(storeId);
-    let things;
-    const onlyFile = (items, mine, sent) => {
-      const { foreign: foreign2, other, gone } = notOfFile(items, mine);
-      const changed = sent ? [...other, ...gone] : [];
-      const where = sent ? "A f\xE1jl sz\xE1mai m\xE1r a megkezdett lelt\xE1rban vannak." : "A f\xE1jl sz\xE1mai sem ker\xFCltek a lelt\xE1rba.";
-      if (!foreign2.length && !changed.length) return;
-      throw new Stopped(
-        new CodedError(foreign2.length ? `Nem \xEDrtunk semmit a boltba: a megkezdett lelt\xE1rban ${foreign2.length} olyan t\xE9tel is van, amely nincs a f\xE1jlban: ${names2(foreign2)}. ${where}` : `Nem \xEDrtunk semmit a boltba: a lelt\xE1rban k\xF6zben \xE1t\xEDrt\xE1k vagy kivett\xE9k ezt: ${names2(changed)}. ${where}`, "other_rows"),
-        `Az eg\xE9szet \xEDgy n\xE9zheted \xE1t: ${command}. Ha rendben van, az ott ki\xEDrt paranccsal (--yes --list-version \u2026) mentsd. Ha nem kell, dobd el: ${PAGE4}`
-      );
-    };
-    const columnLines = () => fromFile?.columns ? [`A f\xE1jlb\xF3l: a k\xF3d a(z) \u201E${clean(fromFile.columns.code)}\u201D, a megsz\xE1molt darab a(z) \u201E${clean(fromFile.columns.pieces)}\u201D oszlop.`] : [];
-    let left = [];
-    let foreign = [];
-    let store = "";
-    let result;
-    let count3;
-    try {
-      const now = await get(baseOf(storeId), opts);
-      store = clean(now.store.name);
-      if (!now.supported) throw new CodedError("A lelt\xE1r egyel\u0151re csak WooCommerce-bolttal m\u0171k\xF6dik.", "platform_not_supported");
-      if (fromFile || o.scan) {
-        if (!now.canEdit) throw new CodedError("Ezzel a kulccsal nem lehet lelt\xE1rozni: \xEDr\xE1si (write) jog\xFA kulcs kell, olyan tagt\xF3l, aki szerkesztheti a term\xE9keket.", "forbidden");
-        if (!now.ready) throw new CodedError(now.reading ? "A bolt term\xE9keit most olvassuk be. P\xE1r perc m\xFAlva kezdheted a lelt\xE1rt." : "A bolt term\xE9keit m\xE9g nem olvastuk be, vagy a bek\xF6t\xE9se nem m\u0171k\xF6dik. Ind\xEDts term\xE9kszinkront a Bek\xF6t\xE9sek oldalon.", "products_not_ready");
+    const execute = async () => {
+      const command = countCommand(storeId);
+      let things;
+      const onlyFile = (items, mine, sent) => {
+        const { foreign: foreign2, other, gone } = notOfFile(items, mine);
+        const changed = sent ? [...other, ...gone] : [];
+        const where = sent ? "A f\xE1jl sz\xE1mai m\xE1r a megkezdett lelt\xE1rban vannak." : "A f\xE1jl sz\xE1mai sem ker\xFCltek a lelt\xE1rba.";
+        if (!foreign2.length && !changed.length) return;
+        throw new Stopped(
+          new CodedError(foreign2.length ? `Nem \xEDrtunk semmit a boltba: a megkezdett lelt\xE1rban ${foreign2.length} olyan t\xE9tel is van, amely nincs a f\xE1jlban: ${names2(foreign2)}. ${where}` : `Nem \xEDrtunk semmit a boltba: a lelt\xE1rban k\xF6zben \xE1t\xEDrt\xE1k vagy kivett\xE9k ezt: ${names2(changed)}. ${where}`, "other_rows"),
+          `Az eg\xE9szet \xEDgy n\xE9zheted \xE1t: ${command}. Ha rendben van, az ott ki\xEDrt paranccsal (--yes --list-version \u2026) mentsd. Ha nem kell, dobd el: ${PAGE4}`
+        );
+      };
+      const columnLines = () => fromFile?.columns ? [`A f\xE1jlb\xF3l: a k\xF3d a(z) \u201E${clean(fromFile.columns.code)}\u201D, a megsz\xE1molt darab a(z) \u201E${clean(fromFile.columns.pieces)}\u201D oszlop.`] : [];
+      let left = [];
+      let foreign = [];
+      let store = "";
+      let result;
+      let count3;
+      try {
+        const now = await get(baseOf(storeId), opts);
+        store = clean(now.store.name);
+        if (!now.supported) throw new CodedError("A lelt\xE1r egyel\u0151re csak WooCommerce-bolttal m\u0171k\xF6dik.", "platform_not_supported");
+        if (fromFile || o.scan) {
+          if (!now.canEdit) throw new CodedError("Ezzel a kulccsal nem lehet lelt\xE1rozni: \xEDr\xE1si (write) jog\xFA kulcs kell, olyan tagt\xF3l, aki szerkesztheti a term\xE9keket.", "forbidden");
+          if (!now.ready) throw new CodedError(now.reading ? "A bolt term\xE9keit most olvassuk be. P\xE1r perc m\xFAlva kezdheted a lelt\xE1rt." : "A bolt term\xE9keit m\xE9g nem olvastuk be, vagy a bek\xF6t\xE9se nem m\u0171k\xF6dik. Ind\xEDts term\xE9kszinkront a Bek\xF6t\xE9sek oldalon.", "products_not_ready");
+        }
+        if (fromFile) {
+          const again = (error) => {
+            throw new Stopped(error, "A bolt k\xE9szlete nem v\xE1ltozott. Futtasd \xFAjra ugyanezt: a f\xE1jl sz\xE1mai nem ad\xF3dnak \xF6ssze k\xE9tszer.");
+          };
+          const known = await thingsOf(storeId, fromFile.counted).catch(again);
+          left = known.out;
+          things = known.things;
+          if (o.yes && now.open) onlyFile(now.open.items, things, false);
+          left.push(...await countThings(storeId, known.things).catch(again));
+        } else if (o.scan) left = await scan(storeId, now.open);
+        const counting = fromFile || o.scan;
+        const open = counting ? (await get(baseOf(storeId), opts)).open : now.open;
+        if (!open?.items.length) {
+          if (left.length) process.exitCode = 1;
+          else if (o.yes) throw new CodedError(`Nincs megkezdett lelt\xE1r, ez\xE9rt nincs mit menteni.${now.last?.savedAt ? ` Az utols\xF3 ment\xE9se: ${localTimeOf(now.last.savedAt)}.` : ""}`, "no_open_count");
+          const last = now.last?.savedAt ? { savedAt: now.last.savedAt, items: now.last.items.length } : null;
+          if (json) return printJson({ open: null, last, ...left.length && { left } });
+          return printLines([
+            `${store}: nincs megkezdett lelt\xE1r.`,
+            ...last ? [`Az utols\xF3t ekkor mentett\xE9k: ${localTimeOf(last.savedAt)} (${last.items} t\xE9tel).`] : [],
+            ...leftLines(left),
+            "",
+            `Lelt\xE1r f\xE1jlb\xF3l: ${command} leltar.csv`,
+            `Vonalk\xF3dolvas\xF3val: ${command} --scan`
+          ]);
+        }
+        const asSeen = !counting && o.yes;
+        if (asSeen && o.listVersion === void 0 && !(open.status === "partial" && open.approved && open.version)) {
+          throw new Stopped(new CodedError("Nem \xEDrtunk semmit a boltba: a lelt\xE1r k\xF6z\xF6s, ez\xE9rt a --yes mell\xE9 kell a --list-version is, annak a list\xE1nak a sz\xE1ma, amelyet l\xE1tt\xE1l.", "list_version_required"), `Az elt\xE9r\xE9sek \xE9s a ment\xE9s parancsa: ${command}`);
+        }
+        if (o.listVersion !== void 0 && open.version !== o.listVersion) throw new CodedError(`A lelt\xE1r k\xF6zben megv\xE1ltozott, ez\xE9rt nem \xEDrtunk semmit a boltba. N\xE9zd meg \xFAjra: ${command}`, "version_changed");
+        count3 = asSeen ? open : await check(storeId);
+        if (things) {
+          foreign = notOfFile(count3.items, things).foreign;
+          if (o.yes) onlyFile(count3.items, things, true);
+        }
+        result = summary(count3);
+      } catch (caught) {
+        if (left.length) say(leftLines(left).join("\n"));
+        const { error, hint } = caught instanceof Stopped ? caught : { error: caught, hint: void 0 };
+        return failCli(error, 1, { json, hint });
       }
-      if (fromFile) {
-        const again = (error) => {
-          throw new Stopped(error, "A bolt k\xE9szlete nem v\xE1ltozott. Futtasd \xFAjra ugyanezt: a f\xE1jl sz\xE1mai nem ad\xF3dnak \xF6ssze k\xE9tszer.");
-        };
-        const known = await thingsOf(storeId, fromFile.counted).catch(again);
-        left = known.out;
-        things = known.things;
-        if (o.yes && now.open) onlyFile(now.open.items, things, false);
-        left.push(...await withoutPendingScans(storeId, () => countThings(storeId, known.things)).catch(again));
-      } else if (o.scan) left = await scan(storeId, now.open);
-      const counting = fromFile || o.scan;
-      const open = counting ? (await get(baseOf(storeId), opts)).open : now.open;
-      if (!open?.items.length) {
-        if (left.length) process.exitCode = 1;
-        else if (o.yes) throw new CodedError(`Nincs megkezdett lelt\xE1r, ez\xE9rt nincs mit menteni.${now.last?.savedAt ? ` Az utols\xF3 ment\xE9se: ${localTimeOf(now.last.savedAt)}.` : ""}`, "no_open_count");
-        const last = now.last?.savedAt ? { savedAt: now.last.savedAt, items: now.last.items.length } : null;
-        if (json) return printJson({ open: null, last, ...left.length && { left } });
+      if (left.length) process.exitCode = 1;
+      if (!o.yes) {
+        const stays = `Ezek a t\xE9telek a megkezdett lelt\xE1rban maradnak, amely a koll\xE9g\xE1iddal k\xF6z\xF6s. Ha nem kellenek, dobd el itt: ${PAGE4}`;
+        const next = `${command} --yes --list-version ${count3.version}`;
+        if (json) return printJson({ dryRun: true, store: storeId, ...result, ...fromFile?.columns && { columns: fromFile.columns }, ...foreign.length && { notInFile: foreign.map(rowView) }, ...left.length && { left }, next, discard: PAGE4 });
+        const old = writtenAt && Date.now() - writtenAt.getTime() > 36e5;
         return printLines([
-          `${store}: nincs megkezdett lelt\xE1r.`,
-          ...last ? [`Az utols\xF3t ekkor mentett\xE9k: ${localTimeOf(last.savedAt)} (${last.items} t\xE9tel).`] : [],
-          ...leftLines(left),
+          `${store}: EL\u0150N\xC9ZET, a bolt k\xE9szlete nem v\xE1ltozott.`,
+          ...columnLines(),
           "",
-          `Lelt\xE1r f\xE1jlb\xF3l: ${command} leltar.csv`,
-          `Vonalk\xF3dolvas\xF3val: ${command} --scan`
+          ...differenceLines(result),
+          ...leftLines(left),
+          ...fromFile?.repeated.length ? ["", `T\xF6bbsz\xF6r szerepelt a f\xE1jlban, \xF6sszeadtuk: ${fromFile.repeated.map(clean).join(", ")}`] : [],
+          ...fromFile ? ["", `A f\xE1jl sz\xE1mait mostaninak vessz\xFCk${old ? `, pedig a f\xE1jl r\xE9gebbi: ${localDateTime(writtenAt)}` : ""}. Ami a sz\xE1mol\xE1s \xF3ta fogyott vagy \xE9rkezett, az nincs benn\xFCk.`] : [],
+          ...foreign.length ? ["", `FIGYELEM: ${foreign.length} t\xE9tel nem ebb\u0151l a f\xE1jlb\xF3l val\xF3, a megkezdett lelt\xE1rban volt, \xE9s a ment\xE9s ezt is be\xEDrja: ${names2(foreign)}`] : [],
+          "",
+          NOT_PACKED,
+          stays,
+          `Be\xEDr\xE1s a boltba: ${next}`
         ]);
       }
-      const asSeen = !counting && o.yes;
-      if (asSeen && o.listVersion === void 0 && !(open.status === "partial" && open.approved && open.version)) {
-        throw new Stopped(new CodedError("Nem \xEDrtunk semmit a boltba: a lelt\xE1r k\xF6z\xF6s, ez\xE9rt a --yes mell\xE9 kell a --list-version is, annak a list\xE1nak a sz\xE1ma, amelyet l\xE1tt\xE1l.", "list_version_required"), `Az elt\xE9r\xE9sek \xE9s a ment\xE9s parancsa: ${command}`);
+      if (!json) printLines([`${store}`, ...columnLines(), "", ...differenceLines(result), ""]);
+      try {
+        count3 = await save(storeId, count3);
+      } catch (error) {
+        return failCli(error, 1, { json, hint: `Miel\u0151tt \xFAjra menten\xE9l, n\xE9zd meg, hol tart: ${command}` });
       }
-      if (o.listVersion !== void 0 && open.version !== o.listVersion) throw new CodedError(`A lelt\xE1r k\xF6zben megv\xE1ltozott, ez\xE9rt nem \xEDrtunk semmit a boltba. N\xE9zd meg \xFAjra: ${command}`, "version_changed");
-      count3 = asSeen ? open : await check(storeId);
-      if (things) {
-        foreign = notOfFile(count3.items, things).foreign;
-        if (o.yes) onlyFile(count3.items, things, true);
-      }
-      result = summary(count3);
-    } catch (caught) {
-      if (left.length) say(leftLines(left).join("\n"));
-      const { error, hint } = caught instanceof Stopped ? caught : { error: caught, hint: void 0 };
-      return failCli(error, 1, { json, hint });
-    }
-    if (left.length) process.exitCode = 1;
-    if (!o.yes) {
-      const stays = `Ezek a t\xE9telek a megkezdett lelt\xE1rban maradnak, amely a koll\xE9g\xE1iddal k\xF6z\xF6s. Ha nem kellenek, dobd el itt: ${PAGE4}`;
-      const next = `${command} --yes --list-version ${count3.version}`;
-      if (json) return printJson({ dryRun: true, store: storeId, ...result, ...fromFile?.columns && { columns: fromFile.columns }, ...foreign.length && { notInFile: foreign.map(rowView) }, ...left.length && { left }, next, discard: PAGE4 });
-      const old = writtenAt && Date.now() - writtenAt.getTime() > 36e5;
-      return printLines([
-        `${store}: EL\u0150N\xC9ZET, a bolt k\xE9szlete nem v\xE1ltozott.`,
-        ...columnLines(),
-        "",
-        ...differenceLines(result),
+      const of = (status) => count3.items.filter((r) => r.status === status);
+      const [saved, unchanged, waiting] = [of("saved").length, of("unchanged").length, of("counted").length];
+      const refused = [...of("failed"), ...of("changed")].map(rowView);
+      const finished = count3.status === "saved";
+      if (!finished || refused.length) process.exitCode = 1;
+      if (json) return printJson({ store: storeId, countId: count3.id, status: count3.status, ...fromFile?.columns && { columns: fromFile.columns }, finished, saved, unchanged, waiting, refused, ...left.length && { left }, ...count3.stopped && { stopped: count3.stopped } });
+      printLines([
+        `${finished ? "K\xE9sz, a lelt\xE1r lez\xE1rult." : "A ment\xE9s nem fejez\u0151d\xF6tt be."} Be\xEDrva a boltba: ${saved}, m\xE1r eddig is egyezett: ${unchanged}${waiting ? `, m\xE9g h\xE1travan: ${waiting}` : ""}.`,
+        ...reasons("Ezek nem ker\xFCltek be:", refused),
         ...leftLines(left),
-        ...fromFile?.repeated.length ? ["", `T\xF6bbsz\xF6r szerepelt a f\xE1jlban, \xF6sszeadtuk: ${fromFile.repeated.map(clean).join(", ")}`] : [],
-        ...fromFile ? ["", `A f\xE1jl sz\xE1mait mostaninak vessz\xFCk${old ? `, pedig a f\xE1jl r\xE9gebbi: ${localDateTime(writtenAt)}` : ""}. Ami a sz\xE1mol\xE1s \xF3ta fogyott vagy \xE9rkezett, az nincs benn\xFCk.`] : [],
-        ...foreign.length ? ["", `FIGYELEM: ${foreign.length} t\xE9tel nem ebb\u0151l a f\xE1jlb\xF3l val\xF3, a megkezdett lelt\xE1rban volt, \xE9s a ment\xE9s ezt is be\xEDrja: ${names2(foreign)}`] : [],
-        "",
-        NOT_PACKED,
-        stays,
-        `Be\xEDr\xE1s a boltba: ${next}`
+        ...finished ? [`Visszavon\xE1s 24 \xF3r\xE1ig: ${PAGE4}`] : [...count3.stopped ? [clean(count3.stopped.message)] : [], `Folytat\xE1s: ${command}${count3.approved === false ? "" : " --yes"}`]
       ]);
-    }
-    if (!json) printLines([`${store}`, ...columnLines(), "", ...differenceLines(result), ""]);
+    };
+    if (!fromFile && !o.yes) return execute();
     try {
-      count3 = await withoutPendingScans(storeId, () => save(storeId, count3));
+      return await withoutPendingScans(storeId, execute);
     } catch (error) {
-      return failCli(error, 1, { json, hint: `Miel\u0151tt \xFAjra menten\xE9l, n\xE9zd meg, hol tart: ${command}` });
+      return failCli(error, 1, { json });
     }
-    const of = (status) => count3.items.filter((r) => r.status === status);
-    const [saved, unchanged, waiting] = [of("saved").length, of("unchanged").length, of("counted").length];
-    const refused = [...of("failed"), ...of("changed")].map(rowView);
-    const finished = count3.status === "saved";
-    if (!finished || refused.length) process.exitCode = 1;
-    if (json) return printJson({ store: storeId, countId: count3.id, status: count3.status, ...fromFile?.columns && { columns: fromFile.columns }, finished, saved, unchanged, waiting, refused, ...left.length && { left }, ...count3.stopped && { stopped: count3.stopped } });
-    printLines([
-      `${finished ? "K\xE9sz, a lelt\xE1r lez\xE1rult." : "A ment\xE9s nem fejez\u0151d\xF6tt be."} Be\xEDrva a boltba: ${saved}, m\xE1r eddig is egyezett: ${unchanged}${waiting ? `, m\xE9g h\xE1travan: ${waiting}` : ""}.`,
-      ...reasons("Ezek nem ker\xFCltek be:", refused),
-      ...leftLines(left),
-      ...finished ? [`Visszavon\xE1s 24 \xF3r\xE1ig: ${PAGE4}`] : [...count3.stopped ? [clean(count3.stopped.message)] : [], `Folytat\xE1s: ${command}${count3.approved === false ? "" : " --yes"}`]
-    ]);
   });
 }
 
