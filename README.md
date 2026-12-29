@@ -7,6 +7,22 @@
 
 **Haszno** command-line interface — run your shop from the terminal, a script or an AI agent.
 
+### Operating safely
+
+Use `haszno --profile north login` and repeat `--profile north` (or set `HASZNO_PROFILE=north`).
+Named logins never inherit default credentials; unset credential overrides first. `haszno profiles list` shows names only.
+Use `status` (alias `dashboard`), `watch orders --follow`, or `logs --follow` (latest 50 shop actions or account rule runs, polled every 30 seconds; not a complete audit trail).
+Combine `--compact --fields id,status` for JSON records. Add `--explain` to show action help instead of running it.
+Discover current hosted operations with `tools ls <keyword>` and `tools describe <name>`.
+
+`doctor --all` includes the hosted list probe and previews local fixes. `repair` previews; `repair --yes` confirms eligible local fixes (including agent MCP configuration).
+`update --all` checks the CLI-managed package only; `--yes` installs a verified compatible update. It does not update independent agents or skills.
+
+1. Use `plan prices --ids 12,13` with a shop token, or `plan proposals --ids 42,43` with an account key (pending proposal IDs, 15-minute preview).
+2. Review `diff <id>` before `apply <id> --yes`. Plans are private local files scoped to profile, server and credentials. Keep the same credentials.
+3. `resume <id>` checks server price status or the local proposal receipt without replaying. For an unknown outcome inspect the server before taking further action.
+4. `undo <id> --yes` only rolls back the returned proposal batch. Price plans have no rollback API.
+
 > A single `haszno login` configures both the CLI **and** the MCP server.  
 > Website: [haszno.com](https://haszno.com)
 

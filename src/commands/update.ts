@@ -118,6 +118,19 @@ function systemctl(...args: string[]) {
 
 export function registerUpdateCommands(program: Command) {
   const update = program.command('update').description('Manage background Haszno CLI updates (Linux with systemd)')
+    .option('--all', 'Check all CLI-managed packages (currently @haszno/cli only)')
+    .option('--yes', 'Install the verified compatible update')
+    .action(async ({ all, yes }) => {
+      if (!all) return update.help()
+      const { prefix, version } = installedCli()
+      const run = (args: string[], timeout: number) => runNpm(prefix, args, timeout)
+      const latest: unknown = yes
+        ? await checkForUpdate(version, run, officialDigest)
+        : JSON.parse(run(['view', packageName + '@latest', 'version', '--json'], 40_000))
+      const available = newerStableVersion(version, latest) ? latest : null
+      console.log(program.opts().json ? JSON.stringify({ packageName, version, available, installed: Boolean(yes && available) })
+        : `${packageName} ${version}: ${available ? (yes ? 'installed ' : 'available ') + available : 'no compatible update'}`)
+    })
   update.command('enable').description('Enable automatic stable updates').action(() => {
     const { cli } = installedCli()
     // Reject an unusable systemd/npm setup before writing files.
