@@ -26,7 +26,7 @@ import {
   szamlazoHint,
   szamlazzhuHint,
   writeCliError
-} from "./chunk-5VX3VOXN.js";
+} from "./chunk-IKNEH5GW.js";
 import {
   CLI_VERSION,
   MAX_RETRY_AFTER_MS,
@@ -43,7 +43,7 @@ import {
   request,
   retryAfterMs,
   setCurrentCommandPath
-} from "./chunk-JSSZQMI2.js";
+} from "./chunk-Y7Y2YR4A.js";
 import {
   CodedError,
   DAILY_LIMIT_CODES,
@@ -54,7 +54,7 @@ import {
   isReadMethod,
   lostWriteError,
   uncertainWrite
-} from "./chunk-77DMYDO4.js";
+} from "./chunk-AK6JEOLE.js";
 import {
   CONFIG_PATH,
   DEFAULT_API_URL,
@@ -1600,7 +1600,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
     if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)) throw new Error("Invalid plan ID.");
     return join2(dir, id + "." + suffix);
   };
-  function save(id, suffix, data) {
+  function save2(id, suffix, data) {
     mkdirSync(dir, { recursive: true, mode: 448 });
     const temp = file(id, randomUUID2());
     let linked = false;
@@ -1626,7 +1626,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
     }
   }
   async function mutate(id, marker, send2) {
-    save(id, marker, { pid: process.pid });
+    save2(id, marker, { pid: process.pid });
     try {
       return await send2();
     } catch (error) {
@@ -1679,7 +1679,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
       const changes = snapshot(ids2, await client2.proposals.list({ status: "pending" }));
       plan = { kind, changes, expiresAt: Date.now() + 15 * 6e4 };
     } else throw new Error("Use prices with a shop token or proposals with an account key.");
-    save(id, "json", plan);
+    save2(id, "json", plan);
     show3(id, plan, "preview");
   });
   for (const verb of ["diff", "resume", "apply", "undo"]) {
@@ -1737,7 +1737,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
           if (applied && live.status !== "applied") throw new Error("Price plan status conflicts with local receipt.");
           if (live.status === "applied" && !applied) {
             try {
-              save(id, "reconciled", true);
+              save2(id, "reconciled", true);
             } catch (error) {
               if (error.code !== "EEXIST") throw error;
             }
@@ -1758,7 +1758,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
         if (!reversal.changes.length) return console.log(terminalJson({ status: "nothing_to_reverse", skipped: reversal.skipped }));
         const next = randomUUID2();
         const undo = { kind: "prices", preview: reversal };
-        save(next, "json", undo);
+        save2(next, "json", undo);
         return show3(next, undo, "preview");
       }
       if (verb === "undo") {
@@ -1770,7 +1770,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
           throw new Error("Invalid rollback receipt. Inspect proposals before proceeding.");
         }
         try {
-          save(id, "undone", { planId: id, batchId: applied.batchId, rolledBack: result.rolledBack });
+          save2(id, "undone", { planId: id, batchId: applied.batchId, rolledBack: result.rolledBack });
         } catch {
           process.stderr.write("Rollback receipt could not be saved. Keep for manual recovery: " + terminalJson({ batchId: applied.batchId, rolledBack: result.rolledBack, expected: applied.applied }) + "\n");
           throw new Error("Rollback returned but local storage failed. Do not retry.");
@@ -1798,7 +1798,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
         const result = await mutate(id, recover ? "recovering" : "applying", () => client2.products.applyPricePlan(live.operationId));
         if (result.status !== "applied" || !matches(result, live)) throw new Error("Apply not confirmed. Check resume.");
         try {
-          save(id, "applied", true);
+          save2(id, "applied", true);
         } catch {
           throw new Error(`Prices applied, local receipt not saved. Do not retry. Check resume ${id}.`);
         }
@@ -1814,7 +1814,7 @@ function registerWorkflow(program2, client2, connection2, profile2, root = join2
         }
         const receipt = { planId: id, batchId: result.batchId, applied: result.applied };
         try {
-          save(id, "applied", receipt);
+          save2(id, "applied", receipt);
         } catch {
           process.stderr.write("Approval receipt could not be saved. Keep for manual recovery: " + terminalJson(receipt) + "\n");
           throw new Error("Approval returned but local storage failed. Do not retry.");
@@ -3302,10 +3302,10 @@ function registerBulkTexts(texts, opts, { tool: tool2, idOf: idOf2 }) {
     if (!cutTexts.length || !operationId) return batch;
     const missing = new Set(cutTexts);
     const found = /* @__PURE__ */ new Map();
-    const queue = [...missing].slice(0, MAX_ITEMS).values();
+    const queue2 = [...missing].slice(0, MAX_ITEMS).values();
     let failed = false;
     await Promise.all(Array.from({ length: READS_AT_ONCE }, async () => {
-      for (const id of queue) {
+      for (const id of queue2) {
         if (failed) return;
         try {
           const one = await tool2("haszno_store_get_text_batch", { connectionId, operationId, productIds: [id] }, opts);
@@ -3337,7 +3337,7 @@ function registerBulkTexts(texts, opts, { tool: tool2, idOf: idOf2 }) {
     }
     return shownBatch;
   }
-  async function save(connectionId, operationId) {
+  async function save2(connectionId, operationId) {
     let losses = 0;
     let waits = 0;
     let done = -1;
@@ -3391,7 +3391,7 @@ function registerBulkTexts(texts, opts, { tool: tool2, idOf: idOf2 }) {
     await run2(
       cmd,
       async () => {
-        const batch = await save(connectionId, operationId);
+        const batch = await save2(connectionId, operationId);
         if ((batch.saved ?? 0) < batch.total) process.exitCode = 1;
         return batch;
       },
@@ -3461,8 +3461,8 @@ var NOT_EDITABLE = {
 var inCurrency = (amount2, currency) => currency === "HUF" ? `${whole(amount2)} Ft` : `${amount2.toLocaleString("hu-HU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${clean(currency)}`;
 var money = (value) => {
   if (!value) return "nincs adat";
-  const parts = Object.entries(value).map(([currency, amount2]) => inCurrency(amount2, currency));
-  return parts.join(" + ") || "0";
+  const parts2 = Object.entries(value).map(([currency, amount2]) => inCurrency(amount2, currency));
+  return parts2.join(" + ") || "0";
 };
 var count = (n2) => n2 == null ? "\u2013" : whole(n2);
 var change = (pct) => pct == null ? "\u2013" : `${pct > 0 ? "+" : ""}${pct}%`;
@@ -3695,9 +3695,9 @@ function registerStoresCommands(program2, opts) {
     if (o.yes && !o.textsVersion) {
       failCli("A ment\xE9shez add meg a --texts-version kapcsol\xF3t is: \xEDgy nem \xEDrsz fel\xFCl k\xF6zben megv\xE1ltozott sz\xF6veget. Az el\u0151n\xE9zet (--yes n\xE9lk\xFCl) ki\xEDrja.", 2, { json });
     }
-    const save = (textsVersion, confirm2) => tool("haszno_store_update_product_texts", { connectionId, productId, textsVersion, ...wanted, ...confirm2 && { confirm: confirm2 } }, opts);
+    const save2 = (textsVersion, confirm2) => tool("haszno_store_update_product_texts", { connectionId, productId, textsVersion, ...wanted, ...confirm2 && { confirm: confirm2 } }, opts);
     if (o.yes) {
-      return run2(cmd, () => save(o.textsVersion, true), (saved) => [
+      return run2(cmd, () => save2(o.textsVersion, true), (saved) => [
         `Mentve, a boltban m\xE1r ez l\xE1tszik (${Object.keys(wanted).map((field) => FIELD2[field]).join(", ")}).`,
         `\xDAj textsVersion: ${clean(saved.textsVersion)}`,
         `Az el\u0151z\u0151 sz\xF6vegek: haszno stores texts show ${connectionId} ${productId} --json  (texts.previous)`
@@ -3705,7 +3705,7 @@ function registerStoresCommands(program2, opts) {
     }
     await run2(cmd, async () => {
       const textsVersion = o.textsVersion ?? (await tool("haszno_store_get_product", { connectionId, productId }, opts)).textsVersion;
-      return { ...await save(textsVersion), textsVersion };
+      return { ...await save2(textsVersion), textsVersion };
     }, (preview) => [
       "EL\u0150N\xC9ZET, nem mentett\xFCnk semmit.",
       "",
@@ -3958,6 +3958,175 @@ function registerRestockCommands(program2, opts) {
       "L\xE9trehoz\xE1s: futtasd \xFAjra ugyanezt, \xE9s tedd hozz\xE1: --yes"
     ]);
   });
+}
+
+// src/commands/credits.ts
+var route = "/api/agent/credit-limits";
+var approvalPath = route + "/request";
+var parts = [
+  "all",
+  "blue",
+  "blue:chat",
+  "blue:voice",
+  "blue:code",
+  "blue:article",
+  "blue:post",
+  "shop",
+  "shop:answer",
+  "shop:voice",
+  "studio",
+  "studio:picture",
+  "studio:video",
+  "studio:live",
+  "mail",
+  "mail:buyers",
+  "mail:newsletter",
+  "mail:send",
+  "data",
+  "agents",
+  "paid"
+];
+function fullness(used, cap) {
+  return cap === 0 ? "\u2014" : (100 * used / cap).toLocaleString("hu-HU", { maximumFractionDigits: 1 }) + "%";
+}
+var restart = (iso) => {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? "\u2014" : at.toLocaleString("hu-HU", { timeZone: "Europe/Budapest", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+};
+function overview(data) {
+  const rows3 = [];
+  function add(id, label) {
+    const total = data.use.reduce((sum, u) => sum + (id === null || u.part === id || u.process === id ? u.credits : 0), 0);
+    const base = [label, data.canManage ? whole(total) : "\u2014"];
+    const limits = data.limits.filter((l) => l.part === id);
+    if (!limits.length) rows3.push([...base, "\u2014", "\u2014", "\u2014", "\u2014", "\u2014"]);
+    limits.forEach((l, index) => {
+      const who = l.userId === null ? "mindenki" : clean(l.name) || "#" + l.userId;
+      rows3.push([
+        ...index ? ["", ""] : base,
+        who,
+        l.period === "day" ? "napi" : "havi",
+        whole(l.used) + " / " + whole(l.credits) + (l.stop ? "" : " (figyel\xE9s)"),
+        fullness(l.used, l.credits),
+        restart(l.resetsAt)
+      ]);
+    });
+  }
+  add(null, "all \xB7 \xD6sszesen");
+  for (const group of data.parts.filter((p) => p.group === null)) {
+    add(group.id, clean(group.id) + " \xB7 " + clean(group.name));
+    for (const part of data.parts.filter((p) => p.group === group.id)) {
+      add(part.id, "  " + clean(part.id) + " \xB7 " + clean(part.name));
+    }
+  }
+  const lines2 = table(["Folyamat", "Havi fogy\xE1s", "Kire", "Id\u0151szak", "Fogy\xE1s / korl\xE1t", "Tel\xEDtetts\xE9g", "\xDAjraindul"], rows3);
+  if (!data.canManage) lines2.push("Csak a saj\xE1t korl\xE1taid l\xE1that\xF3k. A havi \xF6sszes\xEDt\xE9s nem \xE9rhet\u0151 el.");
+  const daily = (used, cap) => whole(used) + " / " + (cap == null ? "\u2014" : whole(cap) + " kredit (" + fullness(used, cap) + ")");
+  const s = data.settings;
+  if (s) lines2.push(
+    "",
+    "\xDCgyn\xF6k\xF6k \xE9s API-kulcsok napi korl\xE1tja (agents): " + daily(s.agentToday, s.agentDailyCap),
+    "Adat-API \xE9s levelek napi korl\xE1tja, v\xE1s\xE1rolt kreditb\u0151l (paid): " + daily(s.paidToday, s.dailyPaidCap)
+  );
+  return lines2;
+}
+async function queue(body, opts) {
+  const result = await mcpJson("haszno_api_call", {
+    method: "POST",
+    path: approvalPath,
+    body,
+    confirm: true
+  }, opts).catch((error) => {
+    throw writeError(error);
+  });
+  if (result?.pending !== true && !(result?.pending === false && result.actionId)) {
+    throw new CodedError("A szerver nem igazolta a j\xF3v\xE1hagy\xE1si k\xE9r\xE9st. Ellen\u0151rizd az \xE1llapot\xE1t.", "invalid_response");
+  }
+  return result;
+}
+async function save(body, opts) {
+  try {
+    const result = await post(route, body, opts);
+    if (typeof result?.changed !== "boolean") throw new CodedError("A szerver nem igazolta a ment\xE9st.", "invalid_response");
+    return result;
+  } catch (error) {
+    if (!(error instanceof HasznoApiError && error.status === 409 && error.code === "credit_limit_needs_owner")) throw error;
+    const request2 = error.approvalRequest;
+    if (request2?.method !== "POST" || request2.path !== approvalPath || request2.body?.action !== "set") throw error;
+    return queue(request2.body, opts);
+  }
+}
+function resultLines2(result) {
+  if ("changed" in result) {
+    const now = result.limits?.[0];
+    return [(result.changed ? "A kreditkorl\xE1t mentve" : "A kreditkorl\xE1t nem v\xE1ltozott") + (now ? `: ${now.period === "day" ? "napi" : "havi"} ${whole(now.credits)} kredit.` : ".")];
+  }
+  if (!result.pending) return ["M\xE1r sz\xFCletett d\xF6nt\xE9s. \xC1llapot: haszno tool haszno_api_call_status actionId=" + clean(result.actionId)];
+  return ["A k\xE9r\xE9s tulajdonosi j\xF3v\xE1hagy\xE1sra v\xE1r.", clean(result.approvalUrl) || "https://haszno.com/app/jovahagyas"];
+}
+function serverError(error) {
+  if (error instanceof HasznoApiError && error.status === 404) {
+    error.message = "A szerver m\xE9g nem ismeri a kreditkorl\xE1tokhez sz\xFCks\xE9ges \xFAtvonalat.";
+  }
+  throw error;
+}
+async function personId(person, opts) {
+  if (person === void 0) return null;
+  if (/^[1-9]\d*$/.test(person) && Number.isSafeInteger(Number(person))) return Number(person);
+  const { people } = await get(route, opts);
+  const key = person.trim().toLowerCase();
+  const matches2 = people.filter((p) => p.name.toLowerCase() === key);
+  if (matches2.length !== 1) throw new CodedError("Nincs egy\xE9rtelm\u0171 tal\xE1lat. Add meg a szem\xE9ly azonos\xEDt\xF3j\xE1t (userId) a --person ut\xE1n: haszno credits limits --json, people.", "invalid_person");
+  return matches2[0].userId;
+}
+async function assertExists(target2, opts) {
+  const { limits, settings } = await get(route, opts);
+  if ("setting" in target2) {
+    if (settings[target2.setting] !== null) return;
+  } else {
+    const same = limits.filter((l) => l.part === target2.part && l.userId === target2.userId);
+    if (same.some((l) => l.period === target2.period)) return;
+    if (same.length) throw new CodedError(`Itt csak ${same[0].period === "day" ? "napi" : "havi"} korl\xE1t van. Add meg: --per ${same[0].period}`, "limit_not_found");
+  }
+  throw new CodedError("Nincs ilyen korl\xE1t. A megl\xE9v\u0151k: haszno credits limits", "limit_not_found");
+}
+function registerCreditsCommands(program2, opts) {
+  const credits = program2.command("credits").description("Kreditfogy\xE1s \xE9s kreditkorl\xE1tok");
+  credits.command("limits").description("Havi fogy\xE1s, korl\xE1tok \xE9s \xFAjraindul\xE1s folyamatonk\xE9nt").action(async (_o, cmd) => {
+    await answer(cmd, opts, () => get(route, opts).catch(serverError), overview);
+  });
+  const limit = credits.command("limit").description("Kreditkorl\xE1t m\xF3dos\xEDt\xE1sa (billing.manage jogosults\xE1ggal)");
+  function command(name, description) {
+    return limit.command(name).description(description).allowExcessArguments(false).argument("<part>", parts.join(", ")).option("--per <day|month>", "alapb\xF3l havi, agents \xE9s paid eset\xE9n csak napi").option("--person <id|name>", "csak a megadott szem\xE9lyre");
+  }
+  async function change2(cmd, part, amount2, o) {
+    const invalid2 = (message) => failCli(message, 2, { json: wantsJson(cmd) });
+    if (!parts.includes(part)) return invalid2("Ismeretlen folyamat. Lehet\u0151s\xE9gek: " + parts.join(", "));
+    if (amount2 !== null && (!/^(?:\d+|\d{1,3}(?: \d{3})+|\d{1,3}(?:_\d{3})+)$/.test(amount2) || Number(amount2.replace(/[ _]/g, "")) > 1e9)) {
+      return invalid2("A korl\xE1t 0 \xE9s 1 000 000 000 k\xF6z\xF6tti eg\xE9sz sz\xE1m lehet, p\xE9ld\xE1ul 20000, 20 000 vagy 20_000.");
+    }
+    const setting = part === "agents" ? "agentDailyCap" : part === "paid" ? "dailyPaidCap" : void 0;
+    if (o.per !== void 0 && o.per !== "day" && o.per !== "month") return invalid2("A --per \xE9rt\xE9ke day vagy month lehet.");
+    if (setting && (o.per === "month" || o.person !== void 0 || o.watch || o.stop)) return invalid2("Az agents \xE9s a paid csak napi korl\xE1t lehet, --person, --watch \xE9s --stop n\xE9lk\xFCl.");
+    if (o.watch && o.stop) return invalid2("A --watch \xE9s a --stop k\xF6z\xFCl csak az egyik adhat\xF3 meg.");
+    if (o.person !== void 0 && !o.person.trim()) return invalid2("A --person ut\xE1n adj meg azonos\xEDt\xF3t vagy nevet.");
+    const submit = async () => {
+      const target2 = setting ? { setting } : {
+        part: part === "all" ? null : part,
+        userId: await personId(o.person, opts),
+        period: o.per ?? "month"
+      };
+      if (amount2 === null) {
+        await assertExists(target2, opts);
+        return queue({ action: "remove", ...target2 }, opts);
+      }
+      return save({ ...target2, credits: Number(amount2.replace(/[ _]/g, "")), ...!setting && (o.watch || o.stop) && { stop: !o.watch } }, opts);
+    };
+    await answer(cmd, opts, () => submit().catch(serverError), resultLines2);
+  }
+  command("set", "Kreditkorl\xE1t be\xE1ll\xEDt\xE1sa. A szigor\xEDt\xE1s azonnali, az enyh\xEDt\xE9shez tulajdonosi j\xF3v\xE1hagy\xE1s kell.").argument("<credits...>", "eg\xE9sz sz\xE1m, p\xE9ld\xE1ul 20 000").option("--watch", "csak figyelmeztessen, ne \xE1ll\xEDtsa le a k\xF6lt\xE9st").option("--stop", "\xE1lljon le, ha betelt (\xFAj korl\xE1tn\xE1l ez az alap, a megl\xE9v\u0151 en\xE9lk\xFCl marad, amilyen)").action((part, amount2, o, cmd) => change2(cmd, part, amount2.join(" ").replace(/[\u00a0\u202f]/g, " "), o));
+  command("remove", "Kreditkorl\xE1t t\xF6rl\xE9s\xE9nek k\xE9r\xE9se a tulajdonost\xF3l").action((part, o, cmd) => change2(cmd, part, null, o));
+  command("off", "K\xF6lt\xE9s le\xE1ll\xEDt\xE1sa nulla kredites korl\xE1ttal").action((part, o, cmd) => change2(cmd, part, "0", o));
 }
 
 // src/commands/watchers.ts
@@ -4680,7 +4849,7 @@ function registerStockCommands(program2, opts) {
   }
   async function withoutPendingScans(storeId, work) {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig);
-    const { ScanJournal } = await import("./scan-journal-PL65J5HT.js");
+    const { ScanJournal } = await import("./scan-journal-UUVCPY2D.js");
     const journal = ScanJournal.open(baseUrl, storeId, true);
     try {
       if (journal.waiting) throw new CodedError(`El\u0151bb fejezd be a beolvas\xE1st: ${countCommand(storeId)} --scan`, "scan_pending");
@@ -4691,7 +4860,7 @@ function registerStockCommands(program2, opts) {
   }
   async function scan(storeId, open) {
     const { baseUrl } = resolveConnection(opts, process.env, opts.readConfig);
-    const { ScanJournal } = await import("./scan-journal-PL65J5HT.js");
+    const { ScanJournal } = await import("./scan-journal-UUVCPY2D.js");
     const journal = ScanJournal.open(baseUrl, storeId);
     const goOn = countCommand(storeId) + " --scan";
     const interrupted = () => {
@@ -4760,7 +4929,7 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
       if (call === MAX_CHECKS) throw new CodedError(clean(count3.stopped?.message) || "Nem siker\xFClt minden t\xE9telt \xF6sszevetni a webshoppal. Pr\xF3b\xE1ld \xFAjra.", "check_unfinished");
     }
   }
-  async function save(storeId, { id, version }) {
+  async function save2(storeId, { id, version }) {
     for (let call = 1; ; call++) {
       const { count: count3 } = await post(`${baseOf(storeId)}/${id}/save`, { confirm: true, version }, { timeoutMs: CALL_MS2, ...opts });
       if (count3.status !== "partial" || count3.stopped?.code !== "time" || call === MAX_SAVES) return count3;
@@ -4926,7 +5095,7 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
       }
       if (!json) printLines([`${store}`, ...columnLines(), "", ...differenceLines(result), ""]);
       try {
-        count3 = await save(storeId, count3);
+        count3 = await save2(storeId, count3);
       } catch (error) {
         return failCli(error, 1, { json, hint: `Miel\u0151tt \xFAjra menten\xE9l, n\xE9zd meg, hol tart: ${command}` });
       }
@@ -6560,7 +6729,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-K6O6F3BF.js");
+        const { post: httpPost } = await import("./http-GP7PNDT7.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -6664,12 +6833,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-KOJYI67Y.js");
-    const { isShopToken: isShopToken2 } = await import("./http-K6O6F3BF.js");
+    const { isShopToken: isShopToken2 } = await import("./http-GP7PNDT7.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-K6O6F3BF.js");
+        const { get: httpGet } = await import("./http-GP7PNDT7.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson4(me);
@@ -6847,7 +7016,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-K6O6F3BF.js");
+      const { get: httpGet } = await import("./http-GP7PNDT7.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(me);
@@ -7049,7 +7218,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-K6O6F3BF.js");
+      const { get: httpGet } = await import("./http-GP7PNDT7.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(items);
@@ -7092,7 +7261,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-K6O6F3BF.js");
+      const { del: httpDel } = await import("./http-GP7PNDT7.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson4(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -8920,15 +9089,15 @@ ${ad.description.split("\n").map((l) => `    ${l}`).join("\n")}
           process.stdout.write(`  #${s.id}  ${s.name}${alert}
 `);
           const f = s.filters;
-          const parts = [];
-          if (f.q) parts.push(`\u201E${f.q}"`);
-          if (f.cat) parts.push(`kat:${f.cat}`);
-          if (f.sub) parts.push(`alkat:${f.sub}`);
-          if (f.min != null) parts.push(`min ${fmt3(f.min)}`);
-          if (f.max != null) parts.push(`max ${fmt3(f.max)}`);
-          if (f.county) parts.push(f.county);
-          if (f.cond) parts.push(f.cond);
-          if (parts.length > 0) process.stdout.write(`       ${parts.join(", ")}
+          const parts2 = [];
+          if (f.q) parts2.push(`\u201E${f.q}"`);
+          if (f.cat) parts2.push(`kat:${f.cat}`);
+          if (f.sub) parts2.push(`alkat:${f.sub}`);
+          if (f.min != null) parts2.push(`min ${fmt3(f.min)}`);
+          if (f.max != null) parts2.push(`max ${fmt3(f.max)}`);
+          if (f.county) parts2.push(f.county);
+          if (f.cond) parts2.push(f.cond);
+          if (parts2.length > 0) process.stdout.write(`       ${parts2.join(", ")}
 `);
         }
       }
@@ -11297,14 +11466,14 @@ function registerSzamlazoCommands(program2, opts) {
     }
     const useKey = keyOf2(key, cmd) ?? randomUUID5();
     requireLogin(opts, json);
-    const overview = await load2(cmd, "");
+    const overview2 = await load2(cmd, "");
     const amounts = await request("POST", `${SZAMLAZO_API}/preview`, invoice, { ...slow, changesNothing: true }).catch((error) => failCli(error, 1, { json }));
-    const mode = environment ?? overview.environment;
-    const refusal2 = mode === "live" && overview.liveAvailable === false ? TEST_ONLY : mode !== overview.environment && !(overview.environment === "sandbox" && mode === "test") ? `a sz\xE1ml\xE1z\xF3 most ${modeName(overview.environment)} m\xF3dban van. ${szamlazoHint(overview.environment === "sandbox" ? "szamlazo_test_key" : mode === "sandbox" ? "szamlazo_test_key_only" : "szamlazo_other_environment")}` : mode === "live" && !overview.nav?.live.saved ? szamlazoHint("szamlazo_no_credentials") : simulate && overview.environment !== "sandbox" ? szamlazoHint("szamlazo_test_key_only") : void 0;
+    const mode = environment ?? overview2.environment;
+    const refusal2 = mode === "live" && overview2.liveAvailable === false ? TEST_ONLY : mode !== overview2.environment && !(overview2.environment === "sandbox" && mode === "test") ? `a sz\xE1ml\xE1z\xF3 most ${modeName(overview2.environment)} m\xF3dban van. ${szamlazoHint(overview2.environment === "sandbox" ? "szamlazo_test_key" : mode === "sandbox" ? "szamlazo_test_key_only" : "szamlazo_other_environment")}` : mode === "live" && !overview2.nav?.live.saved ? szamlazoHint("szamlazo_no_credentials") : simulate && overview2.environment !== "sandbox" ? szamlazoHint("szamlazo_test_key_only") : void 0;
     const buyer = invoice.buyer;
-    preview(cmd, { environment: mode, seller: overview.seller, invoice, ...amounts, ...simulate && { simulate }, buyerGetsEmail: false, key: useKey }, [
+    preview(cmd, { environment: mode, seller: overview2.seller, invoice, ...amounts, ...simulate && { simulate }, buyerGetsEmail: false, key: useKey }, [
       `M\xF3d: ${modeName(mode)}${mode === "live" ? "" : `. ${NOT_VALID}`}`,
-      ...overview.seller ? [`Elad\xF3: ${clean(overview.seller.name)}, ${clean(overview.seller.taxNumber)}`] : [],
+      ...overview2.seller ? [`Elad\xF3: ${clean(overview2.seller.name)}, ${clean(overview2.seller.taxNumber)}`] : [],
       buyerLine(buyer),
       `Teljes\xEDt\xE9s: ${clean(invoice.deliveryDate)}, hat\xE1rid\u0151: ${clean(invoice.dueDate) || (invoice.paid || ["card", "cash"].includes(String(invoice.paymentMethod)) ? "a ki\xE1ll\xEDt\xE1s napja" : "a be\xE1ll\xEDt\xE1s szerint")}, fizet\xE9s: ${PAYMENT[String(invoice.paymentMethod)]}${invoice.paid ? ", kifizetve" : ""}`,
       "",
@@ -11323,16 +11492,16 @@ function registerSzamlazoCommands(program2, opts) {
     }
     const key = keyOf2(o.key, cmd) ?? randomUUID5();
     requireLogin(opts, wantsJson(cmd));
-    const [found, overview] = [await load2(cmd, `/invoices/${id}`), await load2(cmd, "")];
-    const refusal2 = found.kind === "storno" ? "sztorn\xF3 sz\xE1ml\xE1t nem lehet sztorn\xF3zni." : found.related ? `m\xE1r sztorn\xF3zva van: ${clean(found.related.number)}` : found.environment !== overview.environment ? `ez ${modeName(found.environment)} sz\xE1mla, a sz\xE1ml\xE1z\xF3 most ${modeName(overview.environment)} m\xF3dban van.` : found.environment === "live" && overview.liveAvailable === false ? TEST_ONLY : void 0;
+    const [found, overview2] = [await load2(cmd, `/invoices/${id}`), await load2(cmd, "")];
+    const refusal2 = found.kind === "storno" ? "sztorn\xF3 sz\xE1ml\xE1t nem lehet sztorn\xF3zni." : found.related ? `m\xE1r sztorn\xF3zva van: ${clean(found.related.number)}` : found.environment !== overview2.environment ? `ez ${modeName(found.environment)} sz\xE1mla, a sz\xE1ml\xE1z\xF3 most ${modeName(overview2.environment)} m\xF3dban van.` : found.environment === "live" && overview2.liveAvailable === false ? TEST_ONLY : void 0;
     preview(cmd, { action: "storno", invoice: brief(found), key }, [`Sztorn\xF3z\xE1s: ${briefLine(found)}`, "Ezt nem lehet visszavonni."], `Ha rendben van, futtasd \xFAjra ugyanezt, \xE9s tedd hozz\xE1: --key ${key} --yes`, refusal2);
   });
   root.command("report <id>").description("A NAV-jelent\xE9s \xFAjrak\xFCld\xE9se, vagy a NAV megk\xE9rdez\xE9se most. Mag\xE1t\xF3l is megy, n\xE9h\xE1ny percenk\xE9nt. Alapb\xF3l csak el\u0151n\xE9zet; k\xFCld\xE9s: --yes").option("--yes", "t\xE9nyleg elk\xFCldi").action(async (value, o, cmd) => {
     const id = idOf2(value, cmd);
     if (o.yes) return write(cmd, () => post2(`/invoices/${id}/nav`), `Az \xE1llapot: haszno szamlazo show ${id}`);
     requireLogin(opts, wantsJson(cmd));
-    const [found, overview] = [await load2(cmd, `/invoices/${id}`), await load2(cmd, "")];
-    const done = ["accepted", "warning"].includes(found.nav.status) ? "a NAV m\xE1r elfogadta ezt a sz\xE1ml\xE1t, nincs teend\u0151." : found.nav.status === "no_credentials" && overview.nav?.[found.environment]?.saved === false ? szamlazoHint("szamlazo_no_credentials") : void 0;
+    const [found, overview2] = [await load2(cmd, `/invoices/${id}`), await load2(cmd, "")];
+    const done = ["accepted", "warning"].includes(found.nav.status) ? "a NAV m\xE1r elfogadta ezt a sz\xE1ml\xE1t, nincs teend\u0151." : found.nav.status === "no_credentials" && overview2.nav?.[found.environment]?.saved === false ? szamlazoHint("szamlazo_no_credentials") : void 0;
     preview(cmd, { action: "report", invoice: brief(found) }, invoiceLines(found, false).slice(0, -2), "Ha rendben van, futtasd \xFAjra ugyanezt, \xE9s tedd hozz\xE1: --yes", done);
   });
 }
@@ -11489,9 +11658,9 @@ function registerSzamlazzhuCommands(program2, opts) {
   const keyed = (command) => command.option("--key <kulcs>", "a bizonylat egyedi kulcsa az el\u0151n\xE9zetb\u0151l; ugyanazzal a kulccsal nem k\xE9sz\xFCl m\xE1sodik");
   async function connected(json) {
     requireLogin(opts, json);
-    const overview = await get(SZAMLAZZHU_API, opts).catch((error) => failCli(error, 1, { json }));
-    if (!overview.connected) failCli("A Sz\xE1ml\xE1zz.hu nincs bek\xF6tve.", 1, { json, code: "szamlazzhu_no_key", hint: szamlazzhuHint("szamlazzhu_no_key") });
-    return overview;
+    const overview2 = await get(SZAMLAZZHU_API, opts).catch((error) => failCli(error, 1, { json }));
+    if (!overview2.connected) failCli("A Sz\xE1ml\xE1zz.hu nincs bek\xF6tve.", 1, { json, code: "szamlazzhu_no_key", hint: szamlazzhuHint("szamlazzhu_no_key") });
+    return overview2;
   }
   const amountsOf = (document) => request("POST", `${SZAMLAZZHU_API}/documents/amounts`, document, once2);
   const currencyOf = (document) => String(document.currency ?? "HUF");
@@ -12540,19 +12709,19 @@ function cut2(text, max) {
   return flat.length > max ? flat.slice(0, max - 1) + "\u2026" : flat;
 }
 function inputSummary(input) {
-  const parts = [];
+  const parts2 = [];
   for (const [k, v] of Object.entries(input)) {
     if (v === void 0 || v === null) continue;
     if (Array.isArray(v)) {
       const ops = v.map((o) => o && typeof o === "object" && typeof o["op"] === "string" ? o["op"] : null).filter(Boolean);
-      parts.push(ops.length ? `${k}: ${ops.join(", ")}` : `${k}: ${v.length} db`);
+      parts2.push(ops.length ? `${k}: ${ops.join(", ")}` : `${k}: ${v.length} db`);
     } else if (typeof v === "object") {
-      parts.push(`${k}: {\u2026}`);
+      parts2.push(`${k}: {\u2026}`);
     } else {
-      parts.push(`${k}: ${String(v)}`);
+      parts2.push(`${k}: ${String(v)}`);
     }
   }
-  return cut2(parts.join(" \xB7 "), SUMMARY_MAX);
+  return cut2(parts2.join(" \xB7 "), SUMMARY_MAX);
 }
 function describeInput(input) {
   const lines2 = [];
@@ -13699,40 +13868,40 @@ var count2 = (min, max) => (text) => {
   if (!(n2 >= min && n2 <= max)) throw new InvalidArgumentError3(`${min} \xE9s ${max} k\xF6z\xF6tti eg\xE9sz sz\xE1mot adj meg.`);
   return n2;
 };
-var unreadIn = (overview, parts) => (overview.problems ?? []).filter((p) => parts.includes(p.part ?? "")).map((p) => clean(p.connection) || "?");
+var unreadIn = (overview2, parts2) => (overview2.problems ?? []).filter((p) => parts2.includes(p.part ?? "")).map((p) => clean(p.connection) || "?");
 var realDeps = { sleep: (ms) => new Promise((resolve4) => setTimeout(resolve4, ms)), now: Date.now };
 function registerDeployCommands(program2, opts, deps = realDeps) {
   const read2 = (name, args = {}) => mcpJson(name, args, opts, "read");
   async function coolify(withLast) {
     const none = { deployments: [], partial: true, problems: [] };
-    const [overview, deployments] = await Promise.all([
+    const [overview2, deployments] = await Promise.all([
       read2("haszno_coolify_overview"),
       withLast ? read2("haszno_coolify_deployments", { limit: 50 }).catch((error) => ({ ...none, problems: [{ message: clean(error.message) }] })) : none
     ]);
-    const apps = (overview.applications ?? []).map((a) => {
+    const apps = (overview2.applications ?? []).map((a) => {
       const last = deployments.deployments.find((d) => d.connectionId === a.connectionId && d.applicationUuid === a.uuid && d.kind !== "preview");
       return { on: "coolify", connectionId: a.connectionId, id: a.uuid, name: a.name, state: a.state, branch: a.branch, domains: a.domains, last: last ? lastOf(last.uuid, last) : null, lastKnown: !!last || !deployments.partial };
     });
     return {
       on: "coolify",
-      connected: overview.connected !== false,
-      connections: (overview.connections ?? []).map((c) => c.id),
+      connected: overview2.connected !== false,
+      connections: (overview2.connections ?? []).map((c) => c.id),
       apps,
       partial: false,
-      unread: unreadIn(overview, ["all", "applications"]),
-      problems: [...new Set([...overview.problems ?? [], ...deployments.problems ?? []].map((p) => clean(p.message)))]
+      unread: unreadIn(overview2, ["all", "applications"]),
+      problems: [...new Set([...overview2.problems ?? [], ...deployments.problems ?? []].map((p) => clean(p.message)))]
     };
   }
   async function vercel(name) {
-    const overview = await read2("haszno_vercel_overview", { ...name !== void 0 && { name }, limit: MAX_PROJECTS });
-    const projects = overview.projects ?? [];
+    const overview2 = await read2("haszno_vercel_overview", { ...name !== void 0 && { name }, limit: MAX_PROJECTS });
+    const projects = overview2.projects ?? [];
     return {
       on: "vercel",
-      connected: overview.connected !== false,
-      connections: (overview.connections ?? []).map((c) => c.id),
-      unread: unreadIn(overview, ["all"]),
-      partial: overview.partial === true || (overview.total ?? 0) > projects.length,
-      problems: (overview.problems ?? []).map((p) => clean(p.message)),
+      connected: overview2.connected !== false,
+      connections: (overview2.connections ?? []).map((c) => c.id),
+      unread: unreadIn(overview2, ["all"]),
+      partial: overview2.partial === true || (overview2.total ?? 0) > projects.length,
+      problems: (overview2.problems ?? []).map((p) => clean(p.message)),
       apps: projects.map((p) => ({ on: "vercel", connectionId: p.connectionId, id: p.id, name: p.name, state: null, branch: p.branch, domains: p.domains, last: p.last && lastOf(p.last.id, p.last), lastKnown: !p.lastUnread }))
     };
   }
@@ -14281,9 +14450,9 @@ function externalFiles(html) {
   return [...found];
 }
 function pageAt(value, json) {
-  const parts = value.includes("/") ? value.split("/") : ["workspace", value];
-  const [project = "", slug = ""] = parts;
-  if (parts.length !== 2 || !PROJECT.test(project) || !SLUG.test(slug)) {
+  const parts2 = value.includes("/") ? value.split("/") : ["workspace", value];
+  const [project = "", slug = ""] = parts2;
+  if (parts2.length !== 2 || !PROJECT.test(project) || !SLUG.test(slug)) {
     return failCli("Az oldal kulcsa <projekt>/<slug> alak\xFA (a kulcsokat a haszno page list \xEDrja ki).", 2, { json });
   }
   return { key: `${project}/${slug}`, path: `${BASE}/${project}/${slug}` };
@@ -16270,7 +16439,7 @@ function registerMediaCommands(program2, http, overrides = {}) {
     }
     return now;
   }
-  async function save(creations, dir) {
+  async function save2(creations, dir) {
     mkdirSync12(dir, { recursive: true });
     const files = [];
     for (const g of creations) {
@@ -16291,7 +16460,7 @@ function registerMediaCommands(program2, http, overrides = {}) {
     let failure;
     if (out) {
       try {
-        files = await save(result.creations, out);
+        files = await save2(result.creations, out);
       } catch (error) {
         failure = error;
       }
@@ -16528,6 +16697,7 @@ var examples = [
   { command: "haszno stores", description: "N\xE9zd meg egyben, hogy mennek a bek\xF6t\xF6tt webshopjaid." },
   { command: "haszno restock", description: "Mi fogy ki, \xE9s mennyit \xE9rdemes ut\xE1nrendelni?" },
   { command: "haszno pack", description: "Mit kell ma becsomagolni, \xE9s melyik c\xEDmke v\xE1r nyomtat\xE1sra?" },
+  { command: "haszno credits limits", description: "Mi mennyi kreditet vitt el ebben a h\xF3napban, \xE9s milyen korl\xE1t van rajta?" },
   { command: "haszno watchers", description: "Mit tal\xE1ltak a figyel\u0151k: dr\xE1gul\xE1s, vesztes\xE9ges hirdet\xE9s, elakadt csomag?" },
   { command: "haszno capabilities k\xE9sik a rendel\xE9s", description: "Keress parancsot a saj\xE1t szavaiddal (kapcsolat n\xE9lk\xFCl is)." },
   { command: "haszno products list --json", description: "List\xE1zd a saj\xE1t bolt term\xE9keit." },
@@ -16782,11 +16952,11 @@ async function search2(query, lang, limit, cache) {
   const pages = await loadPages2(lang, cache);
   const entries = (await Promise.all(pages.map(async (page) => {
     const { intro, blocks } = split(await loadMarkdown(lang, page, cache), page.sections);
-    const parts = [
+    const parts2 = [
       { text: plainText(intro) },
       ...blocks.map((block2) => ({ section: block2, text: plainText(block2.own) }))
     ];
-    return parts.map(({ section, text }) => {
+    return parts2.map(({ section, text }) => {
       const title = fold2(page.title);
       const heading = section ? fold2(section.title) : "";
       return { page, section, text, title, heading, all: `${title} ${heading} ${fold2(text)}` };
@@ -16948,9 +17118,9 @@ function checkSize(letter, json) {
   }
 }
 function sendTime(value, json) {
-  const parts = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/.exec(value.trim());
-  const at = parts ? new Date(value.trim()) : void 0;
-  const realDay = parts && Number(parts[3]) <= new Date(Date.UTC(Number(parts[1]), Number(parts[2]), 0)).getUTCDate();
+  const parts2 = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/.exec(value.trim());
+  const at = parts2 ? new Date(value.trim()) : void 0;
+  const realDay = parts2 && Number(parts2[3]) <= new Date(Date.UTC(Number(parts2[1]), Number(parts2[2]), 0)).getUTCDate();
   if (!at || !realDay || Number.isNaN(at.getTime())) {
     return failCli(`\xC9rv\xE9nytelen --at id\u0151pont: "${value}". P\xE9lda: 2027-01-15T09:00 (helyi id\u0151) vagy 2027-01-15T08:00:00Z.`, 2, { json });
   }
@@ -17852,6 +18022,7 @@ registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedO
 registerTodayCommands(program, sharedOpts);
 registerStoresCommands(program, sharedOpts);
 registerRestockCommands(program, sharedOpts);
+registerCreditsCommands(program, sharedOpts);
 registerWatchersCommands(program, sharedOpts);
 registerPackCommands(program, sharedOpts);
 registerStockCommands(program, sharedOpts);
@@ -17903,13 +18074,13 @@ configureCommandErrors(program, () => Boolean(program.opts().json || process.arg
 program.on("option:fields", () => program.setOptionValue("json", true));
 program.on("option:compact", () => program.setOptionValue("json", true));
 function commandPath(action) {
-  const parts = [];
+  const parts2 = [];
   let cmd = action;
   while (cmd !== null && cmd !== program) {
-    parts.unshift(cmd.name());
+    parts2.unshift(cmd.name());
     cmd = cmd.parent ?? null;
   }
-  return parts;
+  return parts2;
 }
 var diagnostics = process.env["HASZNO_DIAGNOSTICS"] === "1";
 var target;

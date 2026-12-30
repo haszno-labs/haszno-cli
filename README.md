@@ -255,6 +255,23 @@ haszno security --fail-on high --site 7         # CI: high or critical; `--fail-
 An npm list is only as new as the build that sent it: send it before the check. Packages without any vulnerability data (paid plugins, packages that are not from the public npm registry) cannot be compared: they are counted in the output and do not change the
 exit code. A repair is started by the signed-in owner: https://haszno.com/app/boltbiztonsag.
 
+## Credit limits
+
+Run `haszno credits limits` to see process IDs, monthly usage, limits and reset times. Add `--json` to any command.
+Changes require `billing.manage`. Tightening takes effect immediately. For increases, switching to warning only or removing a limit, give the owner the printed approval link. The change stays pending until approved.
+
+Limits default to a month. Use `--per day` for a daily limit and `--watch` to warn without stopping spending or `--stop` to stop it. Without either, an existing limit keeps its way and a new one stops.
+Use `--person` with an ID or a unique name. Omit it for everyone.
+`all` covers all credits. `agents` and `paid` are shop-wide daily caps. `off` sets zero.
+
+```sh
+haszno credits limits --json
+haszno credits limit set blue:voice 20_000 --per day --person 7 --watch
+haszno credits limit set agents 500
+haszno credits limit off studio:video
+haszno credits limit remove studio:video
+```
+
 ## Watchers — what the daily checks found
 
 ```bash
