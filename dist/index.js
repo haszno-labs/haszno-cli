@@ -14618,8 +14618,9 @@ function headingOf(markdown) {
   let fence = "";
   for (; at < lines2.length; at++) {
     const line = lines2[at].slice(0, 500).trimEnd();
-    const mark = /^ {0,3}(```|~~~)/.exec(line)?.[1];
-    if (mark) fence = fence === "" ? mark : fence === mark ? "" : fence;
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark && !fence) fence = mark;
+    else if (mark?.startsWith(fence) && line.trimStart() === mark) fence = "";
     if (mark || fence) continue;
     let text2 = /^ {0,3}#{1,6}[ \t]+(.*)$/.exec(line)?.[1];
     if (text2 !== void 0) {
@@ -14636,7 +14637,7 @@ function headingOf(markdown) {
 // src/commands/page-look.ts
 import { spawn as spawn3, spawnSync } from "child_process";
 import { randomBytes as randomBytes4 } from "crypto";
-import { existsSync as existsSync5, mkdirSync as mkdirSync8, mkdtempSync, rmSync as rmSync2 } from "fs";
+import { mkdirSync as mkdirSync8, mkdtempSync, rmSync as rmSync2, statSync as statSync6 } from "fs";
 import { createServer as createServer2 } from "http";
 import { tmpdir } from "os";
 import { basename as basename2, extname as extname2, join as join10, resolve as resolve4 } from "path";
@@ -14732,7 +14733,7 @@ async function stayed() {
 }
 
 async function look() {
-  await page.cdp("Emulation.setDeviceMetricsOverride", { width: view.width, height: view.height, deviceScaleFactor: 1, mobile: false });
+  await page.cdp("Emulation.setDeviceMetricsOverride", { width: view.width, height: view.height, deviceScaleFactor: 1, mobile: view.touch });
   await page.cdp("Emulation.setTouchEmulationEnabled", { enabled: view.touch });
   // The policy does not stop the page from sending its own window elsewhere: such a request is held and never goes out.
   await page.cdp("Fetch.enable", { patterns: DATA.held.map((urlPattern) => ({ urlPattern })) });
@@ -14917,6 +14918,7 @@ function parseSteps(text2) {
   const steps = [];
   for (const [i, raw] of list3.entries()) {
     const s = raw ?? {};
+    if (typeof s.on === "string" && /^text=\s*(?:"\s*")?$/.test(s.on.trimEnd())) return `\xDCres sz\xF6vegkeres\xE9s (${i + 1}. l\xE9p\xE9s).`;
     if (s.do === "click" && filled(s.on)) steps.push({ do: "click", on: s.on });
     else if (s.do === "fill" && filled(s.on) && typeof s.value === "string" && s.value.length <= 1e4) steps.push({ do: "fill", on: s.on, value: s.value });
     else if (s.do === "press" && typeof s.key === "string" && s.key !== "" && s.key.length <= 50) steps.push({ do: "press", key: s.key });
@@ -14938,6 +14940,7 @@ function parseAnswer(stdout, mark, size, steps) {
   } catch {
     return void 0;
   }
+  if (!a || typeof a.snapshot !== "string" || !Array.isArray(a.errors) || !Array.isArray(a.steps)) return void 0;
   const over = a.overflow;
   const results = items(a.steps, MAX_STEPS);
   return {
@@ -14995,15 +14998,19 @@ function registerPageLook(group, opts, shared, start = startEgo) {
         const screenshot = join10(dir, `${name}-${size}-${id}.png`);
         const run2 = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs: VIEW_LIMIT_MS, signal });
         if (run2.missing) throw new CodedError(`Az oldal megn\xE9z\xE9s\xE9hez az ego-browser kell ezen a g\xE9pen (Node ${EGO_NODE} vagy \xFAjabb). ${INSTALL}`, "ego_browser_missing");
-        if (signal.aborted || run2.timedOut) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS });
+        if (signal.aborted || run2.timedOut || run2.code !== 0) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS });
         if (signal.aborted) throw new CodedError("Megszak\xEDtva: az oldalt nem n\xE9zt\xFCk meg.", "interrupted");
-        const view = parseAnswer(run2.stdout, mark, size, steps);
+        const reported = steps.map((step) => step.do === "fill" ? { ...step, value: "\u2022\u2022\u2022\u2022" } : step);
+        const view = !run2.timedOut && run2.code === 0 ? parseAnswer(run2.stdout, mark, size, reported) : void 0;
         if (view) {
-          if (!existsSync5(view.screenshot)) view.screenshot = "";
+          if (view.screenshot !== screenshot || !statSync6(screenshot, { throwIfNoEntry: false })?.isFile()) {
+            view.screenshot = "";
+            view.errors.push({ kind: "error", message: "Nem k\xE9sz\xFClt k\xE9perny\u0151k\xE9p." });
+          }
           views.push(view);
         } else if (run2.timedOut) {
           const message = `${VIEW_LIMIT_MS / 1e3} m\xE1sodperc alatt sem lett k\xE9sz: le\xE1ll\xEDtottuk a n\xE9z\xE9shez ind\xEDtott ego-browser folyamatot (m\xE1st nem).`;
-          views.push({ ...emptyView(size), errors: [{ kind: "error", message }], steps: steps.map((step) => ({ step, ok: false, detail: "nem tudni, lefutott-e: id\u0151t\xFAll\xE9p\xE9s", changed: false })) });
+          views.push({ ...emptyView(size), errors: [{ kind: "error", message }], steps: reported.map((step) => ({ step, ok: false, detail: "nem tudni, lefutott-e: id\u0151t\xFAll\xE9p\xE9s", changed: false })) });
         } else {
           const old = Number(process.versions.node.split(".")[0]) < EGO_NODE ? ` Az ego-browserhez Node ${EGO_NODE} vagy \xFAjabb kell, ez itt ${process.versions.node}.` : "";
           const why2 = cut(clean(run2.stderr.trim() || run2.stdout.trim()), 500);
@@ -15120,7 +15127,10 @@ function fields(o, json) {
   return given3;
 }
 function refused(error, json, hint) {
-  if (error instanceof HasznoApiError && error.status === 409 && !error.mayHaveRun) {
+  if (error instanceof HasznoApiError && error.mayHaveRun) {
+    return failCli(error, 1, { json, hint: uncertainWrite("Olvasd \xFAjra az oldalt (haszno page get)") });
+  }
+  if (error instanceof HasznoApiError && error.status === 409) {
     return failCli("Az oldal k\xF6zben megv\xE1ltozott: nem mentett\xFCnk \xE9s nem t\xF6r\xF6lt\xFCnk semmit. Olvasd \xFAjra (haszno page get), \xE9s ism\xE9teld meg a m\u0171veletet.", 1, { json, code: "revision_conflict" });
   }
   return failCli(error, 1, { json, ...hint !== void 0 && error instanceof HasznoApiError && error.status === 400 && { hint } });
@@ -15168,7 +15178,7 @@ async function publish(source, o, cmd, opts) {
   try {
     saved = await put(path2, { title, html: content, ...present && { revision: present.revision }, ...changes && { format }, ...about }, opts);
   } catch (error) {
-    if (!o.replace && error instanceof HasznoApiError && error.status === 409) {
+    if (!o.replace && error instanceof HasznoApiError && error.status === 409 && !error.mayHaveRun) {
       return failCli(`M\xE1r van ilyen oldal: ${key}. A cser\xE9j\xE9hez futtasd \xFAjra a --replace kapcsol\xF3val (vagy adj meg m\xE1sik --slug \xE9rt\xE9ket).`, 1, { json, code: "page_exists" });
     }
     return refused(error, json);
@@ -15245,7 +15255,7 @@ async function edit(value, o, cmd, opts) {
   try {
     saved = await post(`${path2}/edit`, { revision, edits, ...about }, opts);
   } catch (error) {
-    if (error instanceof HasznoApiError && error.status === 404) {
+    if (error instanceof HasznoApiError && error.status === 404 && !error.mayHaveRun) {
       return failCli("A szerver m\xE9g nem tudja a helyben m\xF3dos\xEDt\xE1st (vagy az oldal k\xF6zben t\xF6rl\u0151d\xF6tt): nem mentett\xFCnk semmit.", 1, {
         json,
         code: "edit_unsupported",
@@ -15262,7 +15272,8 @@ async function list2(cmd, opts) {
   const all = await load(json, async () => {
     let page = await get(`${BASE}?offset=0`, opts);
     const items2 = [...page.items];
-    for (let offset = 0; page.nextOffset !== null && page.nextOffset > offset; ) {
+    for (let offset = 0; page.nextOffset != null; ) {
+      if (!Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset) throw new Error("Az oldalak list\xE1ja hi\xE1nyos: hib\xE1s lapoz\xE1s.");
       offset = page.nextOffset;
       page = await get(`${BASE}?offset=${offset}`, opts);
       items2.push(...page.items);
@@ -15300,7 +15311,7 @@ ${OWNER_ONLY}`).action((source, options2, cmd) => publish(source, options2, cmd,
     }
     if (json) printJson(page);
     else {
-      if (output === void 0) process.stdout.write(page.html);
+      if (output === void 0) process.stdout.write(process.stdout.isTTY ? page.html.split("\n").map(clean).join("\n") : page.html);
       tellShare(page);
     }
   });
@@ -15345,7 +15356,7 @@ ${OWNER_ONLY}`).action((source, options2, cmd) => publish(source, options2, cmd,
 }
 
 // src/commands/api.ts
-import { readFileSync as readFileSync18, writeFileSync as writeFileSync12, mkdirSync as mkdirSync9, existsSync as existsSync6 } from "fs";
+import { readFileSync as readFileSync18, writeFileSync as writeFileSync12, mkdirSync as mkdirSync9, existsSync as existsSync5 } from "fs";
 import { homedir as homedir3 } from "os";
 import { join as join11 } from "path";
 import readline3 from "readline";
@@ -15442,7 +15453,7 @@ var CACHE_FILE = join11(CACHE_DIR, "openapi.json");
 var CACHE_TTL_MS = 10 * 60 * 1e3;
 function readCache() {
   try {
-    if (!existsSync6(CACHE_FILE)) return null;
+    if (!existsSync5(CACHE_FILE)) return null;
     const raw = readFileSync18(CACHE_FILE, "utf-8");
     return JSON.parse(raw);
   } catch {
@@ -16299,7 +16310,7 @@ function registerSupplierCommands(program2, http) {
 // src/commands/update.ts
 import { execFileSync as execFileSync2 } from "child_process";
 import { createHash as createHash2 } from "crypto";
-import { constants, accessSync, existsSync as existsSync7, mkdirSync as mkdirSync11, mkdtempSync as mkdtempSync2, readFileSync as readFileSync20, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync3, statSync as statSync6, writeFileSync as writeFileSync14 } from "fs";
+import { constants, accessSync, existsSync as existsSync6, mkdirSync as mkdirSync11, mkdtempSync as mkdtempSync2, readFileSync as readFileSync20, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync3, statSync as statSync7, writeFileSync as writeFileSync14 } from "fs";
 import { homedir as homedir4, tmpdir as tmpdir2 } from "os";
 import { dirname as dirname8, isAbsolute as isAbsolute2, join as join12 } from "path";
 var packageName = "@haszno/cli";
@@ -16350,7 +16361,7 @@ function installedCli() {
   const cli = realpathSync3(process.argv[1]);
   const pkg = dirname8(dirname8(cli));
   const prefix = dirname8(dirname8(dirname8(dirname8(pkg))));
-  if (cli !== join12(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync6(prefix).uid !== uid || statSync6(pkg).uid !== uid) {
+  if (cli !== join12(prefix, "lib/node_modules/@haszno/cli/dist/index.js") || statSync7(prefix).uid !== uid || statSync7(pkg).uid !== uid) {
     throw new Error("A figyel\u0151 csak felhaszn\xE1l\xF3i npm-prefixbe glob\xE1lisan telep\xEDtett Haszno CLI-t friss\xEDt.");
   }
   accessSync(join12(prefix, "lib/node_modules/@haszno"), constants.W_OK);
@@ -16418,7 +16429,7 @@ function systemctl(...args) {
 }
 async function updateMcp(prefix, install, run2) {
   const dir = join12(prefix, "lib/node_modules/@haszno/mcp");
-  if (!existsSync7(dir) || realpathSync3(dir) !== dir || statSync6(dir).uid !== process.getuid?.()) return null;
+  if (!existsSync6(dir) || realpathSync3(dir) !== dir || statSync7(dir).uid !== process.getuid?.()) return null;
   const { name, version } = JSON.parse(readFileSync20(join12(dir, "package.json"), "utf8"));
   if (name !== "@haszno/mcp" || typeof version !== "string" || !stableVersion.test(version)) return null;
   const latest = install ? await checkForUpdate(version, run2, (v) => officialDigest(v, "https://github.com/haszno-labs/haszno-mcp/releases/download/"), "@haszno/mcp") : JSON.parse(run2(["view", "@haszno/mcp@latest", "version", "--json"], 4e4));
@@ -16430,12 +16441,12 @@ async function updateMcp(prefix, install, run2) {
 }
 function updateSkill(install) {
   const link = join12(homedir4(), ".claude/skills/haszno");
-  if (!existsSync7(link)) return null;
+  if (!existsSync6(link)) return null;
   const dir = realpathSync3(link);
-  if (dirname8(dir) !== join12(homedir4(), ".haszno/skill/versions") || statSync6(dir).uid !== process.getuid?.()) return null;
+  if (dirname8(dir) !== join12(homedir4(), ".haszno/skill/versions") || statSync7(dir).uid !== process.getuid?.()) return null;
   const record = JSON.parse(readFileSync20(join12(dir, ".haszno-release.json"), "utf8"));
   const updater = join12(dir, "update/update.mjs");
-  if (realpathSync3(updater) !== updater || statSync6(updater).uid !== process.getuid?.() || createHash2("sha256").update(readFileSync20(updater)).digest("hex") !== record.files?.["update/update.mjs"]) {
+  if (realpathSync3(updater) !== updater || statSync7(updater).uid !== process.getuid?.() || createHash2("sha256").update(readFileSync20(updater)).digest("hex") !== record.files?.["update/update.mjs"]) {
     throw new Error("The standalone skill updater was modified.");
   }
   const run2 = (action) => execFileSync2(process.execPath, [updater, action], {
@@ -16862,23 +16873,23 @@ var LOGIN_HINT = "A Higgsfield CLI nincs bejelentkezve. Futtasd: higgsfield auth
 var NO_CREDITS = "A Higgsfield-fi\xF3kodban nincs kredit (0). A vide\xF3gener\xE1l\xE1shoz Higgsfield-el\u0151fizet\xE9s kell: https://higgsfield.ai";
 var MissingBinaryError = class extends Error {
 };
-function resolveWindowsHiggsfield(env, existsSync11) {
+function resolveWindowsHiggsfield(env, existsSync10) {
   const allowCmdShim = (env.PATHEXT ?? ".CMD").split(";").some((ext) => ext.trim().toLowerCase() === ".cmd");
   for (const dir of (env.PATH ?? env.Path ?? "").split(";")) {
     const value = dir.trim().replace(/^"(.*)"$/, "$1");
     if (!value) continue;
     const prefix = path.win32.resolve(value);
     const shim = path.win32.join(prefix, "higgsfield");
-    if (existsSync11(`${shim}.exe`)) return { exe: `${shim}.exe` };
-    if (!existsSync11(shim) && !(allowCmdShim && existsSync11(`${shim}.cmd`))) continue;
+    if (existsSync10(`${shim}.exe`)) return { exe: `${shim}.exe` };
+    if (!existsSync10(shim) && !(allowCmdShim && existsSync10(`${shim}.cmd`))) continue;
     const entry = path.win32.join(prefix, "node_modules", "@higgsfield", "cli", "bin", "higgsfield.js");
-    if (existsSync11(entry)) return { entry };
+    if (existsSync10(entry)) return { entry };
   }
   return void 0;
 }
-function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync11 = fs.existsSync } = {}) {
+function createHiggsfieldRunner({ platform = process.platform, env = process.env, existsSync: existsSync10 = fs.existsSync } = {}) {
   return async (args, opts = {}) => {
-    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync11) : void 0;
+    const win = platform === "win32" ? resolveWindowsHiggsfield(env, existsSync10) : void 0;
     const entry = win?.entry;
     if (platform === "win32" && !win) {
       throw new PrereqError("A Higgsfield CLI Windows-ind\xEDt\xF3f\xE1jlja (higgsfield.js) nem tal\xE1lhat\xF3. Ellen\u0151rizd a PATH be\xE1ll\xEDt\xE1s\xE1t, vagy telep\xEDtsd \xFAjra: npm i -g @higgsfield/cli");
@@ -17559,7 +17570,7 @@ function registerHelpCommands(program2) {
 // src/commands/docs.ts
 import { InvalidArgumentError as InvalidArgumentError6, Option as Option10 } from "commander";
 import { stripVTControlCharacters as stripVTControlCharacters7 } from "util";
-import { mkdirSync as mkdirSync14, readFileSync as readFileSync23, renameSync as renameSync4, statSync as statSync7, writeFileSync as writeFileSync17 } from "fs";
+import { mkdirSync as mkdirSync14, readFileSync as readFileSync23, renameSync as renameSync4, statSync as statSync8, writeFileSync as writeFileSync17 } from "fs";
 import { homedir as homedir6 } from "os";
 import { isAbsolute as isAbsolute3, join as join16 } from "path";
 var HOST = "https://docs.haszno.com";
@@ -17585,7 +17596,7 @@ var cacheFile = (dir, path2) => join16(dir, path2.slice(1).replace(/[^a-z0-9.-]/
 function readCache2(dir, path2, valid) {
   try {
     const file = cacheFile(dir, path2);
-    if (statSync7(file).size > 3 * MAX_DOCS_BYTES) return void 0;
+    if (statSync8(file).size > 3 * MAX_DOCS_BYTES) return void 0;
     const entry = JSON.parse(readFileSync23(file, "utf8"));
     if (typeof entry?.body !== "string" || typeof entry.fetchedAt !== "number" || !valid(entry.body)) return void 0;
     return { fetchedAt: entry.fetchedAt, body: entry.body, etag: typeof entry.etag === "string" ? entry.etag : void 0 };
@@ -17838,7 +17849,7 @@ function registerDocsCommands(program2, { fetch: fetchFn, cacheDir = defaultDocs
 
 // src/commands/mailer.ts
 import { randomUUID as randomUUID7 } from "crypto";
-import { existsSync as existsSync9, readFileSync as readFileSync25, writeFileSync as writeFileSync18 } from "fs";
+import { existsSync as existsSync8, readFileSync as readFileSync25, writeFileSync as writeFileSync18 } from "fs";
 import { Option as Option11 } from "commander";
 
 // src/client/mailer.ts
@@ -18150,7 +18161,7 @@ function registerMailerCommands(program2, opts) {
     assertSecureUrl(url);
     if (o.write !== void 0) {
       try {
-        writeFileSync18(o.write, withBaseUrl(existsSync9(o.write) ? readFileSync25(o.write, "utf8") : "", url), { mode: 384 });
+        writeFileSync18(o.write, withBaseUrl(existsSync8(o.write) ? readFileSync25(o.write, "utf8") : "", url), { mode: 384 });
       } catch {
         failCli(`Nem \xEDrhat\xF3: ${o.write}`, 1, { json });
       }
@@ -18493,7 +18504,7 @@ function registerDataCommands(program2, httpOpts, stdin = readStdin2) {
 
 // src/commands/init.ts
 import { spawn as spawn6 } from "child_process";
-import { existsSync as existsSync10 } from "fs";
+import { existsSync as existsSync9 } from "fs";
 import { homedir as homedir7 } from "os";
 import { join as join17 } from "path";
 var SKILL_REF = "v0.3.0";
@@ -18576,7 +18587,7 @@ A token a konfigur\xE1ci\xF3s f\xE1jlba ker\xFCl; megl\xE9v\u0151 f\xE1jlr\xF3l 
       const skillDir = join17(env["CLAUDE_SKILL_DIR"] || join17(home, ".claude", "skills"), "haszno");
       const step = { target: "skill", status: "skipped", path: skillDir };
       steps.push(step);
-      if (existsSync10(skillDir)) step.status = "exists";
+      if (existsSync9(skillDir)) step.status = "exists";
       else {
         pending.push({
           step,
