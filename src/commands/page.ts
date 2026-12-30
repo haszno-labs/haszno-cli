@@ -8,6 +8,7 @@
  *   haszno page versions <key>
  *   haszno page restore <key> <revision> [--yes]
  *   haszno page edit <key> (--old text --new text | --edits file.json|-) [--title t] [--note n] [--agent a]
+ *   haszno page look <key|file> [--revision r] [--size phone|desktop|both] [--steps file.json|-] [--out dir]
  *   haszno page delete <key> [--yes]
  *
  * <key> is "<project>/<slug>"; a slug alone means the project "workspace". Every command takes --json.
@@ -24,6 +25,7 @@ import { openUrl } from '../client/open.js'
 import { clean, cut, printJson, printLines, requireLogin, table, wantsJson } from '../client/text.js'
 import { localDateTime } from '../client/time.js'
 import { externalFiles, FORMATS, formatOfContent, formatOfName, headingOf, slugOf, titleOf, type Format } from './page-content.js'
+import { registerPageLook } from './page-look.js'
 import { askConfirm } from './products.js'
 import { readLocalFile } from './upload.js'
 
@@ -369,6 +371,8 @@ export function registerPageCommands(program: Command, opts: HttpOptions): void 
     .option('--note <szöveg>', 'mi változott')
     .option('--agent <név>', 'ki módosította')
     .action((value: string, options: EditOptions, cmd: Command) => edit(value, options, cmd, opts))
+
+  registerPageLook(group, opts, { pageAt, load, readText, maxBytes: MAX_PAGE_BYTES, tooBig: TOO_BIG })
 
   group.command('delete <kulcs>')
     .description('Egy oldal törlése minden változatával, nyilvános linkjével és meghívásával; nem vonható vissza (rákérdez)')

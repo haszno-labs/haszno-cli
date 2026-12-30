@@ -98,6 +98,7 @@ export const WORDS: Record<string, string> = {
   'page versions': 'html oldal valtozatok verziok elozmeny history artifact',
   'page restore': 'html oldal visszaallitas allitsd vissza korabbi regi valtozat verzio undo artifact',
   'page edit': 'html oldal modositas modositsd javitas atiras csere szoveg artifact',
+  'page look': 'html oldal megnezes megnezni kinezet kinez kiprobalas teszteles gombok mukodnek hibak kepernyokep telefon bongeszo screenshot preview artifact',
   'page delete': 'html oldal torles artifact',
   'webshop pages': 'weboldal oldal szerkesztes honlap site page',
   'ads campaigns list': 'hirdetes kampany google reklam campaign',
