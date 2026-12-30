@@ -139,6 +139,7 @@ var WORDS = {
   "page versions": "html oldal valtozatok verziok elozmeny history artifact",
   "page restore": "html oldal visszaallitas allitsd vissza korabbi regi valtozat verzio undo artifact",
   "page edit": "html oldal modositas modositsd javitas atiras csere szoveg artifact",
+  "page look": "html oldal megnezes megnezni kinezet kinez kiprobalas teszteles gombok mukodnek hibak kepernyokep telefon bongeszo screenshot preview artifact",
   "page delete": "html oldal torles artifact",
   "webshop pages": "weboldal oldal szerkesztes honlap site page",
   "ads campaigns list": "hirdetes kampany google reklam campaign",
@@ -2158,7 +2159,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-5ZZF23QU.js");
+    const { runAdsMcp } = await import("./ads-mcp-VTYEHXU2.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2236,4 +2237,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-TR5TZQJT.js.map
+//# sourceMappingURL=chunk-INK2KIG5.js.map

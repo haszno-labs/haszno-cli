@@ -297,6 +297,7 @@ riport-keszites | haszno page publish - --title "Heti riport" --slug heti --repl
 haszno page list
 haszno page get workspace/heti -o heti.html
 haszno page open workspace/heti                 # megnyitja, vagy kiírja a linket
+haszno page look workspace/heti                 # megnézi telefonon és gépen: kép, hibák, kilógó elemek (vagy: riport.html; ego-browser kell hozzá)
 haszno page delete workspace/heti               # rákérdez; --yes: kérdés nélkül
 ```
 
