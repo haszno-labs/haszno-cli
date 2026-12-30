@@ -75,8 +75,8 @@ var maxRepoChangeBytes = 3e6;
 var maxRepoJsonBytes = 4e6;
 var RepoInputError = class extends Error {
 };
-function rejectToken(text2, message) {
-  if (text2 !== void 0 && redactGitHubTokens(text2) !== text2) throw new RepoInputError(message);
+function rejectToken(text, message) {
+  if (text !== void 0 && redactGitHubTokens(text) !== text) throw new RepoInputError(message);
 }
 async function postRepoWrite(path2, body, opts) {
   if ("title" in body) {
@@ -118,10 +118,10 @@ var McpToolError = class extends Error {
   }
   first;
 };
-function parseRpcBody(text2) {
-  const trimmed = text2.trimStart();
+function parseRpcBody(text) {
+  const trimmed = text.trimStart();
   if (trimmed.startsWith("{")) return JSON.parse(trimmed);
-  const data = text2.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).pop();
+  const data = text.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).pop();
   if (!data) throw new Error("A Haszno MCP szerver \xFCres v\xE1laszt adott.");
   return JSON.parse(data);
 }
@@ -171,7 +171,7 @@ async function repeated(repeatable, opts, send2) {
 }
 async function callOnce(name, args, opts, read2) {
   const result = await rpc("tools/call", { name, arguments: args }, opts, read2);
-  const blocks = (result.content ?? []).map((part) => part.text ?? "").filter((text2, i) => i === 0 || !text2.startsWith(UNTRUSTED_MARK));
+  const blocks = (result.content ?? []).map((part) => part.text ?? "").filter((text, i) => i === 0 || !text.startsWith(UNTRUSTED_MARK));
   if (result.isError) throw new McpToolError(blocks.join("\n") || "Ismeretlen hiba", blocks[0]);
   return blocks;
 }
@@ -248,9 +248,9 @@ function apiError(error) {
   if (status) return new HasznoApiError(Number(status), message);
   try {
     const body = JSON.parse(error.first);
-    const text2 = (body.data?.error ?? body.error)?.replace(PREFIXED, "$2");
+    const text = (body.data?.error ?? body.error)?.replace(PREFIXED, "$2");
     const code = body.data?.code ?? body.code;
-    return text2 || body.status ? new HasznoApiError(body.status ?? 500, text2 ?? `HTTP ${body.status}`, code) : error;
+    return text || body.status ? new HasznoApiError(body.status ?? 500, text ?? `HTTP ${body.status}`, code) : error;
   } catch {
     return error;
   }
@@ -298,7 +298,7 @@ function wholePart(preview) {
     } else if (c === "," && open.length === 3 && open[1] === "]" && open[2] === "}") itemCut = `${preview.slice(itemStart, i)}}`;
     else if (c === "," && (open.length === 1 || open.length === 2 && open[1] === "]")) cut3 = preview.slice(0, i) + [...open].reverse().join("");
   }
-  const parse = (text2) => JSON.parse(text2);
+  const parse = (text) => JSON.parse(text);
   return { data: cut3 ? parse(cut3) : {}, ...itemCut && { cutItem: parse(itemCut) } };
 }
 async function apiCall(method, path2, opts, { body, query } = {}) {
@@ -935,10 +935,10 @@ function fit(s, width) {
   const t = truncate(s, width);
   return t + " ".repeat(Math.max(0, width - visibleWidth(t)));
 }
-function wrap(text2, width) {
+function wrap(text, width) {
   if (width <= 0) return [""];
   const lines2 = [];
-  for (const paragraph of sanitize(text2, true).split("\n")) {
+  for (const paragraph of sanitize(text, true).split("\n")) {
     let line = "";
     for (const word2 of paragraph.split(/\s+/).filter(Boolean)) {
       const sep2 = line ? " " : "";
@@ -981,7 +981,7 @@ function agentLabel(s, busy) {
   }
 }
 function entryLines(entry, c, width) {
-  const indented2 = (prefixWidth, text2, style) => wrap(text2, Math.max(1, width - prefixWidth)).map((l) => " ".repeat(prefixWidth) + style + l + c.reset);
+  const indented2 = (prefixWidth, text, style) => wrap(text, Math.max(1, width - prefixWidth)).map((l) => " ".repeat(prefixWidth) + style + l + c.reset);
   switch (entry.kind) {
     case "user":
       return wrap(entry.text, Math.max(1, width - 5)).map((l, i) => (i === 0 ? `${c.cyan}${c.bold}te \u203A${c.reset} ` : "     ") + l);
@@ -1885,17 +1885,17 @@ function pickFields(data, fields2) {
   const missing = fields2.filter((field) => !found.has(field) && (absent.has(field) || !maybe.has(field) && available.size > 0));
   return { value, missing, available: [...available] };
 }
-function filterOutput(text2, fields2, warn, compact = false) {
-  if (!/^\s*[[{]/.test(text2)) return text2;
+function filterOutput(text, fields2, warn, compact = false) {
+  if (!/^\s*[[{]/.test(text)) return text;
   let data;
   try {
-    data = JSON.parse(text2);
+    data = JSON.parse(text);
   } catch {
-    return text2;
+    return text;
   }
   const { value, missing, available } = fields2.length ? pickFields(data, fields2) : { value: data, missing: [], available: [] };
   if (missing.length) warn(sanitize(`Figyelmeztet\xE9s: nincs ilyen mez\u0151 a v\xE1laszban: ${missing.join(", ")}. El\xE9rhet\u0151 mez\u0151k: ${available.join(", ")}`) + "\n");
-  return terminalJson(value, !compact && text2.trim().includes("\n") ? 2 : 0) + (text2.endsWith("\n") ? "\n" : "");
+  return terminalJson(value, !compact && text.trim().includes("\n") ? 2 : 0) + (text.endsWith("\n") ? "\n" : "");
 }
 function filterStdout(fields2, stdout = process.stdout, compact = false) {
   const write = stdout.write.bind(stdout);
@@ -2353,13 +2353,13 @@ function parseCondition(input) {
   return { field, op, value: Number(raw) };
 }
 function ownRule(opts) {
-  const { trigger, strategy, maxChangePct, text: text2 } = opts;
+  const { trigger, strategy, maxChangePct, text } = opts;
   const types = opts.action ?? [];
   if (!trigger || !TRIGGERS.includes(trigger)) die2(`Saj\xE1t szab\xE1lyhoz --trigger kell: ${TRIGGERS.join(", ")} (vagy --template <kulcs>).`, 2);
   if (!types.length) die2(`Saj\xE1t szab\xE1lyhoz --action kell: ${ACTIONS.join(", ")}`, 2);
   const unknown = types.find((type) => !ACTIONS.includes(type));
   if (unknown !== void 0) die2(`Ismeretlen m\u0171velet: "${unknown}". Lehets\xE9ges: ${ACTIONS.join(", ")}`, 2);
-  if (types.includes("notify") !== Boolean(text2)) die2("A notify m\u0171velet \xE9s a --text csak egy\xFCtt adhat\xF3 meg.", 2);
+  if (types.includes("notify") !== Boolean(text)) die2("A notify m\u0171velet \xE9s a --text csak egy\xFCtt adhat\xF3 meg.", 2);
   if ((strategy !== void 0 || maxChangePct !== void 0) && !types.includes("propose_price")) {
     die2("A --strategy \xE9s a --max-change-pct csak a propose_price m\u0171velethez adhat\xF3.", 2);
   }
@@ -2367,7 +2367,7 @@ function ownRule(opts) {
   if (maxChangePct !== void 0 && !/^\d+(\.\d+)?$/.test(maxChangePct)) die2("A --max-change-pct nem negat\xEDv sz\xE1m.", 2);
   const conditions = (opts.condition ?? []).map(parseCondition);
   const actions = types.map((type) => {
-    if (type === "notify") return { type, params: { text: text2 } };
+    if (type === "notify") return { type, params: { text } };
     if (type !== "propose_price") return { type };
     const params = {
       ...strategy !== void 0 && { strategy },
@@ -3197,15 +3197,15 @@ var reason = ({ code, error }) => code && WHY[code] || clean(error) || clean(cod
 var ids = (values) => values.join(", ");
 function parseItems(source, json) {
   const refuse = (message) => failCli(message, 2, { json, hint: 'P\xE9lda: [{"productId":17,"textsVersion":"\u2026","seoTitle":"\u2026"}]. A textsVersion innen j\xF6n: haszno stores texts show <storeId> <productId> --json' });
-  let text2;
+  let text;
   try {
-    text2 = readFileSync4(source === "-" ? 0 : source, "utf8").replace(/^\uFEFF/, "");
+    text = readFileSync4(source === "-" ? 0 : source, "utf8").replace(/^\uFEFF/, "");
   } catch {
     return refuse(`Nem olvashat\xF3: ${source === "-" ? "szabv\xE1nyos bemenet" : source}`);
   }
   let parsed;
   try {
-    parsed = JSON.parse(text2);
+    parsed = JSON.parse(text);
   } catch {
     return refuse("A f\xE1jl nem \xE9rv\xE9nyes JSON.");
   }
@@ -3235,7 +3235,7 @@ function parseItems(source, json) {
   if (Buffer.byteLength(JSON.stringify(items2)) > MAX_BYTES) refuse("T\xFAl sok sz\xF6veg egy csomagban (legfeljebb kb. 900 KB). Bontsd t\xF6bb f\xE1jlra.");
   return items2;
 }
-var shown = (text2, max) => cut((text2 ?? "").split(/\r?\n/).map(clean).join(" ").trim() || "(\xFCres)", max);
+var shown = (text, max) => cut((text ?? "").split(/\r?\n/).map(clean).join(" ").trim() || "(\xFCres)", max);
 var approvable = (batch) => ["preview", "partial", "running"].includes(batch.status);
 function previewLines(batch, store) {
   const { operationId, items: items2, problems = [], savesLeftThisHour: room } = batch;
@@ -3508,8 +3508,8 @@ function textArg(value) {
     return failCli(`Nem olvashat\xF3: ${source === 0 ? "szabv\xE1nyos bemenet" : source}`, 2);
   }
 }
-var quote = (text2, max) => {
-  const lines2 = (text2 ?? "").split(/\r?\n/).map(clean).join("\n").trim();
+var quote = (text, max) => {
+  const lines2 = (text ?? "").split(/\r?\n/).map(clean).join("\n").trim();
   return lines2 ? cut(lines2, max) : "(\xFCres)";
 };
 var lengthNote = (field, length) => field === "seoTitle" && length > 60 ? `${length} karakter, a Google 60 k\xF6r\xFCl lev\xE1gja` : field === "seoDescription" && length > 0 && (length < 120 || length > 160) ? `${length} karakter, 120\u2013160 a j\xF3` : `${length} karakter`;
@@ -3689,7 +3689,7 @@ function registerStoresCommands(program2, opts) {
       ...o.clearSeoDescription ? { seoDescription: null } : o.seoDescription !== void 0 && { seoDescription: o.seoDescription }
     };
     if (!Object.keys(wanted).length) failCli("Nincs mit menteni: add meg a --description, --seo-title vagy --seo-description kapcsol\xF3t.", 2, { json });
-    if (Object.values(wanted).some((text2) => text2 !== null && !text2.trim())) {
+    if (Object.values(wanted).some((text) => text !== null && !text.trim())) {
       failCli("Az \xFAj sz\xF6veg \xFCres. SEO-sz\xF6veg t\xF6rl\xE9se: --clear-seo-title vagy --clear-seo-description.", 2, { json });
     }
     if (o.yes && !o.textsVersion) {
@@ -3901,21 +3901,21 @@ function registerRestockCommands(program2, opts) {
   restock.command("draft <term\xE9k...>").description("Beszerz\xE9si piszkozat a megadott term\xE9kekb\u0151l, besz\xE1ll\xEDt\xF3nk\xE9nt egy. Alapb\xF3l csak el\u0151n\xE9zet; l\xE9trehoz\xE1s: --yes").option("--yes", "a piszkozat l\xE9trehoz\xE1sa (a besz\xE1ll\xEDt\xF3nak nem megy ki semmi)").addHelpText("after", "\nA term\xE9k a haszno restock azonos\xEDt\xF3ja, mennyis\xE9ggel vagy an\xE9lk\xFCl: p12=40 p15 (mennyis\xE9g n\xE9lk\xFCl a javasolt darabsz\xE1m).").action(async (wanted, o, cmd) => {
     const json = wantsJson(cmd);
     requireLogin(opts, json);
-    const ids2 = wanted.map((text2) => /^(p\d+)(?:=|$)/.exec(text2)?.[1]);
+    const ids2 = wanted.map((text) => /^(p\d+)(?:=|$)/.exec(text)?.[1]);
     const need = { ...EVERYTHING, enough: (seen) => {
       const known = new Set(seen.map((r) => r.id));
       return ids2.every((id) => id && known.has(id));
     } };
     const data = await loadRestock(opts, need).catch((error) => failCli(error, 1, { json }));
     const rows3 = new Map([data.reorder, data.soon, data.dontReorder, data.lowData].flat().map((r) => [r.id, r]));
-    const lines2 = wanted.map((text2) => {
-      const at = rows3.has(text2) ? -1 : text2.lastIndexOf("=");
-      const id = at < 0 ? text2 : text2.slice(0, at);
+    const lines2 = wanted.map((text) => {
+      const at = rows3.has(text) ? -1 : text.lastIndexOf("=");
+      const id = at < 0 ? text : text.slice(0, at);
       const row = rows3.get(id) ?? (data.incomplete && ID.test(id) ? { ...UNSEEN, id } : void 0);
-      if (!row) return failCli(`Nincs ilyen term\xE9k az ut\xE1nrendel\xE9si list\xE1kon: "${text2}". Az azonos\xEDt\xF3k: haszno restock --limit 200`, 2, { json });
-      const quantity = at < 0 ? row.suggestedQty : parseWhole(text2.slice(at + 1));
+      if (!row) return failCli(`Nincs ilyen term\xE9k az ut\xE1nrendel\xE9si list\xE1kon: "${text}". Az azonos\xEDt\xF3k: haszno restock --limit 200`, 2, { json });
+      const quantity = at < 0 ? row.suggestedQty : parseWhole(text.slice(at + 1));
       if (!(quantity !== null && quantity >= 1 && quantity <= MAX_QUANTITY)) {
-        return failCli(at < 0 ? `Ehhez a term\xE9khez nincs javasolt mennyis\xE9g, add meg: ${text2}=<darab>` : `\xC9rv\xE9nytelen mennyis\xE9g: "${text2}". 1 \xE9s ${MAX_QUANTITY} k\xF6z\xF6tti eg\xE9sz sz\xE1mot adj meg.`, 2, { json });
+        return failCli(at < 0 ? `Ehhez a term\xE9khez nincs javasolt mennyis\xE9g, add meg: ${text}=<darab>` : `\xC9rv\xE9nytelen mennyis\xE9g: "${text}". 1 \xE9s ${MAX_QUANTITY} k\xF6z\xF6tti eg\xE9sz sz\xE1mot adj meg.`, 2, { json });
       }
       return { row, quantity };
     });
@@ -4254,9 +4254,9 @@ function registerWatchersCommands(program2, opts) {
     if (among.includes(kind)) return kind;
     return failCli(NAMES.includes(kind) ? `A(z) ${kind} figyel\u0151 csak sz\xF3l, innen nem k\xE9rhet\u0151 hozz\xE1 m\u0171velet. Amelyikhez igen: ${among.join(", ")}` : `Nincs ilyen figyel\u0151: "${typed}". Lehets\xE9ges \xE9rt\xE9kek: ${among.join(", ")}`, 2, { json });
   };
-  const positive = (text2, what, json) => {
-    const n2 = parseWhole(text2);
-    if (!(n2 >= 1 && Number.isSafeInteger(n2))) failCli(`\xC9rv\xE9nytelen ${what}: "${text2}". Pozit\xEDv eg\xE9sz sz\xE1mot adj meg, elv\xE1laszt\xF3 n\xE9lk\xFCl.`, 2, { json });
+  const positive = (text, what, json) => {
+    const n2 = parseWhole(text);
+    if (!(n2 >= 1 && Number.isSafeInteger(n2))) failCli(`\xC9rv\xE9nytelen ${what}: "${text}". Pozit\xEDv eg\xE9sz sz\xE1mot adj meg, elv\xE1laszt\xF3 n\xE9lk\xFCl.`, 2, { json });
     return n2;
   };
   const checkIds = (ids2, json) => {
@@ -4338,7 +4338,7 @@ Figyel\u0151k: ${NAMES.join(", ")}`).action(async (typed, o, cmd) => {
   });
   watchers.command("dismiss <id...>").description("\u201EMost nem\u201D: a tal\xE1lat 30 napig nem j\xF6n vissza. Alapb\xF3l csak el\u0151n\xE9zet; ment\xE9s: --yes").option("--yes", "a ment\xE9s meger\u0151s\xEDt\xE9se").action(async (typed, o, cmd) => {
     const json = wantsJson(cmd);
-    const ids2 = typed.map((text2) => positive(text2, "azonos\xEDt\xF3", json));
+    const ids2 = typed.map((text) => positive(text, "azonos\xEDt\xF3", json));
     checkIds(ids2, json);
     const gone = ({ notOpen }) => notOpen?.length ? [`Nincs ilyen nyitott tal\xE1lat: ${notOpen.join(", ")}`] : [];
     if (!o.yes) {
@@ -4367,15 +4367,15 @@ Figyel\u0151k: ${NAMES.join(", ")}`).action(async (typed, o, cmd) => {
     const json = wantsJson(cmd);
     const kind = kindOf2(typedKind, json, ACTABLE);
     const act = KINDS[kind].act;
-    const items2 = typed.map((text2) => {
-      const at = text2.indexOf("=");
-      const id = positive(at < 0 ? text2 : text2.slice(0, at), "azonos\xEDt\xF3", json);
+    const items2 = typed.map((text) => {
+      const at = text.indexOf("=");
+      const id = positive(at < 0 ? text : text.slice(0, at), "azonos\xEDt\xF3", json);
       if (at < 0) {
         if (act.value === "price" && o.yes) failCli(`Add meg a tal\xE1latban mutatott \xFAj \xE1rat is: ${id}=<\xE1r>. Ezt az el\u0151n\xE9zet \xEDrja ki, --yes n\xE9lk\xFCl.`, 2, { json });
         return { id };
       }
       if (!act.value) failCli(`A(z) ${kind} figyel\u0151n\xE9l csak az azonos\xEDt\xF3 kell, \xE9rt\xE9k n\xE9lk\xFCl: ${id}`, 2, { json });
-      return { id, value: positive(text2.slice(at + 1), act.value === "price" ? "\xE1r" : "mennyis\xE9g", json) };
+      return { id, value: positive(text.slice(at + 1), act.value === "price" ? "\xE1r" : "mennyis\xE9g", json) };
     });
     checkIds(items2.map((i) => i.id), json);
     const percent = o.percent === void 0 ? void 0 : parseWhole(o.percent);
@@ -4529,9 +4529,9 @@ function registerPackCommands(program2, opts) {
     pack.command(`${name} <rendel\xE9s...>`).description(`${packed ? "Becsomagolva" : "M\xE9gsincs becsomagolva: vissza a csomagoland\xF3k k\xF6z\xE9"}. Alapb\xF3l csak el\u0151n\xE9zet; ment\xE9s: --yes`).option("--yes", "a ment\xE9s meger\u0151s\xEDt\xE9se").addHelpText("after", `
 A rendel\xE9s a haszno pack els\u0151 oszlop\xE1nak azonos\xEDt\xF3ja (ID), nem a rendel\xE9ssz\xE1m. A rendel\xE9s \xE1llapota nem v\xE1ltozik, \xE9s a vev\u0151 nem kap \xE9rtes\xEDt\xE9st.${packed ? "\nEl\u0151bb a c\xEDmk\xE9t nyomtasd ki: a becsomagolt rendel\xE9s c\xEDmk\xE9j\xE9t a haszno pack labels m\xE1r nem k\xEDn\xE1lja." : ""}`).action(async (typed, o, cmd) => {
       const json = wantsJson(cmd);
-      const ids2 = [...new Set(typed.map((text2) => {
-        const id = parseWhole(text2);
-        return id >= 1 && Number.isSafeInteger(id) ? id : failCli(`\xC9rv\xE9nytelen azonos\xEDt\xF3: "${text2}". A haszno pack els\u0151 oszlop\xE1nak sz\xE1m\xE1t add meg, nem a rendel\xE9ssz\xE1mot.`, 2, { json });
+      const ids2 = [...new Set(typed.map((text) => {
+        const id = parseWhole(text);
+        return id >= 1 && Number.isSafeInteger(id) ? id : failCli(`\xC9rv\xE9nytelen azonos\xEDt\xF3: "${text}". A haszno pack els\u0151 oszlop\xE1nak sz\xE1m\xE1t add meg, nem a rendel\xE9ssz\xE1mot.`, 2, { json });
       }))];
       if (ids2.length > MAX) failCli(`Egyszerre legfeljebb ${MAX} rendel\xE9s adhat\xF3 meg.`, 2, { json });
       if (!o.yes) {
@@ -4623,7 +4623,7 @@ var BOOKED = /^(?:nyilvantartott|konyv|book)/;
 var PLAIN = /^(?:mennyiseg(?:db)?|darab(?:szam)?(?:db)?|db|quantity|qty|pieces|pcs)$/;
 var isQuantity = (name) => COUNTED.test(name) || BOOK.test(name) || PLAIN.test(name);
 var OTHER = /price|netto|brutto|osszeg|(?<!lelt|rakt)ar(?:ft|huf|eur)?$|nev$|name$|megnevezes|sorszam|suly|weight/;
-var plain = (text2) => text2.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+var plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 function cells(line, separator) {
   const row = [];
   let cell3 = "";
@@ -4644,8 +4644,8 @@ function cells(line, separator) {
   }
   return [...row, cell3.trim()];
 }
-function parseStockFile(text2) {
-  const lines2 = text2.replace(/^\uFEFF/, "").split(/\r?\n|\r/).map((line, i) => ({ line, no: i + 1 })).filter(({ line }) => line.trim());
+function parseStockFile(text) {
+  const lines2 = text.replace(/^\uFEFF/, "").split(/\r?\n|\r/).map((line, i) => ({ line, no: i + 1 })).filter(({ line }) => line.trim());
   if (!lines2.length) throw new Error("A f\xE1jl \xFCres.");
   const first = lines2[0].line;
   const separator = [";", "	", ","].find((s) => first.includes(s));
@@ -4994,9 +4994,9 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
     let writtenAt;
     if (file !== void 0) {
       try {
-        const text2 = textOf(readFileSync6(file === "-" ? 0 : file));
+        const text = textOf(readFileSync6(file === "-" ? 0 : file));
         if (file !== "-") writtenAt = statSync(file).mtime;
-        fromFile = parseStockFile(text2);
+        fromFile = parseStockFile(text);
       } catch (error) {
         return refuse(error.code ? `Nem olvashat\xF3: ${file}` : error.message);
       }
@@ -5257,9 +5257,9 @@ function planLines({ state, items: items2, why: why2, reason: reason2, last, inc
   ];
 }
 function registerSecurityCommands(program2, opts) {
-  const siteId = (text2, json) => {
-    const id = parseWhole(text2);
-    return id >= 1 && Number.isSafeInteger(id) ? id : failCli(`\xC9rv\xE9nytelen oldalazonos\xEDt\xF3: "${text2}". Az azonos\xEDt\xF3k: haszno security`, 2, { json });
+  const siteId = (text, json) => {
+    const id = parseWhole(text);
+    return id >= 1 && Number.isSafeInteger(id) ? id : failCli(`\xC9rv\xE9nytelen oldalazonos\xEDt\xF3: "${text}". Az azonos\xEDt\xF3k: haszno security`, 2, { json });
   };
   const security = program2.command("security").description("Boltbiztons\xE1g: ismert s\xE9r\xFCl\xE9kenys\xE9gek a boltjaid b\u0151v\xEDtm\xE9nyeiben \xE9s csomagjaiban, \xE9s mi friss\xEDthet\u0151");
   security.command("list", { isDefault: true }).description("Figyelt oldalak \xE9s nyitott hib\xE1k (ez fut a puszta haszno security parancsra is). CI-hez: --fail-on").option("--site <id>", "csak ez az oldal").option("--fail-on <szint>", "CI-hez: high (magas vagy kritikus) vagy critical (csak kritikus)").addHelpText("after", [
@@ -6299,8 +6299,8 @@ function read(path2) {
     throw error;
   }
 }
-function parseJson(text2) {
-  const root = text2?.trim() ? JSON.parse(text2) : {};
+function parseJson(text) {
+  const root = text?.trim() ? JSON.parse(text) : {};
   if (!isObject(root)) throw new Error("not an object");
   const servers = root["mcpServers"] ?? {};
   if (!isObject(servers)) throw new Error("mcpServers is not an object");
@@ -6332,13 +6332,13 @@ var isSymlink = (path2) => {
 var TABLE = /^\s*\[\[?\s*((?:"(?:\\.|[^"\\])*"|'[^']*'|[^\[\]"'#])+?)\s*\]\]?\s*(#.*)?\r?$/;
 var HASZNO_TABLE = /^mcp_servers\.haszno(\.|$)/;
 var plainKey = (header) => header.replace(/(["'])([\w-]+)\1/g, "$2").replace(/\s*\.\s*/g, ".");
-function splitToml(text2) {
+function splitToml(text) {
   const own = [];
   const rest = [];
   let table4 = "";
   let inline = false;
   let quote2 = "";
-  for (const line of text2.split("\n")) {
+  for (const line of text.split("\n")) {
     const inString = quote2 !== "";
     if (inString) {
       if (line.split(quote2).length % 2 === 0) quote2 = "";
@@ -6380,9 +6380,9 @@ function inspectEntry(agent, url, { home = homedir() } = {}) {
   const wrong = (reason2) => ({ status: "wrong", reason: reason2 });
   const elsewhere = (otherUrl) => ({ status: "wrong", reason: `m\xE1s c\xEDmre mutat: ${shownUrl(otherUrl)}`, otherUrl });
   try {
-    const text2 = read(agent.configPath);
+    const text = read(agent.configPath);
     if (agent.id === "codex") {
-      const { own, inline } = splitToml(text2 ?? "");
+      const { own, inline } = splitToml(text ?? "");
       if (inline) return { status: "unreadable", reason: "a haszno bejegyz\xE9s be\xE1gyazott form\xE1ban van" };
       if (!own.length) return { status: "missing" };
       const entryUrl = tomlString(own, "url");
@@ -6390,7 +6390,7 @@ function inspectEntry(agent, url, { home = homedir() } = {}) {
       if (entryUrl !== url) return elsewhere(entryUrl);
       return own.some((l) => /Authorization|bearer_token_env_var/.test(l)) ? { status: "ok" } : wrong("nincs hiteles\xEDt\xE9s");
     }
-    const entry = parseJson(text2).servers["haszno"];
+    const entry = parseJson(text).servers["haszno"];
     if (entry === void 0) return { status: "missing" };
     if (!isObject(entry)) return wrong("\xE9rv\xE9nytelen bejegyz\xE9s");
     if (typeof entry["url"] === "string") {
@@ -6410,26 +6410,26 @@ function writeEntry(agent, url, token, { replace = false } = {}) {
   const state = inspectEntry(agent, url);
   if (state.status === "unreadable") throw new Error(`${state.reason}: ${agent.configPath}`);
   if (state.status !== "missing" && !replace) throw new Error(`M\xE1r van haszno bejegyz\xE9s, nem \xEDrom fel\xFCl: ${agent.configPath}`);
-  const text2 = read(agent.configPath);
-  if (text2 === void 0 && isSymlink(agent.configPath)) throw new Error(`A hivatkoz\xE1s c\xE9lja nem l\xE9tezik: ${agent.configPath}`);
+  const text = read(agent.configPath);
+  if (text === void 0 && isSymlink(agent.configPath)) throw new Error(`A hivatkoz\xE1s c\xE9lja nem l\xE9tezik: ${agent.configPath}`);
   let next;
   if (agent.id === "codex") {
-    const rest = splitToml(text2 ?? "").rest.join("\n").replace(/\n+$/, "");
+    const rest = splitToml(text ?? "").rest.join("\n").replace(/\n+$/, "");
     next = `${rest}${rest ? "\n\n" : ""}${tomlEntry(url, `Bearer ${token}`)}`;
   } else {
-    const { root, servers } = parseJson(text2);
+    const { root, servers } = parseJson(text);
     root["mcpServers"] = { ...servers, haszno: jsonEntry(agent, url, `Bearer ${token}`) };
     next = JSON.stringify(root, null, 2) + "\n";
   }
-  const target2 = text2 === void 0 ? agent.configPath : realpathSync(agent.configPath);
+  const target2 = text === void 0 ? agent.configPath : realpathSync(agent.configPath);
   mkdirSync4(dirname4(target2), { recursive: true, mode: 448 });
   let backup;
-  if (text2 !== void 0) {
+  if (text !== void 0) {
     backup = `${target2}.haszno-backup-${Date.now()}`;
     copyFileSync(target2, backup);
     chmodSync(backup, 384);
   }
-  const mode = text2 === void 0 ? 384 : statSync2(target2).mode & 448;
+  const mode = text === void 0 ? 384 : statSync2(target2).mode & 448;
   const staging = `${target2}.haszno-tmp-${process.pid}`;
   writeFileSync4(staging, next, { mode, flag: "wx" });
   renameSync(staging, target2);
@@ -9865,9 +9865,9 @@ function addSearchOptions(cmd) {
 }
 function registerJobsCommands(program2, shopClient2) {
   const jobs = program2.command("jobs").description("\xC1ll\xE1skeres\xE9s, \xE9s \xE1ll\xE1shirdet\xE9sek c\xE9gk\xE9nt \u2014 felad\xE1s, kezel\xE9s");
-  addSearchOptions(jobs.command("search [sz\xF6veg...]").description("\xC1ll\xE1sok keres\xE9se az \xE1ll\xE1st\xE1bl\xE1n")).option("--salary", "Csak ahol a b\xE9r is szerepel").option("--limit <n>", "Ennyi tal\xE1lat (1\u201350, alap\xE9rt. 10)").option("--page <n>", "Oldal").action(async (text2, opts, cmd) => {
+  addSearchOptions(jobs.command("search [sz\xF6veg...]").description("\xC1ll\xE1sok keres\xE9se az \xE1ll\xE1st\xE1bl\xE1n")).option("--salary", "Csak ahol a b\xE9r is szerepel").option("--limit <n>", "Ennyi tal\xE1lat (1\u201350, alap\xE9rt. 10)").option("--page <n>", "Oldal").action(async (text, opts, cmd) => {
     const params = searchParams(opts, { key: "pageSize", max: 50 });
-    if (text2.length) params.q = text2.join(" ");
+    if (text.length) params.q = text.join(" ");
     try {
       const r = await shopClient2.jobBoard.search(params);
       if (params.place && !r.understood) process.stderr.write("A Haszno szervere a telep\xFCl\xE9st m\xE9g nem tudja sz\u0171rni: ezek az \xE1ll\xE1sok b\xE1rhol lehetnek.\n");
@@ -10417,9 +10417,9 @@ async function readStdinOrFile(source) {
   }
   return readFileSync11(source, "utf8").trim();
 }
-function parseJson2(text2, label) {
+function parseJson2(text, label) {
   try {
-    return JSON.parse(text2);
+    return JSON.parse(text);
   } catch {
     failCli(`\xC9rv\xE9nytelen JSON (${label}).
 `, 2);
@@ -11187,31 +11187,31 @@ import { readFileSync as readFileSync13 } from "fs";
 var SZAMLAZZHU_API = "/api/shop/szamlazzhu";
 var isObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function readJsonFile(path2) {
-  let text2;
+  let text;
   try {
-    text2 = readFileSync13(path2 === "-" ? 0 : path2, "utf8");
+    text = readFileSync13(path2 === "-" ? 0 : path2, "utf8");
   } catch {
     return failCli(`Nem olvashat\xF3: ${path2 === "-" ? "szabv\xE1nyos bemenet" : path2}`, 2);
   }
   try {
-    const value = JSON.parse(text2);
+    const value = JSON.parse(text);
     if (isObject2(value)) return value;
   } catch {
   }
   return failCli("A f\xE1jl nem \xE9rv\xE9nyes JSON-objektum.", 2);
 }
-function amountOf(text2, what) {
-  if (!/^-?\d+(?:\.\d+)?$/.test(text2?.trim() ?? "")) return failCli(`\xC9rv\xE9nytelen ${what}: "${text2 ?? ""}". Sz\xE1mot adj meg, ezres elv\xE1laszt\xF3 n\xE9lk\xFCl, tizedesponttal, p\xE9ld\xE1ul 1990 vagy 12.5.`, 2);
-  if (/^-?[1-9]\d{0,2}\.\d{3}$/.test(text2.trim())) return failCli(`Nem egy\xE9rtelm\u0171 ${what}: "${text2}". Ha ezres: ${text2.trim().replace(".", "")}, ha t\xF6rt: a --file JSON-ban add meg.`, 2);
-  return Number(text2);
+function amountOf(text, what) {
+  if (!/^-?\d+(?:\.\d+)?$/.test(text?.trim() ?? "")) return failCli(`\xC9rv\xE9nytelen ${what}: "${text ?? ""}". Sz\xE1mot adj meg, ezres elv\xE1laszt\xF3 n\xE9lk\xFCl, tizedesponttal, p\xE9ld\xE1ul 1990 vagy 12.5.`, 2);
+  if (/^-?[1-9]\d{0,2}\.\d{3}$/.test(text.trim())) return failCli(`Nem egy\xE9rtelm\u0171 ${what}: "${text}". Ha ezres: ${text.trim().replace(".", "")}, ha t\xF6rt: a --file JSON-ban add meg.`, 2);
+  return Number(text);
 }
-function rateOf(text2) {
-  const rate = /^\d+(?:\.\d+)?$/.test(text2.trim()) ? Number(text2) : 0;
-  return rate > 0 ? rate : failCli(`\xC9rv\xE9nytelen --rate: "${text2}". Sz\xE1mot adj meg tizedesponttal, p\xE9ld\xE1ul 392.15.`, 2);
+function rateOf(text) {
+  const rate = /^\d+(?:\.\d+)?$/.test(text.trim()) ? Number(text) : 0;
+  return rate > 0 ? rate : failCli(`\xC9rv\xE9nytelen --rate: "${text}". Sz\xE1mot adj meg tizedesponttal, p\xE9ld\xE1ul 392.15.`, 2);
 }
-function lineOf(text2) {
-  const [name, qty, price2, vat, unit2, ...rest] = text2.split(";").map((part) => part.trim());
-  if (!name || !vat || rest.length) return failCli(`\xC9rv\xE9nytelen --line: "${text2}". \xCDgy add meg: "Megnevez\xE9s;mennyis\xE9g;egys\xE9g\xE1r;\xE1fa", p\xE9ld\xE1ul "P\xF3l\xF3;2;4990;27".`, 2);
+function lineOf(text) {
+  const [name, qty, price2, vat, unit2, ...rest] = text.split(";").map((part) => part.trim());
+  if (!name || !vat || rest.length) return failCli(`\xC9rv\xE9nytelen --line: "${text}". \xCDgy add meg: "Megnevez\xE9s;mennyis\xE9g;egys\xE9g\xE1r;\xE1fa", p\xE9ld\xE1ul "P\xF3l\xF3;2;4990;27".`, 2);
   return { name, qty: amountOf(qty, "mennyis\xE9g"), unitPrice: amountOf(price2, "egys\xE9g\xE1r"), vat: vat.replace(/\s*%$/, ""), ...unit2 && { unit: unit2 } };
 }
 var given = (values) => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== void 0));
@@ -11359,7 +11359,7 @@ function othersLine(fields2, shown3) {
   return rest.length ? ["", "M\xE9g megadva:", ...rest.map((line) => `  ${line}`)] : [];
 }
 function lineExtras(lines2, shown3) {
-  return lines2.flatMap((line, i) => othersLine(line, ["name", "qty", "unitPrice", "vat", ...shown3]).slice(2).map((text2) => `${i + 1}. t\xE9tel, ${text2.trim()}`));
+  return lines2.flatMap((line, i) => othersLine(line, ["name", "qty", "unitPrice", "vat", ...shown3]).slice(2).map((text) => `${i + 1}. t\xE9tel, ${text.trim()}`));
 }
 function remoteLines(r) {
   return [
@@ -11464,9 +11464,9 @@ function invoiceOf(flags2) {
     ...invoice.deliveryDate ? [] : ["--delivery-date"]
   ];
   if (missing.length) failCli(`Hi\xE1nyzik: ${missing.join(", ")} (vagy ugyanez a --file JSON-ban).`, 2);
-  const text2 = (value) => typeof value === "string" ? value : void 0;
-  const key = flags2.key ?? text2(idempotencyKey);
-  return { invoice, ...given({ environment: flags2.env ?? text2(fileEnv), simulate: flags2.simulate ?? text2(fileSimulate), key }) };
+  const text = (value) => typeof value === "string" ? value : void 0;
+  const key = flags2.key ?? text(idempotencyKey);
+  return { invoice, ...given({ environment: flags2.env ?? text(fileEnv), simulate: flags2.simulate ?? text(fileSimulate), key }) };
 }
 function overviewLines3(o) {
   const seller = o.seller ? `${clean(o.seller.name)}, ${clean(o.seller.taxNumber)}` : "nincs megadva";
@@ -12153,19 +12153,19 @@ function toolNameOf(call) {
   return typeof call["title"] === "string" ? call["title"] : "";
 }
 function resultPreviewOf(rawOutput) {
-  let text2 = "";
-  if (typeof rawOutput === "string") text2 = rawOutput;
+  let text = "";
+  if (typeof rawOutput === "string") text = rawOutput;
   else if (Array.isArray(rawOutput)) {
-    text2 = rawOutput.map((b) => isRecord2(b) && typeof b["text"] === "string" ? b["text"] : "").filter(Boolean).join("\n");
+    text = rawOutput.map((b) => isRecord2(b) && typeof b["text"] === "string" ? b["text"] : "").filter(Boolean).join("\n");
   } else if (rawOutput != null) {
     try {
-      text2 = JSON.stringify(rawOutput);
+      text = JSON.stringify(rawOutput);
     } catch {
-      text2 = "";
+      text = "";
     }
   }
-  if (!text2) return null;
-  return text2.length > MAX_RESULT_PREVIEW_CHARS ? text2.slice(0, MAX_RESULT_PREVIEW_CHARS) + "\u2026" : text2;
+  if (!text) return null;
+  return text.length > MAX_RESULT_PREVIEW_CHARS ? text.slice(0, MAX_RESULT_PREVIEW_CHARS) + "\u2026" : text;
 }
 var VaszonAgent = class {
   constructor(opts) {
@@ -12296,12 +12296,12 @@ var VaszonAgent = class {
    * Send a user message. `label` is what the panel shows for it (the prompt itself may carry
    * extra canvas context). Resolves when the turn has been accepted, not when it ends.
    */
-  prompt(text2, label) {
+  prompt(text, label) {
     const conn = this.conn;
     const sessionId = this.sessionId;
     if (this.snapshot.state !== "ready" || !conn || !sessionId) return { ok: false, error: "not_ready" };
     if (this.snapshot.busy) return { ok: false, error: "busy" };
-    const trimmed = text2.trim().slice(0, MAX_PROMPT_CHARS);
+    const trimmed = text.trim().slice(0, MAX_PROMPT_CHARS);
     if (!trimmed) return { ok: false, error: "empty" };
     const generation = this.generation;
     this.setState({ busy: true });
@@ -12730,13 +12730,13 @@ function readObjectArg(value, label) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) throw new Error(`A(z) ${label} objektum legyen.`);
   return args;
 }
-var terminalText = (text2) => stripVTControlCharacters4(text2).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
-function printToolAnswer(text2, json) {
+var terminalText = (text) => stripVTControlCharacters4(text).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
+function printToolAnswer(text, json) {
   let parsed;
   try {
-    parsed = JSON.parse(text2);
+    parsed = JSON.parse(text);
   } catch {
-    process.stdout.write((json ? terminalJson({ text: text2 }) : terminalText(text2)) + "\n");
+    process.stdout.write((json ? terminalJson({ text }) : terminalText(text)) + "\n");
     return;
   }
   process.stdout.write(terminalJson(parsed, json ? 0 : 2) + "\n");
@@ -12849,8 +12849,8 @@ function initialState(slug) {
     status: ""
   };
 }
-function cut2(text2, max) {
-  const flat = text2.replace(/\s+/g, " ").trim();
+function cut2(text, max) {
+  const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? flat.slice(0, max - 1) + "\u2026" : flat;
 }
 function inputSummary(input) {
@@ -12879,16 +12879,16 @@ function describeInput(input) {
       lines2.push(`${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
     }
   }
-  const text2 = lines2.join("\n");
-  return text2.length > PERMISSION_DETAIL_MAX ? `${text2.slice(0, PERMISSION_DETAIL_MAX)}
-\u2026 (+${text2.length - PERMISSION_DETAIL_MAX} karakter)` : text2;
+  const text = lines2.join("\n");
+  return text.length > PERMISSION_DETAIL_MAX ? `${text.slice(0, PERMISSION_DETAIL_MAX)}
+\u2026 (+${text.length - PERMISSION_DETAIL_MAX} karakter)` : text;
 }
 function pushChat(state, entry) {
   const chat = [...state.chat, entry];
   return chat.length > MAX_CHAT_ENTRIES ? chat.slice(chat.length - MAX_CHAT_ENTRIES) : chat;
 }
-function systemLine(state, text2, tone = "info") {
-  return { ...state, chat: pushChat(state, { kind: "system", text: text2, tone }), chatScroll: 0 };
+function systemLine(state, text, tone = "info") {
+  return { ...state, chat: pushChat(state, { kind: "system", text, tone }), chatScroll: 0 };
 }
 function reduceBridgeEvent(state, event) {
   const chat = state.chat;
@@ -12944,10 +12944,10 @@ function widgetTypes(raw) {
   if (!Array.isArray(raw)) return null;
   return raw.map((w) => typeof w === "string" ? w : isRecord3(w) ? String(w["label"] ?? w["type"] ?? w["name"] ?? "") : "").filter((t) => t.length > 0);
 }
-function parseJson3(text2) {
-  if (!text2) return null;
+function parseJson3(text) {
+  if (!text) return null;
   try {
-    return JSON.parse(text2);
+    return JSON.parse(text);
   } catch {
     return null;
   }
@@ -13042,28 +13042,28 @@ function handleKey(state, key) {
     }
     if (key.ch === "r") return { state: s, action: { type: "refresh" } };
     if (name === "return") return { state: { ...s, focus: "input" } };
-    const text3 = printable(key);
-    if (text3 && text3 !== " ") return { state: { ...s, focus: "input", input: s.input + text3 } };
+    const text2 = printable(key);
+    if (text2 && text2 !== " ") return { state: { ...s, focus: "input", input: s.input + text2 } };
     return { state: s };
   }
   if (name === "return" || name === "enter") {
-    const text3 = s.input.trim();
-    if (!text3) return { state: s };
+    const text2 = s.input.trim();
+    if (!text2) return { state: s };
     if (s.busy) return { state: { ...s, status: BUSY_STATUS } };
     if (s.agent.state !== "ready") {
       const why2 = s.agent.command ? `El\u0151bb futtasd: ${s.agent.command}` : "Claude Code m\xE9g nem \xE1ll k\xE9szen.";
       return { state: { ...s, status: why2 } };
     }
-    return { state: { ...s, input: "", status: "" }, action: { type: "send", text: text3 } };
+    return { state: { ...s, input: "", status: "" }, action: { type: "send", text: text2 } };
   }
   if (name === "backspace") return { state: { ...s, input: [...s.input].slice(0, -1).join("") } };
   if (key.ctrl && name === "u") return { state: { ...s, input: "" } };
   if (key.ctrl && name === "w") return { state: { ...s, input: s.input.replace(/\s*\S+\s*$/, "") } };
-  const text2 = printable(key);
-  if (text2) return { state: { ...s, input: s.input + text2 } };
+  const text = printable(key);
+  if (text) return { state: { ...s, input: s.input + text } };
   return { state: s };
 }
-function buildPrompt(state, text2) {
+function buildPrompt(state, text) {
   const page = state.pages[state.selectedPage];
   const context = [
     `Webshop: ${state.shopSlug ? `slug "${state.shopSlug}" (pass slug: "${state.shopSlug}" to every haszno_webshop_* call)` : "the default webshop (omit slug)"}`,
@@ -13075,18 +13075,18 @@ function buildPrompt(state, text2) {
 ${context.map((l) => `- ${l}`).join("\n")}
 
 [A tulajdonos k\xE9r\xE9se]
-${text2}`;
+${text}`;
 }
-function extractNote(text2) {
-  const parsed = parseJson3(text2);
+function extractNote(text) {
+  const parsed = parseJson3(text);
   return isRecord3(parsed) && typeof parsed["note"] === "string" ? parsed["note"] : null;
 }
-function extractUrl(text2) {
-  const parsed = parseJson3(text2);
+function extractUrl(text) {
+  const parsed = parseJson3(text);
   if (isRecord3(parsed)) {
     for (const k of ["previewUrl", "url"]) if (typeof parsed[k] === "string") return parsed[k];
   }
-  return /https?:\/\/[^\s"'<>]+/.exec(text2)?.[0] ?? null;
+  return /https?:\/\/[^\s"'<>]+/.exec(text)?.[0] ?? null;
 }
 function registerStudioCommand(webshop, opts, callTool) {
   webshop.command("studio").description("Generat\xEDv termin\xE1los st\xFAdi\xF3: oldalak + Claude Code chat, ami a v\xE1zlatot szerkeszti").option("--slug <slug>", "melyik webshop (ha a fi\xF3kban t\xF6bb van)").action(async (o) => {
@@ -13186,10 +13186,10 @@ async function runStudio(slug, opts, callTool) {
       case "preview": {
         const page = state.pages[state.selectedPage];
         try {
-          const text2 = await callTool("haszno_webshop_preview_url", { slug: slugArg, page: page?.slug });
-          const url = extractUrl(text2);
-          const note = extractNote(text2);
-          const line = `\xC9l\u0151 oldal (a k\xF6zz\xE9tett \xE1llapot, nem a v\xE1zlat): ${url ?? text2}${note ? ` \u2014 ${note}` : ""}`;
+          const text = await callTool("haszno_webshop_preview_url", { slug: slugArg, page: page?.slug });
+          const url = extractUrl(text);
+          const note = extractNote(text);
+          const line = `\xC9l\u0151 oldal (a k\xF6zz\xE9tett \xE1llapot, nem a v\xE1zlat): ${url ?? text}${note ? ` \u2014 ${note}` : ""}`;
           update((s) => systemLine({ ...s, previewUrl: url }, line));
         } catch (err) {
           update((s) => systemLine(s, `El\u0151n\xE9zet hiba: ${messageOf(err)}`, "error"));
@@ -13277,14 +13277,14 @@ var MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 var TICKET_PATH = /^\/api\/uploads\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 var SECRET = /^[\w-]{20,200}$/;
 function imageType(bytes) {
-  const text2 = (from, to) => bytes.toString("latin1", from, to);
+  const text = (from, to) => bytes.toString("latin1", from, to);
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
-  if (text2(0, 8) === "\x89PNG\r\n\n") return "image/png";
-  if (/^GIF8[79]a$/.test(text2(0, 6))) return "image/gif";
-  if (text2(0, 4) === "RIFF" && text2(8, 12) === "WEBP") return "image/webp";
-  if (text2(0, 4) === "II*\0" || text2(0, 4) === "MM\0*") return "image/tiff";
-  if (text2(4, 8) === "ftyp") {
-    const brands = text2(8, Math.min(bytes.readUInt32BE(0), 256)).match(/.{4}/gs) ?? [];
+  if (text(0, 8) === "\x89PNG\r\n\n") return "image/png";
+  if (/^GIF8[79]a$/.test(text(0, 6))) return "image/gif";
+  if (text(0, 4) === "RIFF" && text(8, 12) === "WEBP") return "image/webp";
+  if (text(0, 4) === "II*\0" || text(0, 4) === "MM\0*") return "image/tiff";
+  if (text(4, 8) === "ftyp") {
+    const brands = text(8, Math.min(bytes.readUInt32BE(0), 256)).match(/.{4}/gs) ?? [];
     if (brands.some((brand, i) => i !== 1 && (brand === "avif" || brand === "avis"))) return "image/avif";
   }
   return void 0;
@@ -13308,9 +13308,9 @@ async function uploadImage(bytes, contentType, purpose, opts) {
   const url = uploadAddress(ticket?.url, baseUrl);
   const secret = ticket.headers?.["x-upload-ticket"];
   if (typeof secret !== "string" || !SECRET.test(secret)) throw invalidResponse();
-  const hidden = (text3) => text3.replaceAll(secret, "[kitakarva]");
+  const hidden = (text2) => text2.replaceAll(secret, "[kitakarva]");
   let response;
-  let text2;
+  let text;
   try {
     response = await (opts.fetch ?? fetch)(url, {
       method: "POST",
@@ -13319,13 +13319,13 @@ async function uploadImage(bytes, contentType, purpose, opts) {
       redirect: "error",
       signal: AbortSignal.timeout(opts.timeoutMs ?? 12e4)
     });
-    text2 = await response.text();
+    text = await response.text();
   } catch (error) {
     throw lostWriteError(error);
   }
   let answer2 = {};
   try {
-    answer2 = JSON.parse(text2) ?? {};
+    answer2 = JSON.parse(text) ?? {};
   } catch {
   }
   if (!response.ok) {
@@ -13337,7 +13337,7 @@ async function uploadImage(bytes, contentType, purpose, opts) {
       typeof answer2.requestId === "string" ? hidden(answer2.requestId) : response.headers.get("x-request-id") ?? void 0
     );
   }
-  if (typeof answer2.url !== "string" || hidden(text2) !== text2) throw lostWriteError(invalidResponse());
+  if (typeof answer2.url !== "string" || hidden(text) !== text) throw lostWriteError(invalidResponse());
   return answer2;
 }
 
@@ -13402,16 +13402,16 @@ function removedLines({ removed, removedMore }) {
   ];
 }
 function registerWebshopOwnDesignsCommands(webshop, opts) {
-  const positive = (text2, what, json) => {
-    const n2 = parseWhole(text2);
-    if (!(n2 >= 1 && Number.isSafeInteger(n2))) failCli(`\xC9rv\xE9nytelen ${what}: "${text2}". Pozit\xEDv eg\xE9sz sz\xE1mot adj meg.`, 2, { json });
+  const positive = (text, what, json) => {
+    const n2 = parseWhole(text);
+    if (!(n2 >= 1 && Number.isSafeInteger(n2))) failCli(`\xC9rv\xE9nytelen ${what}: "${text}". Pozit\xEDv eg\xE9sz sz\xE1mot adj meg.`, 2, { json });
     return n2;
   };
   const textOf2 = (path2, max, json) => {
     const bytes = readLocalFile(path2, max, TOO_BIG, json);
     try {
-      const text2 = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      if (!text2.includes("\0")) return { text: text2, bytes: bytes.length };
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      if (!text.includes("\0")) return { text, bytes: bytes.length };
     } catch {
     }
     return failCli(`Nem UTF-8 k\xF3dol\xE1s\xFA sz\xF6veg: ${path2}`, 2, { json });
@@ -13433,9 +13433,9 @@ function registerWebshopOwnDesignsCommands(webshop, opts) {
       `Egy diz\xE1jn: haszno webshop own-designs get ${rows3[0].id}`
     ] : ["M\xE9g nincs saj\xE1t diz\xE1jnod. Felt\xF6lt\xE9s: haszno webshop own-designs upload <f\xE1jl.html>", "A Haszno k\xE9sz diz\xE1jnjai: haszno webshop designs"]);
   });
-  designs.command("get <id>").description("Egy saj\xE1t diz\xE1jn: verzi\xF3i, \xE9s hol l\xE1tszik. A k\xF3dja: --html <f\xE1jl>, --css <f\xE1jl> vagy --json").option("--design-version <n>", "egy kor\xE1bbi verzi\xF3; n\xE9lk\xFCle a leg\xFAjabb").option("--html <f\xE1jl>", "a HTML ment\xE9se ebbe a f\xE1jlba").option("--css <f\xE1jl>", "a CSS ment\xE9se ebbe a f\xE1jlba").action(async (text2, o, cmd) => {
+  designs.command("get <id>").description("Egy saj\xE1t diz\xE1jn: verzi\xF3i, \xE9s hol l\xE1tszik. A k\xF3dja: --html <f\xE1jl>, --css <f\xE1jl> vagy --json").option("--design-version <n>", "egy kor\xE1bbi verzi\xF3; n\xE9lk\xFCle a leg\xFAjabb").option("--html <f\xE1jl>", "a HTML ment\xE9se ebbe a f\xE1jlba").option("--css <f\xE1jl>", "a CSS ment\xE9se ebbe a f\xE1jlba").action(async (text, o, cmd) => {
     const json = wantsJson(cmd);
-    const id = positive(text2, "azonos\xEDt\xF3", json);
+    const id = positive(text, "azonos\xEDt\xF3", json);
     const version = o.designVersion === void 0 ? void 0 : positive(o.designVersion, "--design-version \xE9rt\xE9k", json);
     await answer(cmd, opts, async () => {
       const design = await get(`${PATH}/${id}${version === void 0 ? "" : `?version=${version}`}`, opts);
@@ -13491,8 +13491,8 @@ function registerWebshopOwnDesignsCommands(webshop, opts) {
       ];
     });
   });
-  designs.command("delete <id>").description("Egy saj\xE1t diz\xE1jn t\xF6rl\xE9se; amelyik egy oldalon l\xE1tszik, nem t\xF6r\xF6lhet\u0151. Alapb\xF3l csak el\u0151n\xE9zet; t\xF6rl\xE9s: --yes").option("--yes", "t\xF6rl\xE9s").action(async (text2, o, cmd) => {
-    const id = positive(text2, "azonos\xEDt\xF3", wantsJson(cmd));
+  designs.command("delete <id>").description("Egy saj\xE1t diz\xE1jn t\xF6rl\xE9se; amelyik egy oldalon l\xE1tszik, nem t\xF6r\xF6lhet\u0151. Alapb\xF3l csak el\u0151n\xE9zet; t\xF6rl\xE9s: --yes").option("--yes", "t\xF6rl\xE9s").action(async (text, o, cmd) => {
+    const id = positive(text, "azonos\xEDt\xF3", wantsJson(cmd));
     if (o.yes) return answer(cmd, opts, () => del(`${PATH}/${id}`, opts), (gone) => [`T\xF6r\xF6lve: #${id} \u201E${clean(gone.name)}\u201D.`]);
     await answer(cmd, opts, async () => {
       const { name, versions: versions2, usedOn } = await get(`${PATH}/${id}`, opts);
@@ -13529,18 +13529,18 @@ function contentOf(value, json) {
   return failCli(`A(z) --content objektum legyen, ezekb\u0151l: ${PARTS.join(", ")}. Minta: haszno webshop templates get coffee --json`, 2, { json });
 }
 function registerWebshopTemplatesCommands(webshop, opts, readJsonArg2) {
-  const positive = (text2, what, json) => {
-    const n2 = parseWhole(text2);
-    if (!(n2 >= 1 && Number.isSafeInteger(n2))) failCli(`\xC9rv\xE9nytelen ${what}: "${text2}". Pozit\xEDv eg\xE9sz sz\xE1mot adj meg.`, 2, { json });
+  const positive = (text, what, json) => {
+    const n2 = parseWhole(text);
+    if (!(n2 >= 1 && Number.isSafeInteger(n2))) failCli(`\xC9rv\xE9nytelen ${what}: "${text}". Pozit\xEDv eg\xE9sz sz\xE1mot adj meg.`, 2, { json });
     return n2;
   };
-  const sourceOf = (text2, json) => {
-    if (/^[a-z][a-z-]{0,39}$/.test(text2)) return { kit: text2 };
-    return { template: positive(text2, "sablon", json) };
+  const sourceOf = (text, json) => {
+    if (/^[a-z][a-z-]{0,39}$/.test(text)) return { kit: text };
+    return { template: positive(text, "sablon", json) };
   };
-  const pagesOf = (text2, json) => {
-    if (text2 === void 0) return void 0;
-    const pages = [...new Set(text2.split(",").map((page) => page.trim()).filter(Boolean))];
+  const pagesOf = (text, json) => {
+    if (text === void 0) return void 0;
+    const pages = [...new Set(text.split(",").map((page) => page.trim()).filter(Boolean))];
     if (!pages.length) failCli("A(z) --pages vessz\u0151vel elv\xE1lasztott oldalakat v\xE1r, p\xE9ld\xE1ul: home,rolunk", 2, { json });
     return pages;
   };
@@ -13701,9 +13701,9 @@ function registerWebshopTemplatesCommands(webshop, opts, readJsonArg2) {
       `Visszavon\xE1s: haszno webshop undo --base-version ${r.version}${o.slug === void 0 ? "" : ` --slug ${shellQuote(o.slug)}`}`
     ]);
   });
-  templates.command("delete <id>").description("Egy saj\xE1t sablon v\xE9gleges t\xF6rl\xE9se; a bel\u0151le k\xE9sz\xFClt oldalak maradnak. Alapb\xF3l csak el\u0151n\xE9zet; t\xF6rl\xE9s: --base-version <n> --yes").option("--base-version <n>", "a sablon verzi\xF3ja az el\u0151n\xE9zetb\u0151l").option("--yes", "v\xE9gleges t\xF6rl\xE9s").action(async (text2, o, cmd) => {
+  templates.command("delete <id>").description("Egy saj\xE1t sablon v\xE9gleges t\xF6rl\xE9se; a bel\u0151le k\xE9sz\xFClt oldalak maradnak. Alapb\xF3l csak el\u0151n\xE9zet; t\xF6rl\xE9s: --base-version <n> --yes").option("--base-version <n>", "a sablon verzi\xF3ja az el\u0151n\xE9zetb\u0151l").option("--yes", "v\xE9gleges t\xF6rl\xE9s").action(async (text, o, cmd) => {
     const json = wantsJson(cmd);
-    const id = positive(text2, "azonos\xEDt\xF3", json);
+    const id = positive(text, "azonos\xEDt\xF3", json);
     const baseVersion = o.baseVersion === void 0 ? void 0 : positive(o.baseVersion, "--base-version \xE9rt\xE9k", json);
     if (!o.yes) {
       return answer(cmd, opts, async () => {
@@ -13856,7 +13856,7 @@ var readOnly = (tool2) => tool2.annotations?.readOnlyHint === true;
 var previews = (tool2) => takes(tool2, "confirm") && PREVIEWS2.test(tool2.name);
 var said2 = (tool2) => clean(tool2.description).replace(/\s+/g, " ");
 var kindText = (tool2) => readOnly(tool2) ? "olvas" : "m\xF3dos\xEDt";
-var fold = (text2) => text2.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+var fold = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 var wordsOf = (name) => fold(name).replace(/^haszno[_-]?/, "").split(/[^a-z0-9]+/).filter(Boolean);
 function nearest(typed, names3, limit = 5) {
   const wanted = wordsOf(typed);
@@ -13871,15 +13871,15 @@ function search(tools, words2) {
   const wanted = words2.flatMap((word2) => fold(word2).split(/\s+/)).filter(Boolean);
   const inName = (tool2) => wanted.every((word2) => tool2.name.includes(word2));
   const hits = tools.filter((tool2) => {
-    const text2 = fold(`${tool2.name} ${tool2.title ?? ""} ${tool2.description ?? ""}`);
-    return wanted.every((word2) => text2.includes(word2));
+    const text = fold(`${tool2.name} ${tool2.title ?? ""} ${tool2.description ?? ""}`);
+    return wanted.every((word2) => text.includes(word2));
   });
   return [...hits.filter(inName), ...hits.filter((tool2) => !inName(tool2))];
 }
 var shown2 = (args) => cut(redactSecrets(JSON.stringify(args, (key, value) => key && SECRET_NAME.test(key) ? "***" : value)), 600);
-function isPreview(text2) {
+function isPreview(text) {
   try {
-    const body = JSON.parse(text2 ?? "");
+    const body = JSON.parse(text ?? "");
     return body?.dryRun === true || body?.preview === true || body?.unchanged === true;
   } catch {
     return false;
@@ -14008,8 +14008,8 @@ var lastOf = (id, d) => ({
 });
 var stateText = (last) => (STATES[last.state] ?? clean(last.state)) + (last.staged ? ", de m\xE9g nem \xE9les" : "");
 var notConnected = (what) => new CodedError(`${what} nincs bek\xF6tve ehhez a bolthoz. A tulajdonos itt k\xF6theti be: ${CONNECT_URL}`, "not_connected");
-var count2 = (min, max) => (text2) => {
-  const n2 = parseWhole(text2);
+var count2 = (min, max) => (text) => {
+  const n2 = parseWhole(text);
   if (!(n2 >= min && n2 <= max)) throw new InvalidArgumentError3(`${min} \xE9s ${max} k\xF6z\xF6tti eg\xE9sz sz\xE1mot adj meg.`);
   return n2;
 };
@@ -14289,7 +14289,7 @@ var STARTERS = {
 var SET_STATE = { open: "v\xE1laszt\xE1sra v\xE1r", chosen: "v\xE1lasztottak", dismissed: "elvetve" };
 var GROUP = /^[\w-]{1,60}$/;
 var CLIENT = /^[\w-]{1,40}$/;
-var paragraphs = (text2) => String(text2 ?? "").split(/\r?\n/).map((line) => clean(line));
+var paragraphs = (text) => String(text ?? "").split(/\r?\n/).map((line) => clean(line));
 var outlineLines = (outline = []) => outline.map((line) => `  ${/^ */.exec(line)[0]}${clean(line)}`);
 var published = (t) => t.published_version === null ? "nincs k\xF6zz\xE9t\xE9ve" : t.published_version === t.version ? "k\xF6zz\xE9t\xE9ve" : `k\xF6zz\xE9t\xE9ve a ${t.published_version}. verzi\xF3, a v\xE1zlat \xFAjabb`;
 function warningLines(id, warnings) {
@@ -14320,9 +14320,9 @@ function registerMailTemplatesCommands(program2, opts) {
   const tool2 = (name, args = {}) => mcpJson(name, Object.fromEntries(Object.entries(args).filter(([, value]) => value !== void 0)), opts).catch((error) => {
     throw refusal(error);
   });
-  const positive = (text2, what, json) => {
-    const n2 = parseWhole(text2);
-    if (!(n2 >= 1 && Number.isSafeInteger(n2))) failCli(`\xC9rv\xE9nytelen ${what}: "${text2}". Pozit\xEDv eg\xE9sz sz\xE1mot adj meg.`, 2, { json });
+  const positive = (text, what, json) => {
+    const n2 = parseWhole(text);
+    if (!(n2 >= 1 && Number.isSafeInteger(n2))) failCli(`\xC9rv\xE9nytelen ${what}: "${text}". Pozit\xEDv eg\xE9sz sz\xE1mot adj meg.`, 2, { json });
     return n2;
   };
   const jsonArg = (value, flag, json) => {
@@ -14372,8 +14372,8 @@ function registerMailTemplatesCommands(program2, opts) {
       `\xDAj sablon bel\u0151le: haszno mail-templates create "\xDCdv\xF6zl\u0151 lev\xE9l" --starter ${clean(starters[0])}`
     ] : ["Ez a szerver nem ad k\xE9sz kiindul\xE1sokat."]);
   });
-  templates.command("get <id>").description("Egy sablon v\xE1zlata: tagol\xE1s a blokkok azonos\xEDt\xF3ival, verzi\xF3, v\xE1ltoz\xF3k, utols\xF3 m\xF3dos\xEDt\xE1sok. A teljes dokumentum: --json").action(async (text2, _o, cmd) => {
-    const id = positive(text2, "azonos\xEDt\xF3", wantsJson(cmd));
+  templates.command("get <id>").description("Egy sablon v\xE1zlata: tagol\xE1s a blokkok azonos\xEDt\xF3ival, verzi\xF3, v\xE1ltoz\xF3k, utols\xF3 m\xF3dos\xEDt\xE1sok. A teljes dokumentum: --json").action(async (text, _o, cmd) => {
+    const id = positive(text, "azonos\xEDt\xF3", wantsJson(cmd));
     await answer(cmd, opts, () => tool2("haszno_email_template_get", { id }), (t) => [
       `#${t.id}  ${clean(t.name)}  (${t.version}. verzi\xF3, ${published(t)})`,
       `T\xE1rgy: ${clean(t.subject) || "\u2013"}`,
@@ -14407,9 +14407,9 @@ function registerMailTemplatesCommands(program2, opts) {
   const clientOpt = ["--client <azonos\xEDt\xF3>", "az el\u0151z\u0151 szerkeszt\xE9sed client \xE9rt\xE9ke: a saj\xE1t kor\xE1bbi m\xF3dos\xEDt\xE1sod \xEDgy nem sz\xE1m\xEDt \xFCtk\xF6z\xE9snek"];
   templates.command("edit <id>").description("A v\xE1zlat m\xF3dos\xEDt\xE1sa m\u0171veletekkel, mind vagy egyik sem. Azonnal ment, visszavonhat\xF3; a kimen\u0151 leveleket nem v\xE1ltoztatja meg").requiredOption("--ops <json>", "a m\u0171veletek t\xF6mbje: JSON, @f\xE1jl vagy - (szabv\xE1nyos bemenet)").requiredOption(...baseOpt).option(...groupOpt).option(...clientOpt).addHelpText("after", `
 P\xE9lda: --ops '[{"op":"update","id":"<blokk>","props":{"label":"Megn\xE9zem"}}]'
-A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).action(async (text2, o, cmd) => {
+A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).action(async (text, o, cmd) => {
     const json = wantsJson(cmd);
-    const id = positive(text2, "azonos\xEDt\xF3", json);
+    const id = positive(text, "azonos\xEDt\xF3", json);
     const base_version = positive(o.baseVersion, "--base-version \xE9rt\xE9k", json);
     const group = tag(o.group, "--group", GROUP, json);
     const client2 = tag(o.client, "--client", CLIENT, json);
@@ -14417,8 +14417,8 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
     if (!Array.isArray(ops) || !ops.length) failCli("A(z) --ops m\u0171veletek nem \xFCres t\xF6mbje legyen.", 2, { json });
     await answer(cmd, opts, () => tool2("haszno_email_template_edit", { id, base_version, ops, group, client: client2 }), savedLines(id));
   });
-  templates.command("check <id>").description("Mit kell jav\xEDtani a v\xE1zlaton, miel\u0151tt kimegy: linkek, k\xE9pek, t\xE1rgy, kontraszt, v\xE1ltoz\xF3k, leiratkoz\xE1s").option("--links", "a lev\xE9l linkjeit is megnyitja (legfeljebb 5 m\xE1sodperc)").action(async (text2, o, cmd) => {
-    const id = positive(text2, "azonos\xEDt\xF3", wantsJson(cmd));
+  templates.command("check <id>").description("Mit kell jav\xEDtani a v\xE1zlaton, miel\u0151tt kimegy: linkek, k\xE9pek, t\xE1rgy, kontraszt, v\xE1ltoz\xF3k, leiratkoz\xE1s").option("--links", "a lev\xE9l linkjeit is megnyitja (legfeljebb 5 m\xE1sodperc)").action(async (text, o, cmd) => {
+    const id = positive(text, "azonos\xEDt\xF3", wantsJson(cmd));
     await answer(cmd, opts, () => tool2("haszno_email_template_check", { id, links: o.links }), (r) => [
       `${r.version}. verzi\xF3, ${whole(r.size / 1024)} kB`,
       "",
@@ -14427,9 +14427,9 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
       clean(r.page) || `${PAGE8}/${id}`
     ]);
   });
-  templates.command("preview <id>").description("Hogyan olvashat\xF3 a v\xE1zlat: t\xE1rgy, sz\xF6veg, figyelmeztet\xE9sek. Nem k\xFCld \xE9s nem ment semmit").option("--vars <json>", 'a v\xE1ltoz\xF3k \xE9rt\xE9kei, p\xE9ld\xE1ul {"first_name":"Anna"}: JSON, @f\xE1jl vagy -').option("--html <f\xE1jl>", "a k\xE9sz HTML ment\xE9se ebbe a f\xE1jlba, b\xF6ng\xE9sz\u0151ben megn\xE9zhet\u0151").action(async (text2, o, cmd) => {
+  templates.command("preview <id>").description("Hogyan olvashat\xF3 a v\xE1zlat: t\xE1rgy, sz\xF6veg, figyelmeztet\xE9sek. Nem k\xFCld \xE9s nem ment semmit").option("--vars <json>", 'a v\xE1ltoz\xF3k \xE9rt\xE9kei, p\xE9ld\xE1ul {"first_name":"Anna"}: JSON, @f\xE1jl vagy -').option("--html <f\xE1jl>", "a k\xE9sz HTML ment\xE9se ebbe a f\xE1jlba, b\xF6ng\xE9sz\u0151ben megn\xE9zhet\u0151").action(async (text, o, cmd) => {
     const json = wantsJson(cmd);
-    const id = positive(text2, "azonos\xEDt\xF3", json);
+    const id = positive(text, "azonos\xEDt\xF3", json);
     const variables = o.vars === void 0 ? void 0 : jsonArg(o.vars, "--vars", json);
     if (variables !== void 0 && (variables === null || typeof variables !== "object" || Array.isArray(variables))) failCli("A(z) --vars objektum legyen.", 2, { json });
     await answer(cmd, opts, async () => {
@@ -14449,9 +14449,9 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
       clean(letter.page) || `${PAGE8}/${id}`
     ]);
   });
-  templates.command("variants <id>").description("K\xE9t-h\xE1rom v\xE1ltozat felaj\xE1nl\xE1sa (t\xE1rgy, egy blokk vagy a kin\xE9zet). A lev\xE9l nem v\xE1ltozik, a tulajdonos v\xE1laszt a szerkeszt\u0151ben").requiredOption("--title <sz\xF6veg>", "minek a v\xE1ltozatai, r\xF6viden: \u201EH\xE1rom t\xE1rgy\u201D").requiredOption("--variants <json>", '2\u20133 v\xE1ltozat: [{"title":"\u2026","ops":[\u2026]}, \u2026]: JSON, @f\xE1jl vagy -').requiredOption(...baseOpt).option(...groupOpt).addHelpText("after", "\nA m\xE1r felaj\xE1nlottakat a haszno mail-templates get <id> mutatja.").action(async (text2, o, cmd) => {
+  templates.command("variants <id>").description("K\xE9t-h\xE1rom v\xE1ltozat felaj\xE1nl\xE1sa (t\xE1rgy, egy blokk vagy a kin\xE9zet). A lev\xE9l nem v\xE1ltozik, a tulajdonos v\xE1laszt a szerkeszt\u0151ben").requiredOption("--title <sz\xF6veg>", "minek a v\xE1ltozatai, r\xF6viden: \u201EH\xE1rom t\xE1rgy\u201D").requiredOption("--variants <json>", '2\u20133 v\xE1ltozat: [{"title":"\u2026","ops":[\u2026]}, \u2026]: JSON, @f\xE1jl vagy -').requiredOption(...baseOpt).option(...groupOpt).addHelpText("after", "\nA m\xE1r felaj\xE1nlottakat a haszno mail-templates get <id> mutatja.").action(async (text, o, cmd) => {
     const json = wantsJson(cmd);
-    const id = positive(text2, "azonos\xEDt\xF3", json);
+    const id = positive(text, "azonos\xEDt\xF3", json);
     const base_version = positive(o.baseVersion, "--base-version \xE9rt\xE9k", json);
     const group = tag(o.group, "--group", GROUP, json);
     const variants = jsonArg(o.variants, "--variants", json);
@@ -14462,18 +14462,18 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
       clean(r.page) || `${PAGE8}/${id}`
     ]);
   });
-  templates.command("undo <id>").description("Egy m\xF3dos\xEDt\xE1s, vagy egy k\xE9r\xE9s \xF6sszes m\xF3dos\xEDt\xE1s\xE1nak visszavon\xE1sa a v\xE1zlatban").option("--change <verzi\xF3>", "a verzi\xF3, amelyet a visszavonand\xF3 m\xF3dos\xEDt\xE1s hozott l\xE9tre (get: Utols\xF3 m\xF3dos\xEDt\xE1sok)").option("--group <azonos\xEDt\xF3>", "egy k\xE9r\xE9s minden m\xF3dos\xEDt\xE1sa egyszerre").option(...clientOpt).action(async (text2, o, cmd) => {
+  templates.command("undo <id>").description("Egy m\xF3dos\xEDt\xE1s, vagy egy k\xE9r\xE9s \xF6sszes m\xF3dos\xEDt\xE1s\xE1nak visszavon\xE1sa a v\xE1zlatban").option("--change <verzi\xF3>", "a verzi\xF3, amelyet a visszavonand\xF3 m\xF3dos\xEDt\xE1s hozott l\xE9tre (get: Utols\xF3 m\xF3dos\xEDt\xE1sok)").option("--group <azonos\xEDt\xF3>", "egy k\xE9r\xE9s minden m\xF3dos\xEDt\xE1sa egyszerre").option(...clientOpt).action(async (text, o, cmd) => {
     const json = wantsJson(cmd);
-    const id = positive(text2, "azonos\xEDt\xF3", json);
+    const id = positive(text, "azonos\xEDt\xF3", json);
     if (o.change === void 0 === (o.group === void 0)) failCli("Add meg, mit vonjunk vissza: --change <verzi\xF3> vagy --group <azonos\xEDt\xF3>.", 2, { json });
     const version = o.change === void 0 ? void 0 : positive(o.change, "--change \xE9rt\xE9k", json);
     const group = tag(o.group, "--group", GROUP, json);
     const client2 = tag(o.client, "--client", CLIENT, json);
     await answer(cmd, opts, () => tool2("haszno_email_template_undo", { id, version, group, client: client2 }), savedLines(id));
   });
-  templates.command("publish <id>").description("K\xF6zz\xE9t\xE9tel k\xE9r\xE9se a tulajdonost\xF3l. Alapb\xF3l csak el\u0151n\xE9zet; a k\xE9r\xE9s elk\xFCld\xE9se: --expected-version <n> --yes").option("--expected-version <n>", "a v\xE1zlat verzi\xF3ja az el\u0151n\xE9zetb\u0151l: pontosan ezt hagyja j\xF3v\xE1 a tulajdonos").option("--yes", "a k\xE9r\xE9s elk\xFCld\xE9se a tulajdonosnak").action(async (text2, o, cmd) => {
+  templates.command("publish <id>").description("K\xF6zz\xE9t\xE9tel k\xE9r\xE9se a tulajdonost\xF3l. Alapb\xF3l csak el\u0151n\xE9zet; a k\xE9r\xE9s elk\xFCld\xE9se: --expected-version <n> --yes").option("--expected-version <n>", "a v\xE1zlat verzi\xF3ja az el\u0151n\xE9zetb\u0151l: pontosan ezt hagyja j\xF3v\xE1 a tulajdonos").option("--yes", "a k\xE9r\xE9s elk\xFCld\xE9se a tulajdonosnak").action(async (text, o, cmd) => {
     const json = wantsJson(cmd);
-    const id = positive(text2, "azonos\xEDt\xF3", json);
+    const id = positive(text, "azonos\xEDt\xF3", json);
     const version = o.expectedVersion === void 0 ? void 0 : positive(o.expectedVersion, "--expected-version \xE9rt\xE9k", json);
     if (!o.yes) {
       return answer(cmd, opts, () => tool2("haszno_email_template_publish", { id }), (t) => [
@@ -14504,7 +14504,7 @@ A m\u0171veletek \xE9s blokkok le\xEDr\xE1sa: haszno mail-templates guide`).acti
     ]);
   });
   templates.command("guide").description("\xDAtmutat\xF3 az \xFCgyn\xF6knek: blokkok, m\u0171veletek, v\xE1ltoz\xF3k, \xE9s mit\u0151l j\xF3 egy lev\xE9l (angolul)").action(async (_o, cmd) => {
-    await answer(cmd, opts, async () => ({ text: await callMcpTool("haszno_email_template_skill", {}, opts) }), ({ text: text2 }) => [text2]);
+    await answer(cmd, opts, async () => ({ text: await callMcpTool("haszno_email_template_skill", {}, opts) }), ({ text }) => [text]);
   });
 }
 
@@ -14521,8 +14521,8 @@ var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", nd
 var SRC = /[\s"'/]src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 var HREF = /[\s"'/]href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 var ACCENTS = { acute: "\u0301", uml: "\u0308", dblac: "\u030B" };
-function decodeEntities(text2) {
-  return text2.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole2, name) => {
+function decodeEntities(text) {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole2, name) => {
     if (name.startsWith("#")) {
       const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1));
       return code <= 1114111 ? String.fromCodePoint(code) : whole2;
@@ -14565,21 +14565,21 @@ function* openingTags(html) {
     if (end >= html.length) return;
     const tag = html.slice(at, end + 1);
     at = end + 1;
-    let text2 = "";
+    let text = "";
     if ((name === "script" || name === "style" || name === "title") && !missing.has(name)) {
       let close = lower.indexOf(`</${name}`, at);
       while (close !== -1 && !/[\s/>]/.test(lower[close + name.length + 2] ?? ">")) close = lower.indexOf(`</${name}`, close + 2);
       if (close === -1) missing.add(name);
       else {
-        text2 = html.slice(at, close);
+        text = html.slice(at, close);
         at = close + 1;
       }
     }
-    yield { name, tag, text: text2 };
+    yield { name, tag, text };
   }
 }
 function titleOf(html) {
-  for (const { name, text: text2 } of openingTags(html)) if (name === "title") return decodeEntities(text2).replace(/\s+/g, " ").trim();
+  for (const { name, text } of openingTags(html)) if (name === "title") return decodeEntities(text).replace(/\s+/g, " ").trim();
   return "";
 }
 function externalFiles(html) {
@@ -14597,8 +14597,8 @@ function formatOfName(name) {
   if (/\.svg$/i.test(name)) return "svg";
   return /\.html?$/i.test(name) ? "html" : void 0;
 }
-function formatOfContent(text2) {
-  let rest = text2.trimStart();
+function formatOfContent(text) {
+  let rest = text.trimStart();
   while (/^<(\?|!)/.test(rest)) {
     const mark = rest.startsWith("<!--") ? "-->" : ">";
     const end = rest.indexOf(mark);
@@ -14622,13 +14622,13 @@ function headingOf(markdown) {
     if (mark && !fence) fence = mark;
     else if (mark?.startsWith(fence) && line.trimStart() === mark) fence = "";
     if (mark || fence) continue;
-    let text2 = /^ {0,3}#{1,6}[ \t]+(.*)$/.exec(line)?.[1];
-    if (text2 !== void 0) {
-      let end = text2.length;
-      while (text2[end - 1] === "#") end--;
-      if (end === 0 || /\s/.test(text2[end - 1])) text2 = text2.slice(0, end);
-    } else if (/^ {0,3}=+$/.test(lines2[at + 1]?.trimEnd() ?? "")) text2 = line;
-    const plain2 = decodeEntities((text2 ?? "").replace(/\[([^\][]*)\]\([^()]*\)/g, "$1").replace(/[*`]|__/g, "")).replace(/\s+/g, " ").trim();
+    let text = /^ {0,3}#{1,6}[ \t]+(.*)$/.exec(line)?.[1];
+    if (text !== void 0) {
+      let end = text.length;
+      while (text[end - 1] === "#") end--;
+      if (end === 0 || /\s/.test(text[end - 1])) text = text.slice(0, end);
+    } else if (/^ {0,3}=+$/.test(lines2[at + 1]?.trimEnd() ?? "")) text = line;
+    const plain2 = decodeEntities((text ?? "").replace(/\[([^\][]*)\]\([^()]*\)/g, "$1").replace(/[*`]|__/g, "")).replace(/\s+/g, " ").trim();
     if (plain2) return plain2;
   }
   return "";
@@ -14675,7 +14675,7 @@ function afterDoctype(html) {
   if (!/^<!doctype/i.test(html.slice(at, at + 9))) return 0;
   return html.indexOf(">", at) + 1;
 }
-var escapeHtml = (text2) => text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+var escapeHtml = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 function lookDocument(content, format) {
   const shell = (body) => `<!doctype html>${COLLECTOR}<html><head><meta charset="utf-8"></head><body>${body}</body></html>`;
   if (format === "markdown") return shell(`<pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:16px/1.5 sans-serif">${escapeHtml(content)}</pre>`);
@@ -14743,30 +14743,30 @@ async function look() {
   if (late && !left) problem("error", "Az oldal nem töltött be 15 másodperc alatt (végtelen ciklus?): " + reason(late));
   let failed = late !== null && !left;
   for (const step of DATA.steps) {
-    if (failed) { answer.steps.push({ step, ok: false, detail: "nem futott le: egy korábbi hiba megállította", changed: false }); continue; }
+    if (failed) { answer.steps.push({ ok: false, detail: "nem futott le: egy korábbi hiba megállította", changed: false }); continue; }
     let before = null;
     try {
       before = await state();
       const detail = await act(step);
       if (step.do !== "expect" && step.do !== "wait") await pause(300);
       await stayed();
-      answer.steps.push({ step, ok: true, detail, changed: (await state()) !== before });
+      answer.steps.push({ ok: true, detail, changed: (await state()) !== before });
     } catch (error) {
       failed = true;
-      answer.steps.push({ step, ok: false, detail: reason(error), changed: false });
+      answer.steps.push({ ok: false, detail: reason(error), changed: false });
     }
   }
   try {
-    const found = await page.evaluate(() => {
+    const found = await page.evaluate((width) => {
       const wide = document.documentElement.scrollWidth;
       const elements = [];
-      if (wide > innerWidth) {
+      if (wide > width) {
         const listed = [];
         for (const e of document.body ? document.body.querySelectorAll("*") : []) {
           if (elements.length === 5) break;
           const box = e.getBoundingClientRect();
           const right = Math.round(box.right + scrollX);
-          if (!box.width || right <= innerWidth + 1 || listed.some((l) => l.contains(e))) continue;
+          if (!box.width || right <= width + 1 || listed.some((l) => l.contains(e))) continue;
           let inside = false;
           for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible") { inside = true; break; }
           if (inside) continue;
@@ -14777,11 +14777,11 @@ async function look() {
       }
       return {
         address: location.href.split("#")[0],
-        errors: typeof window.__hasznoLook === "function" ? window.__hasznoLook() : [],
-        brokenImages: [...document.images].filter((i) => i.hasAttribute("src") && i.complete && !i.naturalWidth).slice(0, 20).map((i) => i.getAttribute("src").slice(0, 200)),
-        overflow: wide > innerWidth ? { pageWidth: wide, elements } : null,
+        errors: typeof window.__hasznoLook === "function" ? window.__hasznoLook() : [{ kind: "error", message: "A hibagyűjtő nem elérhető." }],
+        brokenImages: [...document.images].filter((i) => (i.currentSrc || i.hasAttribute("src") || i.srcset) && i.complete && !i.naturalWidth).slice(0, 20).map((i) => (i.currentSrc || i.src || i.srcset).slice(0, 200)),
+        overflow: wide > width ? { pageWidth: wide, elements } : null,
       };
-    });
+    }, view.width);
     if (found.address !== DATA.url) problem("blocked", "Az oldal elnavigált a saját címéről, ezt a keret nem engedi: a kép és a szöveg már nem az oldalé.");
     Object.assign(answer, { errors: found.errors, brokenImages: found.brokenImages, overflow: found.overflow });
   } catch (error) {
@@ -14796,8 +14796,8 @@ async function look() {
     problem("error", "Az oldal szövege nem olvasható: " + reason(error));
   }
   try {
-    const height = await page.evaluate(() => document.documentElement.scrollHeight);
-    answer.screenshot = await page.screenshot({ path: DATA.screenshot, fullPage: height <= 8000 });
+    const fullPage = await page.evaluate(() => document.documentElement.scrollHeight <= 8000 && document.documentElement.scrollWidth <= 2048);
+    answer.screenshot = await page.screenshot({ path: DATA.screenshot, fullPage });
   } catch (error) {
     problem("error", "Nem készült képernyőkép: " + reason(error));
   }
@@ -14906,10 +14906,10 @@ async function servePage(document) {
     server.closeAllConnections();
   } };
 }
-function parseSteps(text2) {
+function parseSteps(text) {
   let list3;
   try {
-    list3 = JSON.parse(text2.replace(/^\uFEFF/, ""));
+    list3 = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch {
     return "A --steps nem \xE9rv\xE9nyes JSON.";
   }
@@ -14929,7 +14929,6 @@ function parseSteps(text2) {
   }
   return steps;
 }
-var text = (value, max) => typeof value === "string" ? value.slice(0, max) : "";
 var items = (value, max) => Array.isArray(value) ? value.slice(0, max).filter((v) => v && typeof v === "object") : [];
 var emptyView = (size) => ({ size, width: VIEWS[size].width, height: VIEWS[size].height, screenshot: "", snapshot: "", truncated: false, errors: [], brokenImages: [], overflow: null, steps: [] });
 function parseAnswer(stdout, mark, size, steps) {
@@ -14943,9 +14942,11 @@ function parseAnswer(stdout, mark, size, steps) {
   if (!a || typeof a.snapshot !== "string" || !Array.isArray(a.errors) || !Array.isArray(a.steps)) return void 0;
   const over = a.overflow;
   const results = items(a.steps, MAX_STEPS);
+  const filled = steps.some((step) => step.do === "fill");
+  const text = (value, max) => typeof value !== "string" || !value ? "" : filled ? "\u2022\u2022\u2022\u2022" : value.slice(0, max);
   return {
     ...emptyView(size),
-    screenshot: text(a.screenshot, 4096),
+    screenshot: typeof a.screenshot === "string" ? a.screenshot.slice(0, 4096) : "",
     snapshot: text(a.snapshot, MAX_SNAPSHOT),
     truncated: a.truncated === true,
     errors: items(a.errors, MAX_ERRORS).map((e) => ({
@@ -14991,16 +14992,21 @@ function registerPageLook(group, opts, shared, start = startEgo) {
     const name = slugOf(source.title) || "oldal";
     const server = await servePage(lookDocument(source.content, source.format));
     const views = [];
+    const limitMs = VIEW_LIMIT_MS + steps.reduce((sum, step) => step.do === "wait" ? sum + step.ms : sum, 0);
+    const reported = steps.map((step) => step.do === "fill" ? { ...step, value: "\u2022\u2022\u2022\u2022" } : step);
     try {
       for (const size of sizes) {
         const space = `haszno-look-${id}-${size}`;
         const mark = `haszno-look:${randomBytes4(16).toString("hex")}:`;
         const screenshot = join10(dir, `${name}-${size}-${id}.png`);
-        const run2 = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs: VIEW_LIMIT_MS, signal });
+        const run2 = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs, signal });
         if (run2.missing) throw new CodedError(`Az oldal megn\xE9z\xE9s\xE9hez az ego-browser kell ezen a g\xE9pen (Node ${EGO_NODE} vagy \xFAjabb). ${INSTALL}`, "ego_browser_missing");
-        if (signal.aborted || run2.timedOut || run2.code !== 0) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS });
-        if (signal.aborted) throw new CodedError("Megszak\xEDtva: az oldalt nem n\xE9zt\xFCk meg.", "interrupted");
-        const reported = steps.map((step) => step.do === "fill" ? { ...step, value: "\u2022\u2022\u2022\u2022" } : step);
+        let cleanup = "";
+        if (signal.aborted || run2.timedOut || run2.code !== 0) {
+          const close = await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS });
+          if (close.timedOut || close.code !== 0) cleanup = ` Nem siker\xFClt bez\xE1rni az ego-browser munkater\xFClet\xE9t: ${space}.`;
+        }
+        if (signal.aborted) throw new CodedError("Megszak\xEDtva: az oldalt nem n\xE9zt\xFCk meg." + cleanup, "interrupted");
         const view = !run2.timedOut && run2.code === 0 ? parseAnswer(run2.stdout, mark, size, reported) : void 0;
         if (view) {
           if (view.screenshot !== screenshot || !statSync6(screenshot, { throwIfNoEntry: false })?.isFile()) {
@@ -15009,12 +15015,11 @@ function registerPageLook(group, opts, shared, start = startEgo) {
           }
           views.push(view);
         } else if (run2.timedOut) {
-          const message = `${VIEW_LIMIT_MS / 1e3} m\xE1sodperc alatt sem lett k\xE9sz: le\xE1ll\xEDtottuk a n\xE9z\xE9shez ind\xEDtott ego-browser folyamatot (m\xE1st nem).`;
+          const message = `${limitMs / 1e3} m\xE1sodperc alatt sem lett k\xE9sz: le\xE1ll\xEDtottuk a n\xE9z\xE9shez ind\xEDtott ego-browser folyamatot (m\xE1st nem).${cleanup}`;
           views.push({ ...emptyView(size), errors: [{ kind: "error", message }], steps: reported.map((step) => ({ step, ok: false, detail: "nem tudni, lefutott-e: id\u0151t\xFAll\xE9p\xE9s", changed: false })) });
         } else {
           const old = Number(process.versions.node.split(".")[0]) < EGO_NODE ? ` Az ego-browserhez Node ${EGO_NODE} vagy \xFAjabb kell, ez itt ${process.versions.node}.` : "";
-          const why2 = cut(clean(run2.stderr.trim() || run2.stdout.trim()), 500);
-          throw new CodedError(`Az ego-browser nem tudta megn\xE9zni az oldalt (kil\xE9p\xE9si k\xF3d: ${run2.code ?? "\u2013"}).${old}${why2 && ` V\xE1lasza: ${why2}`} Ha nincs j\xF3l telep\xEDtve: ${INSTALL}`, "ego_browser_failed");
+          throw new CodedError(`Az ego-browser nem tudta megn\xE9zni az oldalt (kil\xE9p\xE9si k\xF3d: ${run2.code ?? "\u2013"}).${cleanup}${old} Ha nincs j\xF3l telep\xEDtve: ${INSTALL}`, "ego_browser_failed");
         }
       }
     } finally {
@@ -15022,13 +15027,14 @@ function registerPageLook(group, opts, shared, start = startEgo) {
     }
     return views;
   }
-  group.command("look <kulcs|f\xE1jl>").description("Megn\xE9zi az oldalt b\xF6ng\xE9sz\u0151ben (telefonon \xE9s g\xE9pen): k\xE9p, tartalom, hib\xE1k, kil\xF3g\xF3 elemek, m\u0171k\xF6dnek-e a gombok (ego-browser kell hozz\xE1)").option("--revision <v\xE1ltozat>", "egy kor\xE1bbi v\xE1ltozat (haszno page versions)").option("--size <m\xE9ret>", "phone, desktop vagy both", "both").option("--steps <f\xE1jl>", `legfeljebb ${MAX_STEPS} kipr\xF3b\xE1land\xF3 l\xE9p\xE9s JSON-ban (vagy \u201E-\u201D: stdin): [{"do":"click","on":"text=Ment\xE9s"},{"do":"expect","text":"K\xE9sz"}]`).option("--out <mappa>", "ide ker\xFClnek a k\xE9pek (alapb\xF3l egy \xFAj ideiglenes mapp\xE1ba)").action(async (value, o, cmd) => {
+  group.command("look <kulcs|f\xE1jl>").description("Megn\xE9zi az oldalt b\xF6ng\xE9sz\u0151ben (telefonon \xE9s g\xE9pen): k\xE9p, tartalom, hib\xE1k, kil\xF3g\xF3 elemek, m\u0171k\xF6dnek-e a gombok (ego-browser kell hozz\xE1)").option("--revision <v\xE1ltozat>", "egy kor\xE1bbi v\xE1ltozat (haszno page versions)").option("--size <m\xE9ret>", "phone, desktop vagy both", "both").option("--steps <f\xE1jl>", `legfeljebb ${MAX_STEPS} kipr\xF3b\xE1land\xF3 l\xE9p\xE9s JSON-ban (vagy \u201E-\u201D: stdin): [{"do":"click","on":"text=Ment\xE9s"},{"do":"expect","text":"K\xE9sz"}]`).option("--out <mappa>", "ide ker\xFClnek a k\xE9pek (alapb\xF3l \xFAj ideiglenes mapp\xE1ba). A fill l\xE9p\xE9shez k\xF6telez\u0151: a k\xE9pen l\xE1tszhat a be\xEDrt tesztadat.").action(async (value, o, cmd) => {
     const json = wantsJson(cmd);
     if (!["phone", "desktop", "both"].includes(o.size)) failCli("A --size \xE9rt\xE9ke phone, desktop vagy both.", 2, { json });
     if (o.out !== void 0 && !o.out.trim()) failCli("Az --out nem lehet \xFCres.", 2, { json });
     const sizes = o.size === "both" ? ["phone", "desktop"] : [o.size];
     const steps = o.steps === void 0 ? [] : parseSteps(await readText2(o.steps, maxBytes, "A --steps f\xE1jl t\xFAl nagy.", json));
     if (typeof steps === "string") return failCli(steps, 2, { json });
+    if (!o.out && steps.some((step) => step.do === "fill")) return failCli("A fill l\xE9p\xE9shez add meg a k\xE9pek mapp\xE1j\xE1t (--out). A be\xEDrt adat l\xE1tszhat a k\xE9pen, csak tesztadatot haszn\xE1lj.", 2, { json });
     const source = await sourceOf(value, o.revision, json);
     if (source.format === "markdown") process.stderr.write("A Markdown oldalt a szerver rajzolja meg, \xE9s API-kulccsal az nem nyithat\xF3 meg: itt a nyers sz\xF6vege l\xE1tszik, nem a v\xE9gs\u0151 kin\xE9zete.\n");
     const controller = new AbortController();
@@ -15148,7 +15154,7 @@ async function publish(source, o, cmd, opts) {
   if (o.format !== void 0 && !FORMATS.includes(o.format)) refuse("A --format \xE9rt\xE9ke html, markdown vagy svg lehet.");
   const { title: givenTitle, ...about } = fields(o, json);
   const content = await readText(source, MAX_PAGE_BYTES, TOO_BIG2, json);
-  const format = o.format ?? formatOfName(source) ?? formatOfContent(content);
+  const format = o.format ?? formatOfName(source) ?? formatOfContent(content) ?? (content.trimStart().startsWith("<") ? "html" : void 0);
   const title = givenTitle ?? ownTitle(content, format, source);
   if (!title) refuse(format === void 0 || format === "html" ? "A HTML-ben nincs <title>: add meg a c\xEDmet a --title kapcsol\xF3val." : "Nincs mib\u0151l c\xEDmet adni: add meg a --title kapcsol\xF3t.");
   const slug = o.slug ?? slugOf(title);
@@ -15231,9 +15237,9 @@ async function editsOf(o, json) {
     if (o.old === void 0 || o.new === void 0) return refuse('A --old \xE9s a --new csak egy\xFCtt adhat\xF3 meg (t\xF6rl\xE9shez: --new "").');
     edits = [{ old_text: o.old, new_text: o.new }];
   } else {
-    const text2 = await readText(o.edits, 4 * MAX_PAGE_BYTES, "Az --edits f\xE1jl t\xFAl nagy.", json);
+    const text = await readText(o.edits, 4 * MAX_PAGE_BYTES, "Az --edits f\xE1jl t\xFAl nagy.", json);
     try {
-      edits = JSON.parse(text2.replace(/^\uFEFF/, ""));
+      edits = JSON.parse(text.replace(/^\uFEFF/, ""));
     } catch {
       return refuse("Az --edits nem \xE9rv\xE9nyes JSON.");
     }
@@ -15247,7 +15253,7 @@ async function editsOf(o, json) {
 async function edit(value, o, cmd, opts) {
   const json = wantsJson(cmd);
   requireLogin(opts, json);
-  const { path: path2 } = pageAt(value, json);
+  const { path: path2, key } = pageAt(value, json);
   const about = fields(o, json);
   const edits = await editsOf(o, json);
   const { revision } = await load(json, () => head(path2, opts));
@@ -15259,7 +15265,7 @@ async function edit(value, o, cmd, opts) {
       return failCli("A szerver m\xE9g nem tudja a helyben m\xF3dos\xEDt\xE1st (vagy az oldal k\xF6zben t\xF6rl\u0151d\xF6tt): nem mentett\xFCnk semmit.", 1, {
         json,
         code: "edit_unsupported",
-        hint: "A teljes tartalom cser\xE9je: haszno page publish <f\xE1jl> --slug <slug> --replace"
+        hint: `A teljes tartalom cser\xE9je: haszno page publish <f\xE1jl> --project ${key.split("/")[0]} --slug ${key.split("/")[1]} --replace`
       });
     }
     return refused(error, json, "Semmit sem mentett\xFCnk: minden old_text pontosan egyszer szerepelhet az oldalban.");
@@ -15880,19 +15886,19 @@ async function adminFetch(method, path2, body, conn, opts = {}) {
     const message = `Nem siker\xFClt el\xE9rni: ${conn.baseUrl} \u2014 ${e instanceof Error ? e.message : e}`;
     throw new Error(isReadMethod(method) ? message : uncertainWrite(message));
   }
-  let text2;
+  let text;
   try {
-    text2 = await res.text();
+    text = await res.text();
   } catch (e) {
     if (!isReadMethod(method)) throw lostWriteError(e);
     throw e;
   }
   let json = null;
   try {
-    if (text2) json = JSON.parse(text2);
+    if (text) json = JSON.parse(text);
   } catch {
   }
-  return { status: res.status, json, text: text2 };
+  return { status: res.status, json, text };
 }
 function requireAdminConn(opts, json = false) {
   const conn = resolveAdminConnection({
@@ -16911,8 +16917,8 @@ function createHiggsfieldRunner({ platform = process.platform, env = process.env
   };
 }
 var spawnHiggsfield = createHiggsfieldRunner();
-function parseJson4(text2) {
-  const t = text2.trim();
+function parseJson4(text) {
+  const t = text.trim();
   if (!t) return void 0;
   try {
     return JSON.parse(t);
@@ -17100,12 +17106,12 @@ function registerVideoCommands(program2, http, depsOverride) {
   video.command("list").description("A bolt marketingvide\xF3i").action(async (_o, command) => {
     const asJson = json(command);
     try {
-      const text2 = await deps().callTool("haszno_marketing_video_list", {});
+      const text = await deps().callTool("haszno_marketing_video_list", {});
       if (asJson) {
-        process.stdout.write(text2.trim() + "\n");
+        process.stdout.write(text.trim() + "\n");
         return;
       }
-      const data = JSON.parse(text2);
+      const data = JSON.parse(text);
       const rows3 = data.videos ?? [];
       if (!rows3.length) {
         process.stdout.write("M\xE9g nincs marketingvide\xF3.\n");
@@ -17287,12 +17293,12 @@ function registerMediaCommands(program2, http, overrides = {}) {
       const { money: money3 } = price2;
       const own = price2.confirmWith.pay === "own";
       const cost = !money3 ? "ismeretlen" : money3.currency === "HUF" ? forints(money3.amount) : `${money3.amount} ${clean(money3.currency)}`;
-      const text2 = `\xC1ra: ${cost} (${own ? "a bolt saj\xE1t Higgsfield-egyenleg\xE9b\u0151l" : `Haszno-kreditb\u0151l, egyenleg: ${forints(price2.balanceHuf ?? 0)}`})`;
-      if (price2.willBeRefused) return failCli(`${text2}. Ez most nem ind\xEDthat\xF3: nincs el\xE9g kredit, vagy elfogyott a napi keret.`, 1, { json, code: "not_enough_credits", hint: "haszno media list; kredit: https://haszno.com/app/ajanlas" });
-      if (own && o.max !== void 0) return failCli(`${text2}. A --max hat\xE1r forintban van, ezt pedig doll\xE1rban fizetn\xE9d, ez\xE9rt nem indult el.`, 1, { json, code: "max_needs_credits", hint: "Hagyd el a --max kapcsol\xF3t, \xE9s add meg: --pay own" });
-      if (own && o.yes && !o.pay) return failCli(`${text2}. Haszno-kreditb\u0151l most nem lehet fizetni, ez\xE9rt k\xE9rd\xE9s n\xE9lk\xFCl nem indul el.`, 1, { json, code: "pay_required", hint: "Ha \xEDgy is j\xF3: --pay own" });
-      if (o.max !== void 0 && (money3?.amount ?? Infinity) > o.max) return failCli(`${text2}. Ez t\xF6bb, mint a megadott ${forints(o.max)}, ez\xE9rt nem indult el.`, 1, { json, code: "over_max" });
-      if (!json) process.stderr.write(`${text2}
+      const text = `\xC1ra: ${cost} (${own ? "a bolt saj\xE1t Higgsfield-egyenleg\xE9b\u0151l" : `Haszno-kreditb\u0151l, egyenleg: ${forints(price2.balanceHuf ?? 0)}`})`;
+      if (price2.willBeRefused) return failCli(`${text}. Ez most nem ind\xEDthat\xF3: nincs el\xE9g kredit, vagy elfogyott a napi keret.`, 1, { json, code: "not_enough_credits", hint: "haszno media list; kredit: https://haszno.com/app/ajanlas" });
+      if (own && o.max !== void 0) return failCli(`${text}. A --max hat\xE1r forintban van, ezt pedig doll\xE1rban fizetn\xE9d, ez\xE9rt nem indult el.`, 1, { json, code: "max_needs_credits", hint: "Hagyd el a --max kapcsol\xF3t, \xE9s add meg: --pay own" });
+      if (own && o.yes && !o.pay) return failCli(`${text}. Haszno-kreditb\u0151l most nem lehet fizetni, ez\xE9rt k\xE9rd\xE9s n\xE9lk\xFCl nem indul el.`, 1, { json, code: "pay_required", hint: "Ha \xEDgy is j\xF3: --pay own" });
+      if (o.max !== void 0 && (money3?.amount ?? Infinity) > o.max) return failCli(`${text}. Ez t\xF6bb, mint a megadott ${forints(o.max)}, ez\xE9rt nem indult el.`, 1, { json, code: "over_max" });
+      if (!json) process.stderr.write(`${text}
 `);
       if (!o.yes && json) printJson(price2);
       if (!o.yes && (json || !await deps.confirm("Elind\xEDtsam? (i/n) "))) return declined(json, !json && process.stdin.isTTY === true);
@@ -17340,8 +17346,8 @@ var runGh = (args) => new Promise((resolve5) => {
   execFile("gh", ["api", "--hostname", "github.com", ...args], { timeout: 2e4, windowsHide: true }, (error, stdout, stderr) => resolve5({ ok: !error, out: `${stdout}${error ? stderr : ""}` }));
 });
 var short = (repo) => repo.split("/")[1];
-var say2 = (text2) => {
-  process.stderr.write(`${text2}
+var say2 = (text) => {
+  process.stderr.write(`${text}
 `);
 };
 function feedbackBody({ message, kind, starred = [] }) {
@@ -17387,7 +17393,7 @@ async function agreed(yes, json, question, deps) {
   declined(json, true);
   return false;
 }
-var indented = (text2) => text2.split("\n").map((line) => `  ${line}`).join("\n");
+var indented = (text) => text.split("\n").map((line) => `  ${line}`).join("\n");
 function registerFeedbackCommands(program2, deps = {}) {
   const { gh = runGh, confirm: _confirm, ...http } = deps;
   program2.command("feedback <message...>").description("\xDCzenj a Haszno csapat\xE1nak: hiba, \xF6tlet vagy dics\xE9ret. K\xFCld\xE9s el\u0151tt megmutatja a sz\xF6veget").addOption(new Option9("--kind <fajta>", "mir\u0151l sz\xF3l").choices(Object.keys(KINDS4))).option("--email <c\xEDm>", "erre a c\xEDmre kapsz v\xE1laszt; n\xE9lk\xFCle nem tudunk v\xE1laszolni").option("--yes", "k\xFCld\xE9s k\xE9rd\xE9s n\xE9lk\xFCl").action(async (words2, opts, cmd) => {
@@ -17664,9 +17670,9 @@ async function download(path2, cache, valid = () => true) {
     return offline(error instanceof Error && error.name === "TimeoutError" ? "id\u0151t\xFAll\xE9p\xE9s" : "h\xE1l\xF3zati hiba");
   }
 }
-function parseIndex(text2) {
+function parseIndex(text) {
   try {
-    const languages = JSON.parse(text2).languages;
+    const languages = JSON.parse(text).languages;
     return languages && typeof languages === "object" ? languages : void 0;
   } catch {
     return void 0;
@@ -17718,10 +17724,10 @@ async function search2(query, lang, limit, cache) {
       { text: plainText(intro) },
       ...blocks.map((block2) => ({ section: block2, text: plainText(block2.own) }))
     ];
-    return parts2.map(({ section, text: text2 }) => {
+    return parts2.map(({ section, text }) => {
       const title = fold2(page.title);
       const heading = section ? fold2(section.title) : "";
-      return { page, section, text: text2, title, heading, all: `${title} ${heading} ${fold2(text2)}` };
+      return { page, section, text, title, heading, all: `${title} ${heading} ${fold2(text)}` };
     });
   }))).flat();
   const rank = (e, words2) => {
@@ -17926,7 +17932,7 @@ function when(value) {
   const at = new Date(value ?? NaN);
   return Number.isNaN(at.getTime()) ? "\u2013" : localDateTime(at);
 }
-var block = (text2, max = 5e3) => cut(text2, max).split(/\r?\n/).map((line) => `  ${clean(line)}`);
+var block = (text, max = 5e3) => cut(text, max).split(/\r?\n/).map((line) => `  ${clean(line)}`);
 function idPath(kind, id, cmd, rest = "") {
   if (!/^[\w-]+$/.test(id)) failCli(`\xC9rv\xE9nytelen azonos\xEDt\xF3: "${id}". Az azonos\xEDt\xF3k: haszno mailer ${kind} list`, 2, { json: wantsJson(cmd) });
   return `${BASE2}/${kind}/${id}${rest}`;
@@ -18211,8 +18217,8 @@ var COMMANDS = [
     cost: 1,
     about: "Minden bolt aj\xE1nlata, sz\xE1ll\xEDt\xE1si d\xEDj \xE9s megb\xEDzhat\xF3s\xE1g, vonalk\xF3d vagy term\xE9koldal alapj\xE1n",
     query: ([value]) => {
-      const text2 = String(value).trim();
-      return /^https?:\/\//i.test(text2) ? { url: text2 } : { ean: text2 };
+      const text = String(value).trim();
+      return /^https?:\/\//i.test(text) ? { url: text } : { ean: text };
     }
   },
   {
@@ -18290,10 +18296,10 @@ var CSV_LISTS = ["items", "offers", "results", "history", "listings", "monthly"]
 var isTable = (v) => Array.isArray(v) && v.every(isRow);
 function csvField(v) {
   if (v === null || v === void 0) return "";
-  let text2 = typeof v === "object" ? JSON.stringify(v) : String(v);
-  text2 = text2.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
-  if (typeof v === "string" && /^[=+\-@\t\r]/.test(text2)) text2 = `'${text2}`;
-  return /[",;\t\r\n]/.test(text2) ? `"${text2.replace(/"/g, '""')}"` : text2;
+  let text = typeof v === "object" ? JSON.stringify(v) : String(v);
+  text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",;\t\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 var csvLines = (lines2) => lines2.map((line) => line.map(csvField).join(",") + "\r\n").join("");
 function formatCsv(data) {
@@ -18318,10 +18324,10 @@ function wholeNumber2(value, name, min, max, json) {
   return value;
 }
 async function readStdin2() {
-  let text2 = "";
+  let text = "";
   process.stdin.setEncoding("utf8");
-  for await (const chunk of process.stdin) text2 += String(chunk);
-  return text2;
+  for await (const chunk of process.stdin) text += String(chunk);
+  return text;
 }
 var isJson2 = (cmd) => cmd.optsWithGlobals().json === true;
 var outputOf = (cmd) => ({ json: isJson2(cmd), csv: cmd.optsWithGlobals().csv === true });
@@ -18530,7 +18536,7 @@ function registerInitCommand(program2, options2 = {}) {
   } = options2;
   program2.command("init").description("Ir\xE1ny\xEDtott indul\xE1s: bejelentkez\xE9s, hosztolt MCP szerver \xE9s skill az agentekhez").option("--yes", "Minden bemutatott v\xE1ltoztat\xE1s j\xF3v\xE1hagy\xE1sa").action(async (opts, cmd) => {
     const json = cmd.optsWithGlobals().json === true;
-    const say3 = (text2) => void (json ? process.stderr : process.stdout).write(text2 + "\n");
+    const say3 = (text) => void (json ? process.stderr : process.stdout).write(text + "\n");
     const connection2 = () => resolveConnection(httpOpts, env, httpOpts.readConfig ?? (() => readConfigFile(configPath)));
     let auth = "existing";
     if (!connection2().apiKey && !connection2().basicAuth) {
