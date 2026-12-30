@@ -64,7 +64,7 @@ describe('haszno page publish', () => {
 
   it('refuses bad input before any request', async () => {
     for (const [args, said] of [
-      [[file('ures.html', '')], 'Üres fájl'], [[file('nagy.html', Buffer.alloc(MAX_PAGE_BYTES + 1, 'a'))], '1 MB'], [[file('cimtelen.html', '<h1>x</h1>')], '--title'],
+      [[file('ures.html', '')], 'Üres fájl'], [[file('nagy.html', Buffer.alloc(MAX_PAGE_BYTES + 1, 'a'))], '900 KB'], [[file('cimtelen.html', '<h1>x</h1>')], '--title'],
       [[report, '--slug', 'Rossz Slug'], '--slug'], [[report, '--project', '..'], '--project'], [[report, '--title', 'a'.repeat(101)], '100'],
     ] as const) {
       const r = await run(['publish', ...args])

@@ -216,6 +216,23 @@ haszno security --fail-on high --site 7         # CI: magas vagy kritikus; `--fa
 Az npm-lista olyan friss, amilyen a build, amelyik beküldte: az ellenőrzés előtt küldd be. Amelyik csomagról nincs sérülékenységi adat (fizetős bővítmény, vagy ami nem a nyilvános npm-ből jön), az nem vethető össze: a kimenet kiírja a számukat, a kilépési kódot nem változtatják.
 Javítást a bejelentkezett tulajdonos indíthat: https://haszno.com/app/boltbiztonsag.
 
+## Kreditkorlátok
+
+A `haszno credits limits` megmutatja a folyamatok azonosítóját, a havi fogyást, a korlátokat és az újraindulás idejét. Minden parancshoz használható a `--json`.
+A módosításhoz `billing.manage` jogosultság kell. A szigorítás azonnali. Emelés, leállításról figyelmeztetésre váltás vagy törlés esetén add át a kiírt linket a tulajdonosnak. A módosítás jóváhagyásra vár.
+
+A korlát alapból havi, a `--per day` kapcsolóval napi. A `--watch` csak figyelmeztet, a `--stop` le is állít; egyik nélkül a meglévő korlát marad, amilyen, az új leállít.
+A `--person` után azonosítót vagy egyértelmű nevet adhatsz meg. Nélküle a korlát mindenkire vonatkozik.
+Az `all` minden kreditet lefed. Az `agents` és a `paid` az egész bolt napi korlátai. Az `off` nullára állítja a korlátot.
+
+```sh
+haszno credits limits --json
+haszno credits limit set blue:voice 20_000 --per day --person 7 --watch
+haszno credits limit set agents 500
+haszno credits limit off studio:video
+haszno credits limit remove studio:video
+```
+
 ## Figyelők — mit találtak a napi átnézések
 
 ```bash
