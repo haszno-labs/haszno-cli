@@ -20,6 +20,21 @@ const saved = { ...page, revision: 'r5' }
 const run = (args: string[], answers: Answers = {}, more?: Parameters<typeof runCommand>[3]) => runCommand(registerPageCommands, ['page', ...args], answers, more)
 const read = { [`GET ${PATH}`]: page }
 
+it('does not recommend replacing a page after an uncertain write', async () => {
+  for (const [args, route, status] of [
+    [['publish', file('a.html', '<title>A</title>')], `PUT ${PATH}`, 409],
+    [['edit', KEY, '--old', 'x', '--new', 'y'], `POST ${PATH}/edit`, 404],
+    [['restore', KEY, 'r1', '--yes'], `POST ${PATH}/restore`, 409],
+    [['delete', KEY, '--yes'], `DELETE ${PATH}`, 409],
+  ] as const) {
+    let attempts = 0
+    const r = await run([...args], { ...read, [route]: () => ++attempts === 1 ? [409, { code: 'idempotency_in_progress' }] : [status, { error: 'conflict' }] })
+    expect([attempts, r.exit]).toEqual([2, 1])
+    expect(r.err).toContain('bizonytalan')
+    expect(r.err).not.toContain('--replace')
+  }
+})
+
 describe('publish formats', () => {
   const put = (slug: string) => ({ [`PUT /api/agent/pages/workspace/${slug}`]: saved })
 
@@ -31,6 +46,7 @@ describe('publish formats', () => {
     const flagged = await run(['publish', file('n.txt', 'sima'), '--format', 'markdown'], put('n'))
     expect(flagged.calls[0]!.body).toMatchObject({ title: 'n', format: 'markdown' })
     expect(headingOf('---\ntitle: x\n---\nFő cím\n===\n')).toBe('Fő cím')
+    expect(headingOf('~~~~\n~~~\n# example\n~~~~\n# Real')).toBe('Real')
   })
 
   it('recognises svg and markdown on stdin, and asks for a title when there is none', async () => {

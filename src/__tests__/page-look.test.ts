@@ -18,7 +18,11 @@ const ended: Run = { code: 0, stdout: '', stderr: '', timedOut: false, missing: 
 const dataOf = (script: string) => JSON.parse(/^const DATA = (.*);$/m.exec(script)![1]!)
 const clear = { screenshot: '', snapshot: 'szöveg', truncated: false, errors: [], brokenImages: [], overflow: null, steps: [] }
 /** An ego-browser that answers every look with `answer`. */
-const answering = (answer: object): StartEgo => async (script) => ({ ...ended, stdout: `zaj\n${dataOf(script).mark}${JSON.stringify({ ...clear, ...answer })}\n` })
+const answering = (answer: object): StartEgo => async (script) => {
+  const { mark, screenshot } = dataOf(script)
+  writeFileSync(screenshot, 'image')
+  return { ...ended, stdout: `zaj\n${mark}${JSON.stringify({ ...clear, screenshot, ...answer })}\n` }
+}
 
 const look = (args: string[], start: StartEgo, answers: Answers = {}, more?: Parameters<typeof runCommand>[3]) => runCommand((program, opts) => {
   registerPageLook(program.command('page'), opts, {
@@ -88,6 +92,7 @@ describe('steps and the answer', () => {
   it('takes the known steps and refuses everything else', () => {
     const steps = [{ do: 'click', on: '#a' }, { do: 'fill', on: '#b', value: '' }, { do: 'press', key: ' ' }, { do: 'wait', ms: 5000 }, { do: 'expect', text: NASTY }, { do: 'expect', on: 'text=a' }]
     expect(parseSteps(JSON.stringify(steps))).toEqual(steps)
+    for (const on of ['text=', 'text=""', 'text=  ']) expect(typeof parseSteps(JSON.stringify([{ do: 'expect', on }]))).toBe('string')
     for (const bad of ['{', '{}', '[]', '[null]', '[{"do":"click"}]', '[{"do":"wait","ms":5001}]', '[{"do":"wait","ms":-1}]', '[{"do":"fill","on":"a"}]', '[{"do":"expect","on":"a","text":"b"}]', '[{"do":"eval","on":"a"}]', JSON.stringify(Array(21).fill(steps[0]))]) {
       expect(typeof parseSteps(bad), bad).toBe('string')
     }
@@ -101,12 +106,26 @@ describe('steps and the answer', () => {
     expect(view.errors[0]).toEqual({ kind: 'error', message: 'x'.repeat(300) })
     expect(view).toMatchObject({ width: 375, height: 812, brokenImages: [], steps: [{ step, ok: false, detail: 'nem futott le', changed: false }] })
     expect(view).not.toHaveProperty('extra')
-    for (const bad of ['', 'M:', 'M:{', 'x M:{}']) expect(parseAnswer(bad, 'M:', 'phone', [])).toBeUndefined()
+    for (const bad of ['', 'M:', 'M:{', 'x M:{}', 'M:null', 'M:{}', 'M:[]']) expect(parseAnswer(bad, 'M:', 'phone', [])).toBeUndefined()
   })
 })
 
 describe('haszno page look', () => {
   const page = file('a.html', `<title>${NASTY}</title>`)
+
+  it('fails when the browser failed after emitting the result or the screenshot is missing', async () => {
+    for (const failure of [{ code: 1 }, { code: null, timedOut: true }]) {
+      const calls: string[] = []
+      const r = await look([page, '--size', 'phone'], async (script, opts) => {
+        calls.push(script)
+        if (!opts.signal) return ended
+        return { ...await answering({})(script, opts), ...failure }
+      })
+      expect(r.exit).toBe(1)
+      expect(calls[1]).toBe(closeScript(dataOf(calls[0]!).space))
+    }
+    expect((await look([page], answering({ screenshot: join(dir, 'missing.png') }))).exit).toBe(1)
+  })
 
   it('looks at a local file without a request: one JSON document, exit 0', async () => {
     const r = await look([page, '--json'], answering({}))
