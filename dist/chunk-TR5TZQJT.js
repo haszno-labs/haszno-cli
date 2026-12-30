@@ -2,7 +2,7 @@
 import {
   isSecureUrl,
   isShopToken
-} from "./chunk-Y7Y2YR4A.js";
+} from "./chunk-W6B7NDNY.js";
 import {
   DAILY_LIMIT_CODES,
   HasznoApiError,
@@ -132,10 +132,13 @@ var WORDS = {
   "tool ls": "mcp eszkoz eszkozok eszkozei tools",
   "tool describe": "mcp eszkoz adatai bemenet leiras inputs schema",
   upload: "kep kepet kepek foto fenykep fajl feltoltes feltolt picture image photo",
-  "page publish": "html oldal oldalkent mentes mentsd kozzetetel megosztas link riport artifact dashboard",
+  "page publish": "html markdown svg oldal oldalkent mentes mentsd kozzetetel megosztas link riport artifact dashboard",
   "page list": "html oldalaim mentett riportok artifact",
   "page get": "html oldal letoltes forras artifact",
   "page open": "html oldal megnyitas bongeszo link artifact",
+  "page versions": "html oldal valtozatok verziok elozmeny history artifact",
+  "page restore": "html oldal visszaallitas allitsd vissza korabbi regi valtozat verzio undo artifact",
+  "page edit": "html oldal modositas modositsd javitas atiras csere szoveg artifact",
   "page delete": "html oldal torles artifact",
   "webshop pages": "weboldal oldal szerkesztes honlap site page",
   "ads campaigns list": "hirdetes kampany google reklam campaign",
@@ -2155,7 +2158,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-FRD4BFIH.js");
+    const { runAdsMcp } = await import("./ads-mcp-5ZZF23QU.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2233,4 +2236,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-IKNEH5GW.js.map
+//# sourceMappingURL=chunk-TR5TZQJT.js.map
