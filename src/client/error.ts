@@ -16,6 +16,8 @@ export class HasznoApiError extends Error {
   retryAfterMs?: number
   /** Another document the refusal is about (`documentId` in the envelope). */
   documentId?: number
+  /** Proposed request for owner approval after a rejected limit change. */
+  approvalRequest?: unknown
   /** An earlier attempt of the same write got no clear answer: it may have been carried out although this one was refused. */
   mayHaveRun?: boolean
 }

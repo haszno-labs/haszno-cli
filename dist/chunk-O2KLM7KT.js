@@ -8,7 +8,7 @@ import {
   isReadMethod,
   lostWriteError,
   uncertainWrite
-} from "./chunk-77DMYDO4.js";
+} from "./chunk-AK6JEOLE.js";
 import {
   resolveConnection
 } from "./chunk-PQOAEPGR.js";
@@ -175,11 +175,13 @@ async function request(method, path, body, opts) {
       let requestId;
       let docs;
       let documentId;
+      let approvalRequest;
       try {
         const json = await response.json();
         docs = docsUrl(json.docs);
         message = json.error || json.message || message;
         if (json.code) code = json.code;
+        if (code === "credit_limit_needs_owner") approvalRequest = json.request;
         if (json.requestId) requestId = json.requestId;
         if (Number.isSafeInteger(json.documentId)) documentId = json.documentId;
       } catch {
@@ -198,6 +200,7 @@ async function request(method, path, body, opts) {
       }
       if (!read && response.status >= 500) message = uncertainWrite(message);
       const error = new HasznoApiError(response.status, message, code, requestId, docs);
+      if (approvalRequest !== void 0) error.approvalRequest = approvalRequest;
       error.retryAfterMs = retryAfterMs(response);
       error.documentId = documentId;
       if (uncertain) error.mayHaveRun = true;
@@ -257,4 +260,4 @@ export {
   patch,
   del
 };
-//# sourceMappingURL=chunk-AYLK2OPF.js.map
+//# sourceMappingURL=chunk-O2KLM7KT.js.map

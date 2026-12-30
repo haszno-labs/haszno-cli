@@ -18,6 +18,8 @@ var HasznoApiError = class extends Error {
   retryAfterMs;
   /** Another document the refusal is about (`documentId` in the envelope). */
   documentId;
+  /** Proposed request for owner approval after a rejected limit change. */
+  approvalRequest;
   /** An earlier attempt of the same write got no clear answer: it may have been carried out although this one was refused. */
   mayHaveRun;
 };
@@ -67,4 +69,4 @@ export {
   invalidResponse,
   NetworkError
 };
-//# sourceMappingURL=chunk-77DMYDO4.js.map
+//# sourceMappingURL=chunk-AK6JEOLE.js.map

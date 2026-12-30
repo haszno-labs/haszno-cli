@@ -36,6 +36,7 @@ import { registerRulesCommands } from './commands/rules.js'
 import { registerOrdersCommands } from './commands/orders.js'
 import { registerStoresCommands } from './commands/stores.js'
 import { registerRestockCommands } from './commands/restock.js'
+import { registerCreditsCommands } from './commands/credits.js'
 import { registerWatchersCommands } from './commands/watchers.js'
 import { registerPackCommands } from './commands/pack.js'
 import { registerStockCommands } from './commands/stock.js'
@@ -142,6 +143,7 @@ registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedO
 registerTodayCommands(program, sharedOpts)
 registerStoresCommands(program, sharedOpts)
 registerRestockCommands(program, sharedOpts)
+registerCreditsCommands(program, sharedOpts)
 registerWatchersCommands(program, sharedOpts)
 registerPackCommands(program, sharedOpts)
 registerStockCommands(program, sharedOpts)
