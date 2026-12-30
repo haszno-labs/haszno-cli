@@ -19,7 +19,9 @@ function setup(routes: Record<string, unknown>) {
     calls.push({ url: u, method, body: init?.body ? JSON.parse(init.body as string) : undefined })
     const key = `${method} ${u}`
     if (!(key in routes)) return new Response(JSON.stringify({ error: 'nincs' }), { status: 404 })
-    return new Response(JSON.stringify(routes[key]), { status: 200 })
+    const route = routes[key]
+    const { status, body } = typeof route === 'function' ? (route as () => { status: number; body: unknown })() : { status: 200, body: route }
+    return new Response(JSON.stringify(body), { status })
   }) as unknown as typeof fetch
   const sc = createShopClient({ baseUrl: BASE, apiKey: TOKEN, fetch: fn, readConfig: () => ({}) })
   const prog = new Command().name('haszno').option('--json').exitOverride()
@@ -195,5 +197,99 @@ describe('haszno jobs list / edit / close / reopen / fields', () => {
     expect(calls).toHaveLength(0)
     expect(cap.text()).toContain('Távmunka')
     expect(cap.text()).toContain('5_plusz')
+  })
+})
+
+describe('haszno jobs search / best / chance', () => {
+  const exit = mockExit()
+  afterEach(() => { exit.mockClear() })
+  const job = (over: Record<string, unknown> = {}) => ({
+    id: 7, title: 'Raktáros', company: 'Minta Kft.', location: { text: 'Gyula', countries: ['HU'], remote: false }, distanceKm: 16,
+    salary: { min: 400000, max: null, currency: 'HUF', period: 'ho' }, trust: { score: 81, level: 'high', warning: false },
+    hasznoUrl: 'https://haszno.com/hu/allasok/kulso/7', ...over,
+  })
+  const chance = { score: 39, level: 'low', method: 'keywords', met: ['leltár'], missing: ['angol nyelv', 'Targoncavezetői jogosítvány'], blockers: ['Targoncavezetői jogosítvány'], summary: 'Összegzés.' }
+  const run = async (routes: Record<string, unknown>, ...args: string[]) => {
+    const { prog, calls } = setup(routes)
+    const io = capture()
+    let failed = false
+    try { await prog.parseAsync(['node', 'haszno', 'jobs', ...args]) } catch { failed = true } finally { io.restore() }
+    return { out: io.text(), err: io.errText(), calls, failed }
+  }
+
+  it('search sends the town and prints how it was read, the distance and a scam warning', async () => {
+    const url = '/api/v1/shop/agent/jobs?place=B%C3%A9k%C3%A9scsaba&km=20&pageSize=10&q=rakt%C3%A1ros'
+    const r = await run({ [`GET ${url}`]: { items: [job({ title: 'Rak\u001b[31mtáros' }), job({ id: 8, trust: { score: 20, level: 'low', warning: true } })], total: 2, page: 1, understood: { q: 'raktáros', place: 'Békéscsaba', km: 20 } } },
+      'search', 'raktáros', '--place', 'Békéscsaba', '--km', '20')
+    expect(r.calls.map((c) => c.url)).toEqual([url])
+    expect(r.out).toContain('raktáros · Békéscsaba és 20 km-es környéke')
+    expect(r.out).toContain('Gyula (16 km)')
+    expect(r.out.match(/Csalásra utaló jel/g)).toHaveLength(1)
+    expect(r.out).not.toContain('\u001b')
+  })
+
+  it('search with no result offers the wider searches as commands', async () => {
+    const r = await run({ 'GET /api/v1/shop/agent/jobs?pageSize=10&q=bolti+elad%C3%B3': { items: [], total: 0, page: 1, suggestions: [
+      { change: 'larger_km', params: { q: 'bolti eladó', place: 'Gyula', km: '60', pageSize: '10' }, total: 4 },
+      { change: 'without_place', params: { q: 'x', minTrust: '70' }, total: 1 },
+    ] } }, 'search', 'bolti', 'eladó')
+    expect(r.out).toContain("haszno jobs search 'bolti eladó' --place Gyula --km 60   # 4 állás")
+    expect(r.out).not.toContain('1 állás')
+  })
+
+  it('an empty town is refused before any request', async () => {
+    const r = await run({}, 'search', '--place', ' ')
+    expect(r.failed).toBe(true)
+    expect(r.calls).toEqual([])
+  })
+
+  it('a wrong radius is refused before any request', async () => {
+    const r = await run({}, 'search', '--km', '500')
+    expect(r.failed).toBe(true)
+    expect(r.calls).toEqual([])
+  })
+
+  it('best and chance print the score, what is there and what may decide', async () => {
+    const best = await run({ 'GET /api/v1/shop/agent/jobs/best?limit=3': { hasCv: true, considered: 9, items: [{ ...job(), chance }] } }, 'best', '--limit', '3')
+    expect(best.out).toContain('illik: 39/100 (kevés)')
+    expect(best.out).toContain('Nem annak az esélye, hogy felvesznek')
+    const one = await run({ 'GET /api/v1/shop/agent/jobs/7/chance': { jobId: 7, chance, cvTips: [{ title: 'T', after: 'Írd bele.' }] } }, 'chance', '7')
+    expect(one.out).toContain('Megvan:\n  - leltár')
+    expect(one.out).toContain('Hiányzik az önéletrajzodból:\n  - angol nyelv\n\nEzen múlhat:\n  - Targoncavezetői jogosítvány')
+    expect(one.out).toContain('T: Írd bele.')
+  })
+
+  it('--json gives the raw answer', async () => {
+    const answer = { jobId: 7, chance, cvTips: [] }
+    const { prog } = setup({ 'GET /api/v1/shop/agent/jobs/7/chance': answer })
+    const io = capture()
+    await prog.parseAsync(['node', 'haszno', '--json', 'jobs', 'chance', '7'])
+    io.restore()
+    expect(JSON.parse(io.text())).toEqual(answer)
+  })
+
+  it('a server without the route is not reported as a missing job', async () => {
+    const r = await run({}, 'chance', '7')
+    expect(r.failed).toBe(true)
+    expect(r.err).toContain('még nem ismeri')
+  })
+  it('tells a missing job, a missing CV and an old server apart', async () => {
+    const said = async (status: number, body: unknown, ...args: string[]) => {
+      const path = args[0] === 'best' ? '/best?limit=10' : '/7/chance'
+      const r = await run({ [`GET /api/v1/shop/agent/jobs${path}`]: () => ({ status, body }) }, ...args)
+      expect(r.failed).toBe(true)
+      return r.err
+    }
+    const gone = await said(404, { error: 'Állás nem található.' }, 'chance', '7')
+    expect(gone).toContain('Állás nem található')
+    expect(gone).not.toContain('még nem ismeri')
+    expect(await said(400, { error: 'Érvénytelen állás.' }, 'best')).toContain('még nem ismeri')
+    expect(await said(409, { error: 'x', code: 'no_cv' }, 'best')).toContain('haszno.com/oneletrajzom')
+  })
+
+  it('says when the server did not use the town', async () => {
+    const r = await run({ 'GET /api/v1/shop/agent/jobs?place=Gyula&pageSize=10': { items: [job()], total: 1, page: 1 } }, 'search', '--place', 'Gyula')
+    expect(r.err).toContain('bárhol lehetnek')
+    expect(r.out).toContain('legalább 400')
   })
 })

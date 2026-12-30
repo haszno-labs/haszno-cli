@@ -588,6 +588,19 @@ haszno shop reservations
 
 ---
 
+## Állások — keresés, és mi illik hozzád
+
+```bash
+haszno jobs search raktáros --place Békéscsaba --km 30   # állások egy településen és környékén
+haszno jobs best --country HU           # az önéletrajzodhoz leginkább illő állások
+haszno jobs chance <id>                 # mi van meg, mi hiányzik az önéletrajzodból, min múlhat
+```
+
+A `best` és a `chance` parancshoz önéletrajz vagy készségek kellenek a Hasznón (<https://haszno.com/oneletrajzom>); ingyenesek, és semmit nem tárolnak.
+A pontszám azt mutatja, mennyire fedi le az önéletrajzod a hirdetést, nem azt, mekkora eséllyel vesznek fel.
+
+---
+
 ## Állások — álláshirdetés cégként
 
 Az álláshirdetés egy hagyományos piactéri hirdetés (`szolgaltatas` / `allas`). A fióknak céges (`kereskedo`) eladói profil kell: `haszno shop profile seller-type kereskedo …` vagy `haszno signup --company`.

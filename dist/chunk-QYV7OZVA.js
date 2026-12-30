@@ -2,7 +2,7 @@
 import {
   isSecureUrl,
   isShopToken
-} from "./chunk-Y7Y2YR4A.js";
+} from "./chunk-O2KLM7KT.js";
 import {
   DAILY_LIMIT_CODES,
   HasznoApiError,
@@ -2150,7 +2150,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-YQETHWTQ.js");
+    const { runAdsMcp } = await import("./ads-mcp-GBEM3XFT.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2228,4 +2228,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-JBVHP4QP.js.map
+//# sourceMappingURL=chunk-QYV7OZVA.js.map
