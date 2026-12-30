@@ -289,22 +289,25 @@ JPEG, PNG, WebP, GIF, AVIF vagy TIFF, legfeljebb 4 MiB; a típust a tartalom dö
 Haszno-szerverre megy, amelyik a CLI-ben be van állítva, egy egyszer használható címen, amelyet a parancs nem ír ki. Ettől semmi nem lesz közzétéve.
 HTML-dizájn: `haszno webshop own-designs upload`.
 
-## Oldalak: kész HTML-fájl, linkkel
+## Oldalak: HTML, Markdown vagy SVG, linkkel
 
 ```bash
 haszno page publish riport.html                 # privát oldalként menti; az utolsó sor a linkje
 riport-keszites | haszno page publish - --title "Heti riport" --slug heti --replace
 haszno page list
 haszno page get workspace/heti -o heti.html
+haszno page edit workspace/heti --old "Első hét" --new "Második hét"
+haszno page versions workspace/heti
+haszno page restore workspace/heti r1           # a versions által kiírt változatazonosítóval
 haszno page open workspace/heti                 # megnyitja, vagy kiírja a linket
 haszno page look workspace/heti                 # megnézi telefonon és gépen: kép, hibák, kilógó elemek (vagy: riport.html; ego-browser kell hozzá)
 haszno page delete workspace/heti               # rákérdez; --yes: kérdés nélkül
 ```
 
-A cím alapból a fájl `<title>` eleme, a slug a cím ékezetek nélkül, a projekt a `workspace` (`--project <id>`, az azonosítók: `haszno page list --json`).
-Meglévő oldalt csak a `--replace` ír felül. Az `--open` megnyitja a böngészőben, a `--json` a szerver válaszát írja ki. Az oldal egyetlen, legfeljebb 1 MB-os
-HTML-fájl elszigetelt keretben: csak beágyazott CSS és JavaScript, a képek `data:` címként; külső fájl, `fetch`, űrlap és `localStorage` nincs (az ezen hibát
-dobó szkript elrontja az oldalt). A linket csak a bejelentkezett tulajdonos tudja megnyitni. A módosításhoz a tulajdonos írási jogú kulcsa kell; munkatársi,
+A cím alapból a fájl `<title>` eleme vagy a Markdown első címsora, a slug a cím ékezetek nélkül, a projekt a `workspace` (`--project <id>`, az azonosítók: `haszno page list --json`).
+A `publish` csak a `--replace` kapcsolóval ír felül meglévő oldalt. Az `edit` csak akkor ment, ha minden régi szöveg pontosan egyszer szerepel. Terminál nélkül a `restore` és a `delete` megköveteli a `--yes` kapcsolót.
+Az oldal egyetlen, legfeljebb 900 KB-os fájl. A HTML elszigetelt keretben fut: csak beágyazott CSS és JavaScript, a képek `data:` címként; külső fájl, `fetch`, űrlap és `localStorage` nincs.
+Alapból csak a tulajdonos látja az oldalt. Linkes megosztást és meghívást az oldal „Megosztás” ablakában állíthat be, a CLI-ben nem. A módosításhoz a tulajdonos írási jogú kulcsa kell; munkatársi,
 csapat- és tesztkulcs nem jó.
 
 ## Képek és videók Haszno-kreditből

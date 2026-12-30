@@ -19,7 +19,7 @@ import { writeFileSync } from 'node:fs'
 import { basename, extname } from 'node:path'
 import type { Command } from 'commander'
 import { declined, failCli } from '../client/cli-error.js'
-import { HasznoApiError } from '../client/error.js'
+import { HasznoApiError, uncertainWrite } from '../client/error.js'
 import { del, get, post, put, type HttpOptions } from '../client/http.js'
 import { openUrl } from '../client/open.js'
 import { clean, cut, printJson, printLines, requireLogin, table, wantsJson } from '../client/text.js'
@@ -122,7 +122,10 @@ function fields(o: Partial<Record<keyof typeof LIMITS, string>>, json: boolean):
 
 /** A write the server refused. 409 without an earlier unanswered attempt: the page moved on and nothing was written. */
 function refused(error: unknown, json: boolean, hint?: string): never {
-  if (error instanceof HasznoApiError && error.status === 409 && !error.mayHaveRun) {
+  if (error instanceof HasznoApiError && error.mayHaveRun) {
+    return failCli(error, 1, { json, hint: uncertainWrite('Olvasd újra az oldalt (haszno page get)') })
+  }
+  if (error instanceof HasznoApiError && error.status === 409) {
     return failCli('Az oldal közben megváltozott: nem mentettünk és nem töröltünk semmit. Olvasd újra (haszno page get), és ismételd meg a műveletet.', 1, { json, code: 'revision_conflict' })
   }
   return failCli(error, 1, { json, ...(hint !== undefined && error instanceof HasznoApiError && error.status === 400 && { hint }) })
@@ -177,7 +180,7 @@ async function publish(source: string, o: PublishOptions, cmd: Command, opts: Ht
   try {
     saved = await put<Saved>(path, { title, html: content, ...(present && { revision: present.revision }), ...(changes && { format }), ...about }, opts)
   } catch (error) {
-    if (!o.replace && error instanceof HasznoApiError && error.status === 409) {
+    if (!o.replace && error instanceof HasznoApiError && error.status === 409 && !error.mayHaveRun) {
       return failCli(`Már van ilyen oldal: ${key}. A cseréjéhez futtasd újra a --replace kapcsolóval (vagy adj meg másik --slug értéket).`, 1, { json, code: 'page_exists' })
     }
     return refused(error, json)
@@ -260,7 +263,7 @@ async function edit(value: string, o: EditOptions, cmd: Command, opts: HttpOptio
     saved = await post<Saved>(`${path}/edit`, { revision, edits, ...about }, opts)
   } catch (error) {
     // The page was just read, so a 404 means the server has no such route (or the page went away meanwhile).
-    if (error instanceof HasznoApiError && error.status === 404) {
+    if (error instanceof HasznoApiError && error.status === 404 && !error.mayHaveRun) {
       return failCli('A szerver még nem tudja a helyben módosítást (vagy az oldal közben törlődött): nem mentettünk semmit.', 1, {
         json, code: 'edit_unsupported', hint: 'A teljes tartalom cseréje: haszno page publish <fájl> --slug <slug> --replace',
       })
@@ -276,7 +279,8 @@ async function list(cmd: Command, opts: HttpOptions): Promise<void> {
   const all = await load(json, async () => {
     let page = await get<Listing>(`${BASE}?offset=0`, opts)
     const items = [...page.items]
-    for (let offset = 0; page.nextOffset !== null && page.nextOffset > offset;) {
+    for (let offset = 0; page.nextOffset != null;) {
+      if (!Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset) throw new Error('Az oldalak listája hiányos: hibás lapozás.')
       offset = page.nextOffset
       page = await get<Listing>(`${BASE}?offset=${offset}`, opts)
       items.push(...page.items)
@@ -329,7 +333,7 @@ export function registerPageCommands(program: Command, opts: HttpOptions): void 
       }
       if (json) printJson(page)
       else {
-        if (output === undefined) process.stdout.write(page.html)
+        if (output === undefined) process.stdout.write(process.stdout.isTTY ? page.html.split('\n').map(clean).join('\n') : page.html)
         tellShare(page)
       }
     })

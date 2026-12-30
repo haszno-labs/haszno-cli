@@ -6,7 +6,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -108,6 +108,7 @@ export function parseSteps(text: string): Step[] | string {
   const steps: Step[] = []
   for (const [i, raw] of list.entries()) {
     const s = (raw ?? {}) as Record<string, unknown>
+    if (typeof s.on === 'string' && /^text=\s*(?:"\s*")?$/.test(s.on.trimEnd())) return `Üres szövegkeresés (${i + 1}. lépés).`
     if (s.do === 'click' && filled(s.on)) steps.push({ do: 'click', on: s.on })
     else if (s.do === 'fill' && filled(s.on) && typeof s.value === 'string' && s.value.length <= 10_000) steps.push({ do: 'fill', on: s.on, value: s.value })
     else if (s.do === 'press' && typeof s.key === 'string' && s.key !== '' && s.key.length <= 50) steps.push({ do: 'press', key: s.key })
@@ -132,6 +133,7 @@ export function parseAnswer(stdout: string, mark: string, size: Size, steps: Ste
   } catch {
     return undefined
   }
+  if (!a || typeof a.snapshot !== 'string' || !Array.isArray(a.errors) || !Array.isArray(a.steps)) return undefined
   const over = a.overflow as { pageWidth?: unknown; elements?: unknown } | null
   const results = items(a.steps, MAX_STEPS)
   return {
@@ -204,15 +206,19 @@ export function registerPageLook(group: Command, opts: HttpOptions, shared: Shar
         const screenshot = join(dir, `${name}-${size}-${id}.png`)
         const run = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs: VIEW_LIMIT_MS, signal })
         if (run.missing) throw new CodedError(`Az oldal megnézéséhez az ego-browser kell ezen a gépen (Node ${EGO_NODE} vagy újabb). ${INSTALL}`, 'ego_browser_missing')
-        if (signal.aborted || run.timedOut) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS })
+        if (signal.aborted || run.timedOut || run.code !== 0) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS })
         if (signal.aborted) throw new CodedError('Megszakítva: az oldalt nem néztük meg.', 'interrupted')
-        const view = parseAnswer(run.stdout, mark, size, steps)
+        const reported = steps.map((step) => step.do === 'fill' ? { ...step, value: '••••' } : step)
+        const view = !run.timedOut && run.code === 0 ? parseAnswer(run.stdout, mark, size, reported) : undefined
         if (view) {
-          if (!existsSync(view.screenshot)) view.screenshot = ''
+          if (view.screenshot !== screenshot || !statSync(screenshot, { throwIfNoEntry: false })?.isFile()) {
+            view.screenshot = ''
+            view.errors.push({ kind: 'error', message: 'Nem készült képernyőkép.' })
+          }
           views.push(view)
         } else if (run.timedOut) {
           const message = `${VIEW_LIMIT_MS / 1000} másodperc alatt sem lett kész: leállítottuk a nézéshez indított ego-browser folyamatot (mást nem).`
-          views.push({ ...emptyView(size), errors: [{ kind: 'error', message }], steps: steps.map((step) => ({ step, ok: false, detail: 'nem tudni, lefutott-e: időtúllépés', changed: false })) })
+          views.push({ ...emptyView(size), errors: [{ kind: 'error', message }], steps: reported.map((step) => ({ step, ok: false, detail: 'nem tudni, lefutott-e: időtúllépés', changed: false })) })
         } else {
           const old = Number(process.versions.node.split('.')[0]) < EGO_NODE ? ` Az ego-browserhez Node ${EGO_NODE} vagy újabb kell, ez itt ${process.versions.node}.` : ''
           const why = cut(clean(run.stderr.trim() || run.stdout.trim()), 500)

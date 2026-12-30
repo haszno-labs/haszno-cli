@@ -119,8 +119,9 @@ export function headingOf(markdown: string): string {
   for (; at < lines.length; at++) {
     // A title is short: a long line is cut before the patterns walk it.
     const line = lines[at]!.slice(0, 500).trimEnd()
-    const mark = /^ {0,3}(```|~~~)/.exec(line)?.[1]
-    if (mark) fence = fence === '' ? mark : fence === mark ? '' : fence
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (mark && !fence) fence = mark
+    else if (mark?.startsWith(fence) && line.trimStart() === mark) fence = ''
     if (mark || fence) continue
     let text = /^ {0,3}#{1,6}[ \t]+(.*)$/.exec(line)?.[1]
     if (text !== undefined) {

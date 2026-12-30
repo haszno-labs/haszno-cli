@@ -117,7 +117,7 @@ async function stayed() {
 }
 
 async function look() {
-  await page.cdp("Emulation.setDeviceMetricsOverride", { width: view.width, height: view.height, deviceScaleFactor: 1, mobile: false });
+  await page.cdp("Emulation.setDeviceMetricsOverride", { width: view.width, height: view.height, deviceScaleFactor: 1, mobile: view.touch });
   await page.cdp("Emulation.setTouchEmulationEnabled", { enabled: view.touch });
   // The policy does not stop the page from sending its own window elsewhere: such a request is held and never goes out.
   await page.cdp("Fetch.enable", { patterns: DATA.held.map((urlPattern) => ({ urlPattern })) });
