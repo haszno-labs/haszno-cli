@@ -113,6 +113,37 @@ describe('steps and the answer', () => {
 describe('haszno page look', () => {
   const page = file('a.html', `<title>${NASTY}</title>`)
 
+  it('does not echo process output, even after the browser emitted a result', async () => {
+    for (const stderr of ['', 'private diagnostics']) {
+      const r = await look([page, '--size', 'phone'], async (script, opts) => opts.signal
+        ? { ...await answering({ snapshot: 'private page' })(script, opts), code: 1, stderr }
+        : ended)
+      expect(r.exit).toBe(1)
+      expect(r.err + r.out).not.toContain('private')
+    }
+  })
+
+  it('requires an explicit output directory for fills and keeps entered text out of reports', async () => {
+    const secret = 'fixture-value'
+    const steps = file('fill.json', JSON.stringify([{ do: 'fill', on: 'input', value: secret }]))
+    const start = vi.fn(answering({ snapshot: secret, errors: [{ kind: 'console', message: secret }], steps: [{ ok: true, detail: secret }] }))
+    const args = [page, '--size', 'phone', '--steps', steps]
+    expect((await look(args, start)).exit).toBe(2)
+    expect(start).not.toHaveBeenCalled()
+    for (const flags of [[], ['--json']]) {
+      const r = await look([...args, '--out', dir, ...flags], start)
+      expect(r.exit).toBe(1)
+      expect(r.out + r.err).not.toContain(secret)
+    }
+  })
+
+  it('adds at most 100 seconds for the twenty allowed five-second waits', async () => {
+    const steps = file('wait.json', JSON.stringify(Array(20).fill({ do: 'wait', ms: 5000 })))
+    const start = vi.fn(answering({ steps: Array(20).fill({ ok: true }) }))
+    expect((await look([page, '--steps', steps, '--size', 'phone'], start)).exit).toBe(0)
+    expect(start.mock.calls[0]![1].limitMs).toBe(190_000)
+  })
+
   it('fails when the browser failed after emitting the result or the screenshot is missing', async () => {
     for (const failure of [{ code: 1 }, { code: null, timedOut: true }]) {
       const calls: string[] = []

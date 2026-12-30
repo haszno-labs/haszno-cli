@@ -68,6 +68,8 @@ describe('publish formats', () => {
   it('turns a markdown page into html when an html file replaces it', async () => {
     const r = await run(['publish', file('a.html', '<title>a</title>'), '--replace'], { [`GET ${PATH}`]: { ...page, format: 'markdown' }, ...put('a') })
     expect(r.calls[1]!.body).toMatchObject({ format: 'html', revision: 'r4' })
+    const piped = await run(['publish', '-', '--replace'], { [`GET ${PATH}`]: { ...page, format: 'svg' }, ...put('a') }, { stdin: ['<title>a</title>'] })
+    expect(piped.calls[1]!.body).toMatchObject({ format: 'html', revision: 'r4' })
   })
 
   it('refuses a bad format or a too long field before any request', async () => {
