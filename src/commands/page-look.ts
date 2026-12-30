@@ -120,7 +120,6 @@ export function parseSteps(text: string): Step[] | string {
   return steps
 }
 
-const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.slice(0, max) : '')
 const items = (value: unknown, max: number): Record<string, unknown>[] => (Array.isArray(value) ? value.slice(0, max).filter((v) => v && typeof v === 'object') : [])
 const emptyView = (size: Size): View => ({ size, width: VIEWS[size].width, height: VIEWS[size].height, screenshot: '', snapshot: '', truncated: false, errors: [], brokenImages: [], overflow: null, steps: [] })
 
@@ -136,9 +135,12 @@ export function parseAnswer(stdout: string, mark: string, size: Size, steps: Ste
   if (!a || typeof a.snapshot !== 'string' || !Array.isArray(a.errors) || !Array.isArray(a.steps)) return undefined
   const over = a.overflow as { pageWidth?: unknown; elements?: unknown } | null
   const results = items(a.steps, MAX_STEPS)
+  // The page can repeat entered text anywhere, even in a selector or a truncated error.
+  const filled = steps.some((step) => step.do === 'fill')
+  const text = (value: unknown, max: number): string => typeof value !== 'string' || !value ? '' : filled ? '••••' : value.slice(0, max)
   return {
     ...emptyView(size),
-    screenshot: text(a.screenshot, 4096),
+    screenshot: typeof a.screenshot === 'string' ? a.screenshot.slice(0, 4096) : '',
     snapshot: text(a.snapshot, MAX_SNAPSHOT),
     truncated: a.truncated === true,
     errors: items(a.errors, MAX_ERRORS).map((e) => ({
@@ -199,16 +201,21 @@ export function registerPageLook(group: Command, opts: HttpOptions, shared: Shar
     const name = slugOf(source.title) || 'oldal'
     const server = await servePage(lookDocument(source.content, source.format))
     const views: View[] = []
+    const limitMs = VIEW_LIMIT_MS + steps.reduce((sum, step) => step.do === 'wait' ? sum + step.ms : sum, 0)
+    const reported = steps.map((step) => step.do === 'fill' ? { ...step, value: '••••' } : step)
     try {
       for (const size of sizes) {
         const space = `haszno-look-${id}-${size}`
         const mark = `haszno-look:${randomBytes(16).toString('hex')}:`
         const screenshot = join(dir, `${name}-${size}-${id}.png`)
-        const run = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs: VIEW_LIMIT_MS, signal })
+        const run = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs, signal })
         if (run.missing) throw new CodedError(`Az oldal megnézéséhez az ego-browser kell ezen a gépen (Node ${EGO_NODE} vagy újabb). ${INSTALL}`, 'ego_browser_missing')
-        if (signal.aborted || run.timedOut || run.code !== 0) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS })
-        if (signal.aborted) throw new CodedError('Megszakítva: az oldalt nem néztük meg.', 'interrupted')
-        const reported = steps.map((step) => step.do === 'fill' ? { ...step, value: '••••' } : step)
+        let cleanup = ''
+        if (signal.aborted || run.timedOut || run.code !== 0) {
+          const close = await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS })
+          if (close.timedOut || close.code !== 0) cleanup = ` Nem sikerült bezárni az ego-browser munkaterületét: ${space}.`
+        }
+        if (signal.aborted) throw new CodedError('Megszakítva: az oldalt nem néztük meg.' + cleanup, 'interrupted')
         const view = !run.timedOut && run.code === 0 ? parseAnswer(run.stdout, mark, size, reported) : undefined
         if (view) {
           if (view.screenshot !== screenshot || !statSync(screenshot, { throwIfNoEntry: false })?.isFile()) {
@@ -217,12 +224,11 @@ export function registerPageLook(group: Command, opts: HttpOptions, shared: Shar
           }
           views.push(view)
         } else if (run.timedOut) {
-          const message = `${VIEW_LIMIT_MS / 1000} másodperc alatt sem lett kész: leállítottuk a nézéshez indított ego-browser folyamatot (mást nem).`
+          const message = `${limitMs / 1000} másodperc alatt sem lett kész: leállítottuk a nézéshez indított ego-browser folyamatot (mást nem).${cleanup}`
           views.push({ ...emptyView(size), errors: [{ kind: 'error', message }], steps: reported.map((step) => ({ step, ok: false, detail: 'nem tudni, lefutott-e: időtúllépés', changed: false })) })
         } else {
           const old = Number(process.versions.node.split('.')[0]) < EGO_NODE ? ` Az ego-browserhez Node ${EGO_NODE} vagy újabb kell, ez itt ${process.versions.node}.` : ''
-          const why = cut(clean(run.stderr.trim() || run.stdout.trim()), 500)
-          throw new CodedError(`Az ego-browser nem tudta megnézni az oldalt (kilépési kód: ${run.code ?? '–'}).${old}${why && ` Válasza: ${why}`} Ha nincs jól telepítve: ${INSTALL}`, 'ego_browser_failed')
+          throw new CodedError(`Az ego-browser nem tudta megnézni az oldalt (kilépési kód: ${run.code ?? '–'}).${cleanup}${old} Ha nincs jól telepítve: ${INSTALL}`, 'ego_browser_failed')
         }
       }
     } finally {
@@ -236,7 +242,7 @@ export function registerPageLook(group: Command, opts: HttpOptions, shared: Shar
     .option('--revision <változat>', 'egy korábbi változat (haszno page versions)')
     .option('--size <méret>', 'phone, desktop vagy both', 'both')
     .option('--steps <fájl>', `legfeljebb ${MAX_STEPS} kipróbálandó lépés JSON-ban (vagy „-”: stdin): [{"do":"click","on":"text=Mentés"},{"do":"expect","text":"Kész"}]`)
-    .option('--out <mappa>', 'ide kerülnek a képek (alapból egy új ideiglenes mappába)')
+    .option('--out <mappa>', 'ide kerülnek a képek (alapból új ideiglenes mappába). A fill lépéshez kötelező: a képen látszhat a beírt tesztadat.')
     .action(async (value: string, o: Options, cmd: Command) => {
       const json = wantsJson(cmd)
       if (!['phone', 'desktop', 'both'].includes(o.size)) failCli('A --size értéke phone, desktop vagy both.', 2, { json })
@@ -244,6 +250,7 @@ export function registerPageLook(group: Command, opts: HttpOptions, shared: Shar
       const sizes: Size[] = o.size === 'both' ? ['phone', 'desktop'] : [o.size as Size]
       const steps = o.steps === undefined ? [] : parseSteps(await readText(o.steps, maxBytes, 'A --steps fájl túl nagy.', json))
       if (typeof steps === 'string') return failCli(steps, 2, { json })
+      if (!o.out && steps.some((step) => step.do === 'fill')) return failCli('A fill lépéshez add meg a képek mappáját (--out). A beírt adat látszhat a képen, csak tesztadatot használj.', 2, { json })
       const source = await sourceOf(value, o.revision, json)
       if (source.format === 'markdown') process.stderr.write('A Markdown oldalt a szerver rajzolja meg, és API-kulccsal az nem nyitható meg: itt a nyers szövege látszik, nem a végső kinézete.\n')
 

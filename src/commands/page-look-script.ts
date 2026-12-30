@@ -127,30 +127,30 @@ async function look() {
   if (late && !left) problem("error", "Az oldal nem töltött be 15 másodperc alatt (végtelen ciklus?): " + reason(late));
   let failed = late !== null && !left;
   for (const step of DATA.steps) {
-    if (failed) { answer.steps.push({ step, ok: false, detail: "nem futott le: egy korábbi hiba megállította", changed: false }); continue; }
+    if (failed) { answer.steps.push({ ok: false, detail: "nem futott le: egy korábbi hiba megállította", changed: false }); continue; }
     let before = null;
     try {
       before = await state();
       const detail = await act(step);
       if (step.do !== "expect" && step.do !== "wait") await pause(300);
       await stayed();
-      answer.steps.push({ step, ok: true, detail, changed: (await state()) !== before });
+      answer.steps.push({ ok: true, detail, changed: (await state()) !== before });
     } catch (error) {
       failed = true;
-      answer.steps.push({ step, ok: false, detail: reason(error), changed: false });
+      answer.steps.push({ ok: false, detail: reason(error), changed: false });
     }
   }
   try {
-    const found = await page.evaluate(() => {
+    const found = await page.evaluate((width) => {
       const wide = document.documentElement.scrollWidth;
       const elements = [];
-      if (wide > innerWidth) {
+      if (wide > width) {
         const listed = [];
         for (const e of document.body ? document.body.querySelectorAll("*") : []) {
           if (elements.length === 5) break;
           const box = e.getBoundingClientRect();
           const right = Math.round(box.right + scrollX);
-          if (!box.width || right <= innerWidth + 1 || listed.some((l) => l.contains(e))) continue;
+          if (!box.width || right <= width + 1 || listed.some((l) => l.contains(e))) continue;
           let inside = false;
           for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible") { inside = true; break; }
           if (inside) continue;
@@ -161,11 +161,11 @@ async function look() {
       }
       return {
         address: location.href.split("#")[0],
-        errors: typeof window.__hasznoLook === "function" ? window.__hasznoLook() : [],
-        brokenImages: [...document.images].filter((i) => i.hasAttribute("src") && i.complete && !i.naturalWidth).slice(0, 20).map((i) => i.getAttribute("src").slice(0, 200)),
-        overflow: wide > innerWidth ? { pageWidth: wide, elements } : null,
+        errors: typeof window.__hasznoLook === "function" ? window.__hasznoLook() : [{ kind: "error", message: "A hibagyűjtő nem elérhető." }],
+        brokenImages: [...document.images].filter((i) => (i.currentSrc || i.hasAttribute("src") || i.srcset) && i.complete && !i.naturalWidth).slice(0, 20).map((i) => (i.currentSrc || i.src || i.srcset).slice(0, 200)),
+        overflow: wide > width ? { pageWidth: wide, elements } : null,
       };
-    });
+    }, view.width);
     if (found.address !== DATA.url) problem("blocked", "Az oldal elnavigált a saját címéről, ezt a keret nem engedi: a kép és a szöveg már nem az oldalé.");
     Object.assign(answer, { errors: found.errors, brokenImages: found.brokenImages, overflow: found.overflow });
   } catch (error) {
@@ -180,8 +180,8 @@ async function look() {
     problem("error", "Az oldal szövege nem olvasható: " + reason(error));
   }
   try {
-    const height = await page.evaluate(() => document.documentElement.scrollHeight);
-    answer.screenshot = await page.screenshot({ path: DATA.screenshot, fullPage: height <= 8000 });
+    const fullPage = await page.evaluate(() => document.documentElement.scrollHeight <= 8000 && document.documentElement.scrollWidth <= 2048);
+    answer.screenshot = await page.screenshot({ path: DATA.screenshot, fullPage });
   } catch (error) {
     problem("error", "Nem készült képernyőkép: " + reason(error));
   }

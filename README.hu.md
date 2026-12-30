@@ -307,6 +307,7 @@ haszno page delete workspace/heti               # rákérdez; --yes: kérdés n�
 A cím alapból a fájl `<title>` eleme vagy a Markdown első címsora, a slug a cím ékezetek nélkül, a projekt a `workspace` (`--project <id>`, az azonosítók: `haszno page list --json`).
 A `publish` csak a `--replace` kapcsolóval ír felül meglévő oldalt. Az `edit` csak akkor ment, ha minden régi szöveg pontosan egyszer szerepel. Terminál nélkül a `restore` és a `delete` megköveteli a `--yes` kapcsolót.
 Az oldal egyetlen, legfeljebb 900 KB-os fájl. A HTML elszigetelt keretben fut: csak beágyazott CSS és JavaScript, a képek `data:` címként; külső fájl, `fetch`, űrlap és `localStorage` nincs.
+A `page look` parancsnál csak tesztadatot használj. A `fill` lépéshez kötelező az `--out <mappa>`: a képen látszhat a beírt adat. Ilyenkor a jelentés elrejti az oldalról érkező szöveget.
 Alapból csak a tulajdonos látja az oldalt. Linkes megosztást és meghívást az oldal „Megosztás” ablakában állíthat be, a CLI-ben nem. A módosításhoz a tulajdonos írási jogú kulcsa kell; munkatársi,
 csapat- és tesztkulcs nem jó.
 

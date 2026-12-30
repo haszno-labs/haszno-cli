@@ -336,8 +336,8 @@ haszno page list                                # also shows who else sees each 
 haszno page get workspace/weekly -o weekly.html
 haszno page open workspace/weekly               # opens it, or prints the link
 haszno page versions workspace/weekly           # the newest 20 versions are kept
-haszno page get workspace/weekly --revision <r> # an older version
-haszno page restore workspace/weekly <r>        # the old content becomes a new version; asks first, --yes skips
+haszno page get workspace/weekly --revision r1  # use a revision from page versions
+haszno page restore workspace/weekly r1         # the old content becomes a new version; asks first, --yes skips
 haszno page edit workspace/weekly --old "12 orders" --new "14 orders"
 haszno page edit workspace/weekly --edits changes.json    # [{"old_text":"…","new_text":"…"}], or - for stdin
 haszno page look report.html                    # before saving, or a saved page: haszno page look workspace/weekly
@@ -350,6 +350,8 @@ frame, on a phone and a desktop screen (`--size phone|desktop|both`), and tells 
 sideways, with a screenshot (`--out <dir>`). `--steps` takes up to 20 steps: `[{"do":"click","on":"text=Save"},{"do":"expect","text":"Saved"}]`; also
 `fill` (`on`, `value`), `press` (`key`), `wait` (`ms`) and `expect` with `on` (a CSS selector or `text=…`). Exit code 0: nothing wrong; 1: something is
 wrong, or it could not look; 2: wrong usage. Markdown is shown as plain text, not as the server draws it.
+Use **test data only**. A `fill` step requires `--out <dir>`: the screenshot can show what you entered. The text report hides page-provided text on these runs.
+Each view has 90 seconds plus explicit waits (at most 20 × 5 seconds).
 
 The format follows the extension (`.md`, `.markdown`, `.svg`, else HTML) or `--format html|markdown|svg`; with stdin, pass `--format` for Markdown or SVG
 (only content that starts with a heading or `<svg>` is recognised). The title defaults to the `<title>` of HTML or SVG, to the first heading of Markdown,

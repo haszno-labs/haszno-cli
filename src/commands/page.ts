@@ -148,7 +148,7 @@ async function publish(source: string, o: PublishOptions, cmd: Command, opts: Ht
   if (o.format !== undefined && !(FORMATS as readonly string[]).includes(o.format)) refuse('A --format értéke html, markdown vagy svg lehet.')
   const { title: givenTitle, ...about } = fields(o, json)
   const content = await readText(source, MAX_PAGE_BYTES, TOO_BIG, json)
-  const format = (o.format as Format | undefined) ?? formatOfName(source) ?? formatOfContent(content)
+  const format = (o.format as Format | undefined) ?? formatOfName(source) ?? formatOfContent(content) ?? (content.trimStart().startsWith('<') ? 'html' : undefined)
   const title = givenTitle ?? ownTitle(content, format, source)
   if (!title) refuse(format === undefined || format === 'html' ? 'A HTML-ben nincs <title>: add meg a címet a --title kapcsolóval.' : 'Nincs miből címet adni: add meg a --title kapcsolót.')
   const slug = o.slug ?? slugOf(title)
@@ -254,7 +254,7 @@ async function editsOf(o: EditOptions, json: boolean): Promise<Edit[]> {
 async function edit(value: string, o: EditOptions, cmd: Command, opts: HttpOptions): Promise<void> {
   const json = wantsJson(cmd)
   requireLogin(opts, json)
-  const { path } = pageAt(value, json)
+  const { path, key } = pageAt(value, json)
   const about = fields(o, json)
   const edits = await editsOf(o, json)
   const { revision } = await load(json, () => head(path, opts))
@@ -265,7 +265,7 @@ async function edit(value: string, o: EditOptions, cmd: Command, opts: HttpOptio
     // The page was just read, so a 404 means the server has no such route (or the page went away meanwhile).
     if (error instanceof HasznoApiError && error.status === 404 && !error.mayHaveRun) {
       return failCli('A szerver még nem tudja a helyben módosítást (vagy az oldal közben törlődött): nem mentettünk semmit.', 1, {
-        json, code: 'edit_unsupported', hint: 'A teljes tartalom cseréje: haszno page publish <fájl> --slug <slug> --replace',
+        json, code: 'edit_unsupported', hint: `A teljes tartalom cseréje: haszno page publish <fájl> --project ${key.split('/')[0]} --slug ${key.split('/')[1]} --replace`,
       })
     }
     return refused(error, json, 'Semmit sem mentettünk: minden old_text pontosan egyszer szerepelhet az oldalban.')
