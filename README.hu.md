@@ -289,6 +289,24 @@ JPEG, PNG, WebP, GIF, AVIF vagy TIFF, legfeljebb 4 MiB; a típust a tartalom dö
 Haszno-szerverre megy, amelyik a CLI-ben be van állítva, egy egyszer használható címen, amelyet a parancs nem ír ki. Ettől semmi nem lesz közzétéve.
 HTML-dizájn: `haszno webshop own-designs upload`.
 
+## Oldalak: kész HTML-fájl, linkkel
+
+```bash
+haszno page publish riport.html                 # privát oldalként menti; az utolsó sor a linkje
+riport-keszites | haszno page publish - --title "Heti riport" --slug heti --replace
+haszno page list
+haszno page get workspace/heti -o heti.html
+haszno page open workspace/heti                 # megnyitja, vagy kiírja a linket
+haszno page look workspace/heti                 # megnézi telefonon és gépen: kép, hibák, kilógó elemek (vagy: riport.html; ego-browser kell hozzá)
+haszno page delete workspace/heti               # rákérdez; --yes: kérdés nélkül
+```
+
+A cím alapból a fájl `<title>` eleme, a slug a cím ékezetek nélkül, a projekt a `workspace` (`--project <id>`, az azonosítók: `haszno page list --json`).
+Meglévő oldalt csak a `--replace` ír felül. Az `--open` megnyitja a böngészőben, a `--json` a szerver válaszát írja ki. Az oldal egyetlen, legfeljebb 1 MB-os
+HTML-fájl elszigetelt keretben: csak beágyazott CSS és JavaScript, a képek `data:` címként; külső fájl, `fetch`, űrlap és `localStorage` nincs (az ezen hibát
+dobó szkript elrontja az oldalt). A linket csak a bejelentkezett tulajdonos tudja megnyitni. A módosításhoz a tulajdonos írási jogú kulcsa kell; munkatársi,
+csapat- és tesztkulcs nem jó.
+
 ## Képek és videók Haszno-kreditből
 
 A `haszno media` képet és videót generál a Haszno Stúdióban (Higgsfield-modellekkel). **Pénzbe kerül**: a fiók Haszno-kreditjéből megy. Semmit sem kell telepíteni, és a kész alkotás a fiókod Stúdiójában is megvan: <https://haszno.com/app/kreativ-studio>.
@@ -724,6 +742,7 @@ Az ár, a mennyiség és az azonosító egész szám, elválasztó nélkül: `25
 | `haszno webshop ...` | bolt-token | A hosztolt webshop szerkesztője: oldalak, widgetek, arculat, ellenőrzés, közzététel |
 | `haszno media`, `haszno media create` | bolt-token (create: write) | Képek és videók Haszno-kreditből |
 | `haszno upload <fájl>` | bolt-token (write) | Kép a bolt képei közé; a címét írja ki |
+| `haszno page publish\|list\|get\|open\|delete` | tulajdonosi kulcs (módosításhoz write) | Privát, egyfájlos HTML-oldalak; a publish kiírja a linket |
 | `haszno webshop templates [list\|get]` | bolt-token | Saját oldalsablonok és a kész sablonok |
 | `haszno webshop templates save\|apply\|delete` | bolt-token (write) | Mentés, betétel a vázlatba, törlés; ami meglévőt változtat, `--yes` nélkül csak előnézet; nem tesz közzé |
 | `haszno webshop own-designs [list\|get]` | bolt-token | Saját HTML-dizájnok, és hogy hol látszanak |
