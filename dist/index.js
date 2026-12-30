@@ -9673,6 +9673,7 @@ K\xE9sz. Feladva: ${posted}/${rows3.length} hirdet\xE9s.
 
 // src/commands/jobs.ts
 import { createInterface as createInterface7 } from "readline";
+import { stripVTControlCharacters as stripVTControlCharacters3 } from "util";
 var CATEGORY = "szolgaltatas";
 var SUBCATEGORY = "allas";
 var AD_URL = "https://haszno.com/hirdetes/";
@@ -9816,7 +9817,7 @@ function searchParams(opts, limit) {
   params[limit.key] = String(parseIntIn(opts.limit ?? "10", "--limit", 1, limit.max));
   return params;
 }
-var said = (s) => s.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
+var said = (s) => stripVTControlCharacters3(s).replace(/\p{Cc}+/gu, " ").replace(/\p{Cf}/gu, "").trim();
 var LEVELS = { high: "j\xF3", medium: "k\xF6zepes", low: "kev\xE9s" };
 var PERIODS2 = { ora: "\xF3ra", nap: "nap", ho: "h\xF3", ev: "\xE9v" };
 function jobLines(job, chance) {
@@ -9892,6 +9893,7 @@ ${wider.join("")}`);
     }
   });
   addSearchOptions(jobs.command("best").description("A saj\xE1t \xF6n\xE9letrajzodhoz legink\xE1bb ill\u0151 \xE1ll\xE1sok")).option("--limit <n>", "Ennyi \xE1ll\xE1s (1\u201320, alap\xE9rt. 10)").action(async (opts, cmd) => {
+    if (opts.km !== void 0 && opts.place === void 0) failCli("A --km csak a --place mellett sz\xE1m\xEDt.\n", 2);
     const params = searchParams(opts, { key: "limit", max: 20 });
     try {
       const r = await shopClient2.jobBoard.best(params);
@@ -9899,7 +9901,7 @@ ${wider.join("")}`);
         printJson4(r);
         return;
       }
-      if (!r.items.length) process.stdout.write(r.hasCv === false ? NO_CV : "Nincs az \xF6n\xE9letrajzodhoz ill\u0151 \xE1ll\xE1s ezekkel a sz\u0171r\u0151kkel.\n");
+      if (!r.items.length) process.stdout.write("Nincs hozz\xE1d ill\u0151 \xE1ll\xE1s ezekkel a sz\u0171r\u0151kkel.\n");
       for (const { chance, ...job } of r.items) process.stdout.write(jobLines(job, chance));
       if (r.items.length) process.stdout.write(`
 ${CHANCE_NOTE}R\xE9szletek: haszno jobs chance <id>
@@ -12714,7 +12716,7 @@ import { Option as Option3 } from "commander";
 
 // src/client/tool-args.ts
 import { readFileSync as readFileSync15 } from "fs";
-import { stripVTControlCharacters as stripVTControlCharacters3 } from "util";
+import { stripVTControlCharacters as stripVTControlCharacters4 } from "util";
 function readJsonArg(value, label) {
   const raw = value === "-" ? readFileSync15(0, "utf8") : value.startsWith("@") ? readFileSync15(value.slice(1), "utf8") : value;
   try {
@@ -12728,7 +12730,7 @@ function readObjectArg(value, label) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) throw new Error(`A(z) ${label} objektum legyen.`);
   return args;
 }
-var terminalText = (text) => stripVTControlCharacters3(text).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
+var terminalText = (text) => stripVTControlCharacters4(text).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
 function printToolAnswer(text, json) {
   let parsed;
   try {
@@ -14514,9 +14516,9 @@ import readline3 from "readline";
 
 // src/commands/capabilities.ts
 import { InvalidArgumentError as InvalidArgumentError4 } from "commander";
-import { stripVTControlCharacters as stripVTControlCharacters4 } from "util";
+import { stripVTControlCharacters as stripVTControlCharacters5 } from "util";
 function terminalText2(value) {
-  return typeof value === "string" ? stripVTControlCharacters4(value).replace(/[\p{Cc}\p{Cf}]/gu, "") : "";
+  return typeof value === "string" ? stripVTControlCharacters5(value).replace(/[\p{Cc}\p{Cf}]/gu, "") : "";
 }
 var LIMIT = ["--limit <n>", "Tal\xE1latok sz\xE1ma (1\u20135, alap\xE9rtelmezett: 3)", (value) => {
   if (!/^[1-5]$/.test(value)) throw new InvalidArgumentError4("A limit 1 \xE9s 5 k\xF6z\xF6tti eg\xE9sz sz\xE1m.");
@@ -16482,7 +16484,7 @@ function registerMediaCommands(program2, http, overrides = {}) {
 
 // src/commands/feedback.ts
 import { execFile } from "child_process";
-import { stripVTControlCharacters as stripVTControlCharacters5 } from "util";
+import { stripVTControlCharacters as stripVTControlCharacters6 } from "util";
 import { Option as Option9 } from "commander";
 var REPOS = ["haszno-labs/haszno-cli", "haszno-labs/haszno-mcp", "haszno-labs/haszno-skill"];
 var KINDS3 = { hiba: "Hiba", otlet: "\xD6tlet", dicseret: "Dics\xE9ret" };
@@ -16505,7 +16507,7 @@ function feedbackBody({ message, kind, starred = [] }) {
   ].join("\n");
 }
 function readMessage(words2) {
-  const plain2 = stripVTControlCharacters5(words2.join(" ")).replace(/\r\n?/g, "\n").replace(/(?!\u200d)[^\P{C}\n]/gu, " ");
+  const plain2 = stripVTControlCharacters6(words2.join(" ")).replace(/\r\n?/g, "\n").replace(/(?!\u200d)[^\P{C}\n]/gu, " ");
   const message = redactSecrets(plain2).trim();
   if (message.length > MAX_MESSAGE) failCli(`Az \xFCzenet legfeljebb ${MAX_MESSAGE} karakter lehet (most ${message.length}).`, 2);
   return message;
@@ -16719,7 +16721,7 @@ function registerHelpCommands(program2) {
 
 // src/commands/docs.ts
 import { InvalidArgumentError as InvalidArgumentError6, Option as Option10 } from "commander";
-import { stripVTControlCharacters as stripVTControlCharacters6 } from "util";
+import { stripVTControlCharacters as stripVTControlCharacters7 } from "util";
 import { mkdirSync as mkdirSync13, readFileSync as readFileSync23, renameSync as renameSync4, statSync as statSync7, writeFileSync as writeFileSync16 } from "fs";
 import { homedir as homedir6 } from "os";
 import { isAbsolute as isAbsolute3, join as join15 } from "path";
@@ -16735,7 +16737,7 @@ var DocsError = class extends Error {
   }
   invalid;
 };
-var clean2 = (value) => stripVTControlCharacters6(value).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
+var clean2 = (value) => stripVTControlCharacters7(value).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
 var oneLine = (value) => clean2(String(value ?? "")).replace(/\s+/g, " ");
 var FRESH_MS = 60 * 6e4;
 function defaultDocsCacheDir(env = process.env) {
