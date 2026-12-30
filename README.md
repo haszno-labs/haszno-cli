@@ -326,6 +326,46 @@ haszno upload header.png --purpose mail_image   # for a letter: never stored as 
 JPEG, PNG, WebP, GIF, AVIF or TIFF up to 4 MiB; the content decides the type, not the name. Needs a write token. The file goes only to the Haszno server
 the CLI is set up for, through a one-time address that is never shown. Nothing is published by it. An HTML design: `haszno webshop own-designs upload`.
 
+## Pages — a finished HTML, Markdown or SVG file, with a link
+
+```bash
+haszno page publish report.html                 # saves it as a private page; the last line is its link
+build-report | haszno page publish - --title "Weekly report" --slug weekly --replace
+haszno page publish notes.md --task "Summarise the week" --agent "Claude Code" --note "first draft"
+haszno page list                                # also shows who else sees each page
+haszno page get workspace/weekly -o weekly.html
+haszno page open workspace/weekly               # opens it, or prints the link
+haszno page versions workspace/weekly           # the newest 20 versions are kept
+haszno page get workspace/weekly --revision r1  # use a revision from page versions
+haszno page restore workspace/weekly r1         # the old content becomes a new version; asks first, --yes skips
+haszno page edit workspace/weekly --old "12 orders" --new "14 orders"
+haszno page edit workspace/weekly --edits changes.json    # [{"old_text":"…","new_text":"…"}], or - for stdin
+haszno page look report.html                    # before saving, or a saved page: haszno page look workspace/weekly
+haszno page look workspace/weekly --steps steps.json --json   # also tries its buttons
+haszno page delete workspace/weekly             # all versions and links, no undo; asks first, --yes skips
+```
+
+`page look` opens the page in [ego-browser](https://github.com/opencue/agenticbrowser) on this computer (Node 22 or newer), under the policy of its
+frame, on a phone and a desktop screen (`--size phone|desktop|both`), and tells its text, script errors, blocked files, broken images and what sticks out
+sideways, with a screenshot (`--out <dir>`). `--steps` takes up to 20 steps: `[{"do":"click","on":"text=Save"},{"do":"expect","text":"Saved"}]`; also
+`fill` (`on`, `value`), `press` (`key`), `wait` (`ms`) and `expect` with `on` (a CSS selector or `text=…`). Exit code 0: nothing wrong; 1: something is
+wrong, or it could not look; 2: wrong usage. Markdown is shown as plain text, not as the server draws it.
+Use **test data only**. A `fill` step requires `--out <dir>`: the screenshot can show what you entered. The text report hides page-provided text on these runs.
+Each view has 90 seconds plus explicit waits (at most 20 × 5 seconds).
+
+The format follows the extension (`.md`, `.markdown`, `.svg`, else HTML) or `--format html|markdown|svg`; with stdin, pass `--format` for Markdown or SVG
+(only content that starts with a heading or `<svg>` is recognised). The title defaults to the `<title>` of HTML or SVG, to the first heading of Markdown,
+then for Markdown and SVG to the file name; the slug to the title without accents, the project to `workspace` (`--project <id>`, ids: `haszno page list --json`).
+An existing page is replaced only with `--replace`. `--open` opens the browser, `--json` (on every command) prints the server's answer. A page is one file of
+at most 900 KB; HTML runs in a sandboxed frame: inline CSS and JavaScript and `data:` images only — no external files, `fetch`, forms or `localStorage`
+(a script that throws on it breaks the page).
+
+`edit` applies 1–50 replacements in order, all or none: each old text must stand exactly once. If the page changed between reading and writing, nothing is
+saved and the command fails. Without a terminal, `restore` and `delete` need `--yes`.
+
+Only the owner can open a page until they switch on sharing or invite someone in the share window („Megosztás”) of the page; the CLI cannot. Writing needs the
+owner's key with write scope; staff, team and test keys are refused.
+
 ## Mailer — sending e-mail from your own domain
 
 An alternative to Resend, with the same request format. In a project that uses the `resend` package only two variables change:
@@ -752,6 +792,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno deploy redeploy <application>` | shop token (write) | Build and deploy again; previews without `--yes`, `--wait` waits for the result |
 | `haszno media`, `haszno media create` | shop token (create: write) | Pictures and videos from your Haszno credits |
 | `haszno upload <file>` | shop token (write) | A picture into the shop's pictures; prints its address |
+| `haszno page publish\|list\|get\|open\|versions\|restore\|edit\|delete` | owner's key (write to change) | Private HTML, Markdown or SVG pages with versions; publish prints the link |
 | `haszno webshop templates [list\|get]` | shop token | Own page templates, and the ready ones |
 | `haszno webshop templates save\|apply\|delete` | shop token (write) | Save, put into the draft, delete; changes preview without `--yes`, never publishes |
 | `haszno webshop own-designs [list\|get]` | shop token | Own HTML designs, and the pages that show them |

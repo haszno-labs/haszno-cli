@@ -14,6 +14,7 @@
  *   haszno proposals approve --ids 1,2,3
  *   haszno rules list
  *   haszno rules run 2
+ *   haszno page publish report.html   (a private page in Haszno, prints its link)
  *   haszno vaszon                 (local bridge: the Vászon chat drives your own Claude Code)
  */
 import { Command, CommanderError } from 'commander'
@@ -67,6 +68,7 @@ import { registerToolCommand } from './commands/tool.js'
 import { registerDeployCommands } from './commands/deploy.js'
 import { registerMailTemplatesCommands } from './commands/mail-templates.js'
 import { registerUploadCommand } from './commands/upload.js'
+import { registerPageCommands } from './commands/page.js'
 import { registerApiCommands } from './commands/api.js'
 import { registerAdminCommands } from './commands/admin.js'
 import { registerSupplierCommands } from './commands/supplier.js'
@@ -177,6 +179,7 @@ registerToolCommand(program, sharedOpts)
 registerDeployCommands(program, sharedOpts)
 registerMailTemplatesCommands(program, sharedOpts)
 registerUploadCommand(program, sharedOpts)
+registerPageCommands(program, sharedOpts)
 registerApiCommands(program, sharedOpts)
 registerAdminCommands(program, sharedOpts)
 registerSupplierCommands(program, sharedOpts)

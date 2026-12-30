@@ -17,6 +17,7 @@ const examples = [
   { command: 'haszno account doctor --json', description: 'Ellenőrizd az API-t, a hitelesítést és az MCP-kapcsolatot.' },
   { command: 'haszno deploy', description: 'Mi fut a saját Coolify-odon és Verceleden, és sikerült-e az utolsó telepítés?' },
   { command: 'haszno upload kep.jpg', description: 'Tölts fel egy képet, és kapd meg a címét.' },
+  { command: 'haszno page publish riport.html', description: 'Mentsd a kész HTML-t privát oldalként, és kapd meg a linkjét.' },
   { command: 'haszno media create "<leírás>"', description: 'Generálj képet vagy videót Haszno-kreditből (előbb kiírja az árát).' },
   { command: 'haszno mailer status', description: 'Levélküldés a saját domainedről, a Resend helyett.' },
   { command: 'haszno docs search webhook', description: 'Keress a fejlesztői dokumentációban (bejelentkezés nélkül).' },
