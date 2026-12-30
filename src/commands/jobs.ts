@@ -17,6 +17,7 @@
  */
 
 import { createInterface } from 'node:readline'
+import { stripVTControlCharacters } from 'node:util'
 import type { Command } from 'commander'
 import { declined, exitCli, failCli } from '../client/cli-error.js'
 import { HasznoApiError } from '../client/error.js'
@@ -209,9 +210,8 @@ function searchParams(opts: SearchOpts, limit: { key: string; max: number }): Re
   return params
 }
 
-/** Texts of a posting are written by strangers: no control characters reach the terminal. */
-// eslint-disable-next-line no-control-regex
-const said = (s: string) => s.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim()
+/** Texts of a posting are written by strangers: no control or invisible characters reach the terminal. */
+const said = (s: string) => stripVTControlCharacters(s).replace(/\p{Cc}+/gu, ' ').replace(/\p{Cf}/gu, '').trim()
 
 const LEVELS: Record<string, string> = { high: 'jó', medium: 'közepes', low: 'kevés' }
 const PERIODS: Record<string, string> = { ora: 'óra', nap: 'nap', ho: 'hó', ev: 'év' }
@@ -309,6 +309,7 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
   addSearchOptions(jobs.command('best').description('A saját önéletrajzodhoz leginkább illő állások'))
     .option('--limit <n>', 'Ennyi állás (1–20, alapért. 10)')
     .action(async (opts: SearchOpts, cmd: Command) => {
+      if (opts.km !== undefined && opts.place === undefined) failCli('A --km csak a --place mellett számít.\n', 2)
       const params = searchParams(opts, { key: 'limit', max: 20 })
       try {
         const r = await shopClient.jobBoard.best(params)
@@ -316,7 +317,7 @@ export function registerJobsCommands(program: Command, shopClient: ShopHasznoCli
           printJson(r)
           return
         }
-        if (!r.items.length) process.stdout.write(r.hasCv === false ? NO_CV : 'Nincs az önéletrajzodhoz illő állás ezekkel a szűrőkkel.\n')
+        if (!r.items.length) process.stdout.write('Nincs hozzád illő állás ezekkel a szűrőkkel.\n')
         for (const { chance, ...job } of r.items) process.stdout.write(jobLines(job, chance))
         if (r.items.length) process.stdout.write(`\n${CHANCE_NOTE}Részletek: haszno jobs chance <id>\n`)
       } catch (err) {

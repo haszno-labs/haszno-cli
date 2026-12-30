@@ -249,6 +249,23 @@ describe('haszno jobs search / best / chance', () => {
     expect(r.calls).toEqual([])
   })
 
+  it('best with a radius but no town is refused before any request', async () => {
+    const r = await run({}, 'best', '--km', '10')
+    expect(r.failed).toBe(true)
+    expect(r.calls).toEqual([])
+  })
+
+  it('best without a match blames the filters, also without an uploaded CV', async () => {
+    const r = await run({ 'GET /api/v1/shop/agent/jobs/best?country=XX&limit=10': { hasCv: false, considered: 0, items: [] } }, 'best', '--country', 'XX')
+    expect(r.out).toBe('Nincs hozzád illő állás ezekkel a szűrőkkel.\n')
+  })
+
+  it('invisible characters of a posting do not reach the terminal', async () => {
+    const r = await run({ 'GET /api/v1/shop/agent/jobs?pageSize=10': { items: [{ ...job(), title: 'Rakt\u202eáros\u200b \u001b]0;pwn\u0007' }], total: 1, page: 1 } }, 'search')
+    expect(r.out).toContain('Raktáros')
+    expect(r.out).not.toMatch(/[\u001b\u202e\u200b]|pwn/)
+  })
+
   it('best and chance print the score, what is there and what may decide', async () => {
     const best = await run({ 'GET /api/v1/shop/agent/jobs/best?limit=3': { hasCv: true, considered: 9, items: [{ ...job(), chance }] } }, 'best', '--limit', '3')
     expect(best.out).toContain('illik: 39/100 (kevés)')
