@@ -326,21 +326,35 @@ haszno upload header.png --purpose mail_image   # for a letter: never stored as 
 JPEG, PNG, WebP, GIF, AVIF or TIFF up to 4 MiB; the content decides the type, not the name. Needs a write token. The file goes only to the Haszno server
 the CLI is set up for, through a one-time address that is never shown. Nothing is published by it. An HTML design: `haszno webshop own-designs upload`.
 
-## Pages — a finished HTML file, with a link
+## Pages — a finished HTML, Markdown or SVG file, with a link
 
 ```bash
 haszno page publish report.html                 # saves it as a private page; the last line is its link
 build-report | haszno page publish - --title "Weekly report" --slug weekly --replace
-haszno page list
+haszno page publish notes.md --task "Summarise the week" --agent "Claude Code" --note "first draft"
+haszno page list                                # also shows who else sees each page
 haszno page get workspace/weekly -o weekly.html
 haszno page open workspace/weekly               # opens it, or prints the link
-haszno page delete workspace/weekly             # asks first; --yes skips the question
+haszno page versions workspace/weekly           # the newest 20 versions are kept
+haszno page get workspace/weekly --revision <r> # an older version
+haszno page restore workspace/weekly <r>        # the old content becomes a new version; asks first, --yes skips
+haszno page edit workspace/weekly --old "12 orders" --new "14 orders"
+haszno page edit workspace/weekly --edits changes.json    # [{"old_text":"…","new_text":"…"}], or - for stdin
+haszno page delete workspace/weekly             # all versions and links, no undo; asks first, --yes skips
 ```
 
-The title defaults to the file's `<title>`, the slug to the title without accents, the project to `workspace` (`--project <id>`, ids: `haszno page list --json`).
-An existing page is replaced only with `--replace`. `--open` opens the browser, `--json` prints the server's answer. A page is one HTML file of at most 1 MB
-in a sandboxed frame: inline CSS and JavaScript and `data:` images only — no external files, `fetch`, forms or `localStorage` (a script that throws on it
-breaks the page). Only the signed-in owner can open the link. Writing needs the owner's key with write scope; staff, team and test keys are refused.
+The format follows the extension (`.md`, `.markdown`, `.svg`, else HTML) or `--format html|markdown|svg`; with stdin, pass `--format` for Markdown or SVG
+(only content that starts with a heading or `<svg>` is recognised). The title defaults to the `<title>` of HTML or SVG, to the first heading of Markdown,
+then for Markdown and SVG to the file name; the slug to the title without accents, the project to `workspace` (`--project <id>`, ids: `haszno page list --json`).
+An existing page is replaced only with `--replace`. `--open` opens the browser, `--json` (on every command) prints the server's answer. A page is one file of
+at most 900 KB; HTML runs in a sandboxed frame: inline CSS and JavaScript and `data:` images only — no external files, `fetch`, forms or `localStorage`
+(a script that throws on it breaks the page).
+
+`edit` applies 1–50 replacements in order, all or none: each old text must stand exactly once. If the page changed between reading and writing, nothing is
+saved and the command fails. Without a terminal, `restore` and `delete` need `--yes`.
+
+Only the owner can open a page until they switch on sharing or invite someone in the share window („Megosztás”) of the page; the CLI cannot. Writing needs the
+owner's key with write scope; staff, team and test keys are refused.
 
 ## Mailer — sending e-mail from your own domain
 
@@ -755,7 +769,7 @@ haszno actions propose --type import --network-product-id 99 --reason "Jó margi
 | `haszno deploy redeploy <application>` | shop token (write) | Build and deploy again; previews without `--yes`, `--wait` waits for the result |
 | `haszno media`, `haszno media create` | shop token (create: write) | Pictures and videos from your Haszno credits |
 | `haszno upload <file>` | shop token (write) | A picture into the shop's pictures; prints its address |
-| `haszno page publish\|list\|get\|open\|delete` | owner's key (write to change) | Private single-file HTML pages; publish prints the link |
+| `haszno page publish\|list\|get\|open\|versions\|restore\|edit\|delete` | owner's key (write to change) | Private HTML, Markdown or SVG pages with versions; publish prints the link |
 | `haszno webshop templates [list\|get]` | shop token | Own page templates, and the ready ones |
 | `haszno webshop templates save\|apply\|delete` | shop token (write) | Save, put into the draft, delete; changes preview without `--yes`, never publishes |
 | `haszno webshop own-designs [list\|get]` | shop token | Own HTML designs, and the pages that show them |
