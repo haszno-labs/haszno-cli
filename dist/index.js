@@ -2058,11 +2058,13 @@ function printProposalTable(rows3) {
   }
 }
 function parseIds(raw) {
-  return raw.split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
+  const ids2 = raw.split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
     const n2 = Number(s);
     if (!Number.isInteger(n2) || n2 <= 0) throw new Error(`\xC9rv\xE9nytelen ID: "${s}"`);
     return n2;
   });
+  if (!ids2.length) throw new Error("\xDCres --ids: adj meg legal\xE1bb egy azonos\xEDt\xF3t, p\xE9ld\xE1ul 12,34.");
+  return ids2;
 }
 function die(err, code = 1) {
   return failCli(err, code);
@@ -2135,7 +2137,7 @@ Eld\xF6ntve:    ${fmtDate2(row.decidedAt)}
     "Javaslatok j\xF3v\xE1hagy\xE1sa. --ids n\xE9lk\xFCl az \xF6sszes pending javaslat j\xF3v\xE1hagy\xF3dik."
   ).option("--ids <ids>", "Vessz\u0151vel elv\xE1lasztott ID-k (pl. 1,2,3); ha nincs: az \xF6sszes pending").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa (k\xF6telez\u0151 automatiz\xE1l\xE1shoz)").action(async (opts, cmd) => {
     let ids2;
-    if (opts.ids) {
+    if (opts.ids !== void 0) {
       try {
         ids2 = parseIds(opts.ids);
       } catch (err) {
@@ -2622,13 +2624,14 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
   });
   rules.command("trigger <name>").description("N\xE9vvel azonos\xEDtott trigger t\xFCzel\xE9se (write)").option("--ids <ids>", "Vessz\u0151vel elv\xE1lasztott term\xE9k ID-k (pl. 1,2,3); ha nincs: az \xF6sszes term\xE9k").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (triggerName, opts, cmd) => {
     let productIds;
-    if (opts.ids) {
+    if (opts.ids !== void 0) {
       try {
         productIds = opts.ids.split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
           const n2 = Number(s);
           if (!Number.isInteger(n2) || n2 <= 0) throw new Error(`\xC9rv\xE9nytelen ID: "${s}"`);
           return n2;
         });
+        if (!productIds.length) throw new Error("\xDCres --ids: adj meg legal\xE1bb egy azonos\xEDt\xF3t, p\xE9ld\xE1ul 12,34.");
       } catch (err) {
         die2(err, 2);
       }
@@ -5935,6 +5938,7 @@ function createShopClient(opts) {
           priceGross: existing.priceGross,
           negotiable: existing.negotiable,
           condition: existing.condition,
+          ...existing.defects ? { defects: existing.defects } : {},
           county: existing.county,
           city: existing.city,
           images: existing.images,
@@ -6718,6 +6722,7 @@ Token elmentve: ${configPath} (lej\xE1r: ${key.expiresAt.slice(0, 10)})
         }
         return;
       }
+      if (opts.readOnly) failCli("A --read-only csak b\xF6ng\xE9sz\u0151s bejelentkez\xE9ssel m\u0171k\xF6dik (jelsz\xF3val \xE9s termin\xE1l n\xE9lk\xFCl nem). Olvas\xE1si tokent a Haszno API-kulcsok oldal\xE1n is k\xE9sz\xEDthetsz.", 2, { json: getJsonFlag(cmd), code: "invalid_option" });
       const result = await signIn({ apiUrl, label: opts.label }, { configPath, httpOpts });
       process.stdout.write(
         `Bejelentkezve: ${result.user.name} <${result.user.email}>${result.user.shopName ? ` (${result.user.shopName})` : ""}
@@ -17379,6 +17384,7 @@ function registerShopReport(group, opts, format) {
     const json = wantsJson(cmd);
     if (cmd.optsWithGlobals().csv) failCli("A shop-report t\xF6bb list\xE1b\xF3l \xE1ll, CSV-ben nem k\xE9rhet\u0151.", 2, { json, code: "invalid_option" });
     const domain = typed.trim();
+    if (!domain) failCli("Adj meg egy domaint, p\xE9ld\xE1ul: pelda.hu", 2, { json, code: "invalid_option" });
     const sections = options2.sections === void 0 ? void 0 : [...new Set(options2.sections.split(",").map((s) => s.trim()).filter(Boolean))];
     const wrong = sections?.filter((s) => !Object.hasOwn(SECTIONS, s)) ?? [];
     if (wrong.length || sections?.length === 0) {
