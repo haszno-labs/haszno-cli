@@ -39,7 +39,7 @@ function reportLines(r: Report, format: (data: unknown) => string): string[] {
   for (const [section, { data, source }] of Object.entries(r.sections)) {
     if (data !== null && data !== undefined) lines.push('', `== ${nameOf(section)} ==`, format(data), ...(source ? [`Forrás: ${clean(source)}`] : []))
   }
-  const missing = r.missing ?? []
+  const missing = (r.missing ?? []).filter((section) => !r.stopped?.not_asked?.includes(section))
   if (missing.length) lines.push('', `Erről nincs adatunk: ${missing.map(nameOf).join(', ')}`)
   if (r.stopped) {
     lines.push('', `Félbemaradt: ${clean(r.stopped.error ?? r.stopped.code)}`)

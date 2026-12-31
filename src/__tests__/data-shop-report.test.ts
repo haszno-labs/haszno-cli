@@ -33,10 +33,10 @@ it('without --yes asks only for the price and says how to run it', async () => {
 it('with --yes prints the sections, what is missing and why it stopped', async () => {
   const { calls, out } = await run(['pelda.hu', '--yes'], {
     domain: 'pelda.hu', sections: { prices: { source: 'Haszno', data: { index: 104, name: 'a\u001b[31m' } }, ratings: { data: null, code: 'domain_not_found' } },
-    credits: { charged: 5, balance: 0 }, missing: ['ratings'], stopped: { code: 'insufficient_credits', error: 'Elfogyott a kredit', not_asked: ['traffic'] },
+    credits: { charged: 5, balance: 0 }, missing: ['ratings', 'traffic'], stopped: { code: 'insufficient_credits', error: 'Elfogyott a kredit', not_asked: ['traffic'] },
   })
   expect(calls[0]!.arguments).toEqual({ domain: 'pelda.hu' })
-  for (const text of ['== Árak a piachoz képest ==', 'index: 104', 'Erről nincs adatunk: Értékelések', 'Félbemaradt: Elfogyott a kredit', 'Nem kértük le: Forgalom (becslés)', 'Levont kredit: 5 (egyenleg: 0)']) expect(out).toContain(text)
+  for (const text of ['== Árak a piachoz képest ==', 'index: 104', 'Erről nincs adatunk: Értékelések\n', 'Félbemaradt: Elfogyott a kredit', 'Nem kértük le: Forgalom (becslés)', 'Levont kredit: 5 (egyenleg: 0)']) expect(out).toContain(text)
   expect(out).not.toContain('\u001b')
 })
 
