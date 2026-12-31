@@ -730,6 +730,7 @@ export function createShopClient(opts: HttpOptions): ShopHasznoClient {
           resellable: existing.resellable,
           partnerCommissionPct: existing.partnerCommissionPct,
           ...partial,
+          ...(partial.attrs ? { attrs: { ...existing.attrs, ...partial.attrs } } : {}),
         }
         return put(`/api/v1/shop/ads/${id}`, merged, o)
       },

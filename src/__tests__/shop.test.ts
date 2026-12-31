@@ -295,7 +295,7 @@ describe('haszno shop edit', () => {
     // The mock returns the same response for both GET and PUT
     const ad = {
       id: 42, title: 'Régi cím', priceGross: 20000, status: 'aktiv', reserved: false,
-      images: [], attrs: {}, negotiable: false, condition: 'hasznalt', defects: 'Karcos a hátlapja',
+      images: [], attrs: { marka: 'Trek', meret: 'M' }, negotiable: false, condition: 'hasznalt', defects: 'Karcos a hátlapja',
       county: 'Pest', city: 'Budapest', description: 'Leírás', contactName: 'Test',
       contactPhone: null, showPhone: false, createdAt: '', updatedAt: '',
       category: 'sport', subcategory: null, contactEmail: 'eladó@test.com',
@@ -305,7 +305,7 @@ describe('haszno shop edit', () => {
     const sc = createShopClient({ baseUrl: BASE, apiKey: TOKEN, fetch: fn as typeof fetch, readConfig: noConfig })
     const cap = captureOutput()
     try {
-      await buildShopProgram(sc).parseAsync(['shop', 'edit', '42', '--title', 'Új cím', '--price', '30000'], { from: 'user' })
+      await buildShopProgram(sc).parseAsync(['shop', 'edit', '42', '--title', 'Új cím', '--price', '30000', '--attr', 'meret=L'], { from: 'user' })
       // Call 0: GET to fetch existing ad
       expect(calls[0].url).toBe(`${BASE}/api/v1/shop/my/ads/42`)
       expect(calls[0].init.method).toBe('GET')
@@ -316,6 +316,7 @@ describe('haszno shop edit', () => {
       expect(body.title).toBe('Új cím')
       expect(body.priceGross).toBe(30000)
       expect(body.defects).toBe('Karcos a hátlapja')
+      expect(body.attrs).toEqual({ marka: 'Trek', meret: 'L' })
     } finally { cap.restore() }
   })
 })
