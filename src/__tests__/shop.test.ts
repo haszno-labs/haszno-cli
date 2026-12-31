@@ -295,7 +295,7 @@ describe('haszno shop edit', () => {
     // The mock returns the same response for both GET and PUT
     const ad = {
       id: 42, title: 'Régi cím', priceGross: 20000, status: 'aktiv', reserved: false,
-      images: [], attrs: {}, negotiable: false, condition: 'hasznalt',
+      images: [], attrs: {}, negotiable: false, condition: 'hasznalt', defects: 'Karcos a hátlapja',
       county: 'Pest', city: 'Budapest', description: 'Leírás', contactName: 'Test',
       contactPhone: null, showPhone: false, createdAt: '', updatedAt: '',
       category: 'sport', subcategory: null, contactEmail: 'eladó@test.com',
@@ -315,6 +315,7 @@ describe('haszno shop edit', () => {
       const body = JSON.parse(calls[1].init.body as string)
       expect(body.title).toBe('Új cím')
       expect(body.priceGross).toBe(30000)
+      expect(body.defects).toBe('Karcos a hátlapja')
     } finally { cap.restore() }
   })
 })

@@ -63,6 +63,7 @@ export function registerShopReport(group: Command, opts: HttpOptions, format: (d
       const json = wantsJson(cmd)
       if (cmd.optsWithGlobals<{ csv?: boolean }>().csv) failCli('A shop-report több listából áll, CSV-ben nem kérhető.', 2, { json, code: 'invalid_option' })
       const domain = typed.trim()
+      if (!domain) failCli('Adj meg egy domaint, például: pelda.hu', 2, { json, code: 'invalid_option' })
       const sections = options.sections === undefined ? undefined : [...new Set(options.sections.split(',').map((s) => s.trim()).filter(Boolean))]
       const wrong = sections?.filter((s) => !Object.hasOwn(SECTIONS, s)) ?? []
       if (wrong.length || sections?.length === 0) {

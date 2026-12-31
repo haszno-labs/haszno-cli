@@ -335,6 +335,8 @@ export function registerAccountCommands(
           return
         }
 
+        // The password route always gives a writing token: say so instead of handing out more than was asked for.
+        if (opts.readOnly) failCli('A --read-only csak böngészős bejelentkezéssel működik (jelszóval és terminál nélkül nem). Olvasási tokent a Haszno API-kulcsok oldalán is készíthetsz.', 2, { json: getJsonFlag(cmd), code: 'invalid_option' })
         // A half-filled environment or a CI job without a terminal stops in signIn with exit code 2; it reports its own errors.
         const result = await signIn({ apiUrl, label: opts.label }, { configPath, httpOpts })
 
