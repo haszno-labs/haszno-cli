@@ -646,6 +646,7 @@ haszno data offers 5901234123457                   # every shop's offer and deli
 haszno data offers-bulk 5901234123457 4006381333931 # 1–100 barcodes, 1 credit per product found
 cat eans.txt | haszno data offers-bulk -           # the same, barcodes from stdin
 haszno data price-gaps --sort percent --limit 20   # largest price differences (--group products|tyres)
+haszno data shop-report peldabolt.hu               # one webshop in the market: what it would cost; add --yes to run it
 haszno data usage                                  # credit usage (free)
 haszno data --help                                 # all commands
 haszno data offers 5901234123457 --csv > offers.csv # main list as CSV; source and cost go to stderr
