@@ -4129,7 +4129,7 @@ function registerCreditsCommands(program2, opts) {
   }
   command("set", "Kreditkorl\xE1t be\xE1ll\xEDt\xE1sa. A szigor\xEDt\xE1s azonnali, az enyh\xEDt\xE9shez tulajdonosi j\xF3v\xE1hagy\xE1s kell.").argument("<credits...>", "eg\xE9sz sz\xE1m, p\xE9ld\xE1ul 20 000").option("--watch", "csak figyelmeztessen, ne \xE1ll\xEDtsa le a k\xF6lt\xE9st").option("--stop", "\xE1lljon le, ha betelt (\xFAj korl\xE1tn\xE1l ez az alap, a megl\xE9v\u0151 en\xE9lk\xFCl marad, amilyen)").action((part, amount2, o, cmd) => change2(cmd, part, amount2.join(" ").replace(/[\u00a0\u202f]/g, " "), o));
   command("remove", "Kreditkorl\xE1t t\xF6rl\xE9s\xE9nek k\xE9r\xE9se a tulajdonost\xF3l").action((part, o, cmd) => change2(cmd, part, null, o));
-  command("off", "K\xF6lt\xE9s le\xE1ll\xEDt\xE1sa nulla kredites korl\xE1ttal").action((part, o, cmd) => change2(cmd, part, "0", o));
+  command("off", "K\xF6lt\xE9s le\xE1ll\xEDt\xE1sa nulla kredites korl\xE1ttal").action((part, o, cmd) => change2(cmd, part, "0", { ...o, stop: part !== "agents" && part !== "paid" }));
 }
 
 // src/commands/watchers.ts
@@ -5949,7 +5949,8 @@ function createShopClient(opts) {
           showPhone: existing.showPhone,
           resellable: existing.resellable,
           partnerCommissionPct: existing.partnerCommissionPct,
-          ...partial
+          ...partial,
+          ...partial.attrs ? { attrs: { ...existing.attrs, ...partial.attrs } } : {}
         };
         return put(`/api/v1/shop/ads/${id}`, merged, o);
       },
