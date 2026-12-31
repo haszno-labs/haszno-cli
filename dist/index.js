@@ -17361,7 +17361,7 @@ function reportLines(r, format) {
   for (const [section, { data, source }] of Object.entries(r.sections)) {
     if (data !== null && data !== void 0) lines2.push("", `== ${nameOf(section)} ==`, format(data), ...source ? [`Forr\xE1s: ${clean(source)}`] : []);
   }
-  const missing = r.missing ?? [];
+  const missing = (r.missing ?? []).filter((section) => !r.stopped?.not_asked?.includes(section));
   if (missing.length) lines2.push("", `Err\u0151l nincs adatunk: ${missing.map(nameOf).join(", ")}`);
   if (r.stopped) {
     lines2.push("", `F\xE9lbemaradt: ${clean(r.stopped.error ?? r.stopped.code)}`);
