@@ -82,6 +82,12 @@ describe('browser sign-in', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('the password sign-in refuses --read-only instead of saving a writing token', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+    await expect(cli(fetchMock, 'login', '--password', '--read-only')).rejects.toThrow('exit 2')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('tokens create prints only the new key on stdout and leaves the saved sign-in alone', async () => {
     writeFileSync(config, JSON.stringify({ apiKey: 'haszno_old' }))
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(asked()).mockResolvedValueOnce(pending()).mockResolvedValueOnce(json(200, { ...KEY, scope: 'read' }))

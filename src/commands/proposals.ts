@@ -99,7 +99,7 @@ function printProposalTable(rows: Proposal[]): void {
 }
 
 function parseIds(raw: string): number[] {
-  return raw
+  const ids = raw
     .split(',')
     .map(s => s.trim())
     .filter(Boolean)
@@ -108,6 +108,9 @@ function parseIds(raw: string): number[] {
       if (!Number.isInteger(n) || n <= 0) throw new Error(`Érvénytelen ID: "${s}"`)
       return n
     })
+  // An unset shell variable (--ids "$IDS") must never widen the call to every proposal.
+  if (!ids.length) throw new Error('Üres --ids: adj meg legalább egy azonosítót, például 12,34.')
+  return ids
 }
 
 function die(err: unknown, code = 1): never {
@@ -207,7 +210,7 @@ export function registerProposalsCommands(program: Command, client: HasznoClient
     .option('--yes', 'Megerősítés kihagyása (kötelező automatizáláshoz)')
     .action(async (opts: { ids?: string; yes?: boolean }, cmd: Command) => {
       let ids: number[] | undefined
-      if (opts.ids) {
+      if (opts.ids !== undefined) {
         try {
           ids = parseIds(opts.ids)
         } catch (err) {

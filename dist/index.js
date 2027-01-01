@@ -26,7 +26,7 @@ import {
   szamlazoHint,
   szamlazzhuHint,
   writeCliError
-} from "./chunk-K5W6T4KW.js";
+} from "./chunk-FRW2FGJS.js";
 import {
   CLI_VERSION,
   MAX_RETRY_AFTER_MS,
@@ -43,7 +43,7 @@ import {
   request,
   retryAfterMs,
   setCurrentCommandPath
-} from "./chunk-BH5B7JJ6.js";
+} from "./chunk-VAJ4SG4R.js";
 import {
   CodedError,
   DAILY_LIMIT_CODES,
@@ -1069,10 +1069,10 @@ function render(state, cols, rows3, opts = {}) {
     agentLabel(state.agent, state.busy)
   ].join(`${c.dim} \u2502 ${c.reset}`);
   const out = [fit(header, cols)];
-  const left = showLeft ? leftPane(state, leftWidth, paneHeight, c) : [];
+  const left2 = showLeft ? leftPane(state, leftWidth, paneHeight, c) : [];
   const right = chatPane(state, rightWidth, paneHeight, c);
   for (let row = 0; row < paneHeight; row++) {
-    out.push(showLeft ? `${left[row]}${c.dim}\u2502${c.reset}${right[row]}` : right[row] ?? "");
+    out.push(showLeft ? `${left2[row]}${c.dim}\u2502${c.reset}${right[row]}` : right[row] ?? "");
   }
   const promptWidth = Math.max(1, cols - 3);
   const chars = [...state.input];
@@ -2058,11 +2058,13 @@ function printProposalTable(rows3) {
   }
 }
 function parseIds(raw) {
-  return raw.split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
+  const ids2 = raw.split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
     const n2 = Number(s);
     if (!Number.isInteger(n2) || n2 <= 0) throw new Error(`\xC9rv\xE9nytelen ID: "${s}"`);
     return n2;
   });
+  if (!ids2.length) throw new Error("\xDCres --ids: adj meg legal\xE1bb egy azonos\xEDt\xF3t, p\xE9ld\xE1ul 12,34.");
+  return ids2;
 }
 function die(err, code = 1) {
   return failCli(err, code);
@@ -2135,7 +2137,7 @@ Eld\xF6ntve:    ${fmtDate2(row.decidedAt)}
     "Javaslatok j\xF3v\xE1hagy\xE1sa. --ids n\xE9lk\xFCl az \xF6sszes pending javaslat j\xF3v\xE1hagy\xF3dik."
   ).option("--ids <ids>", "Vessz\u0151vel elv\xE1lasztott ID-k (pl. 1,2,3); ha nincs: az \xF6sszes pending").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa (k\xF6telez\u0151 automatiz\xE1l\xE1shoz)").action(async (opts, cmd) => {
     let ids2;
-    if (opts.ids) {
+    if (opts.ids !== void 0) {
       try {
         ids2 = parseIds(opts.ids);
       } catch (err) {
@@ -2622,13 +2624,14 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
   });
   rules.command("trigger <name>").description("N\xE9vvel azonos\xEDtott trigger t\xFCzel\xE9se (write)").option("--ids <ids>", "Vessz\u0151vel elv\xE1lasztott term\xE9k ID-k (pl. 1,2,3); ha nincs: az \xF6sszes term\xE9k").option("--yes", "Meger\u0151s\xEDt\xE9s kihagy\xE1sa").action(async (triggerName, opts, cmd) => {
     let productIds;
-    if (opts.ids) {
+    if (opts.ids !== void 0) {
       try {
         productIds = opts.ids.split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
           const n2 = Number(s);
           if (!Number.isInteger(n2) || n2 <= 0) throw new Error(`\xC9rv\xE9nytelen ID: "${s}"`);
           return n2;
         });
+        if (!productIds.length) throw new Error("\xDCres --ids: adj meg legal\xE1bb egy azonos\xEDt\xF3t, p\xE9ld\xE1ul 12,34.");
       } catch (err) {
         die2(err, 2);
       }
@@ -3273,16 +3276,16 @@ function previewLines(batch, store) {
   ];
 }
 function resultLines(batch, store) {
-  const { total, saved = 0, refused = 0, left = 0 } = batch;
+  const { total, saved = 0, refused = 0, left: left2 = 0 } = batch;
   const id = clean(batch.operationId);
   const open = batch.items.filter((item) => item.status !== "saved");
   const waiting = open.filter((item) => item.status === "waiting").map((item) => item.productId);
   return [
-    `\xC1llapot: ${BATCH[batch.status] ?? clean(batch.status)}. Mentve: ${saved}/${total}${refused ? `, elutas\xEDtva: ${refused}` : ""}${left ? `, h\xE1travan: ${left}` : ""}`,
+    `\xC1llapot: ${BATCH[batch.status] ?? clean(batch.status)}. Mentve: ${saved}/${total}${refused ? `, elutas\xEDtva: ${refused}` : ""}${left2 ? `, h\xE1travan: ${left2}` : ""}`,
     ...open.filter((item) => item.status !== "waiting").map((item) => `  #${item.productId}  ${clean(item.title)}: ${STATUS[item.status] ?? clean(item.status)}, ${reason(item)}`),
     ...waiting.length ? [`  M\xE9g v\xE1r: ${ids(waiting)}`] : [],
     ...batch.stopped ? [STOPPED[batch.stopped.code] ?? clean(batch.stopped.message)] : [],
-    ...left && batch.status !== "expired" ? [`Folytat\xE1s (biztons\xE1gosan ism\xE9telhet\u0151, egy term\xE9ket sem ment k\xE9tszer): haszno stores texts bulk save ${store} ${id} --yes`] : [],
+    ...left2 && batch.status !== "expired" ? [`Folytat\xE1s (biztons\xE1gosan ism\xE9telhet\u0151, egy term\xE9ket sem ment k\xE9tszer): haszno stores texts bulk save ${store} ${id} --yes`] : [],
     ...saved ? [`Vissza\xE1ll\xEDt\xE1s el\u0151n\xE9zettel: haszno stores texts bulk undo ${store} ${id}`] : []
   ];
 }
@@ -4126,7 +4129,7 @@ function registerCreditsCommands(program2, opts) {
   }
   command("set", "Kreditkorl\xE1t be\xE1ll\xEDt\xE1sa. A szigor\xEDt\xE1s azonnali, az enyh\xEDt\xE9shez tulajdonosi j\xF3v\xE1hagy\xE1s kell.").argument("<credits...>", "eg\xE9sz sz\xE1m, p\xE9ld\xE1ul 20 000").option("--watch", "csak figyelmeztessen, ne \xE1ll\xEDtsa le a k\xF6lt\xE9st").option("--stop", "\xE1lljon le, ha betelt (\xFAj korl\xE1tn\xE1l ez az alap, a megl\xE9v\u0151 en\xE9lk\xFCl marad, amilyen)").action((part, amount2, o, cmd) => change2(cmd, part, amount2.join(" ").replace(/[\u00a0\u202f]/g, " "), o));
   command("remove", "Kreditkorl\xE1t t\xF6rl\xE9s\xE9nek k\xE9r\xE9se a tulajdonost\xF3l").action((part, o, cmd) => change2(cmd, part, null, o));
-  command("off", "K\xF6lt\xE9s le\xE1ll\xEDt\xE1sa nulla kredites korl\xE1ttal").action((part, o, cmd) => change2(cmd, part, "0", o));
+  command("off", "K\xF6lt\xE9s le\xE1ll\xEDt\xE1sa nulla kredites korl\xE1ttal").action((part, o, cmd) => change2(cmd, part, "0", { ...o, stop: part !== "agents" && part !== "paid" }));
 }
 
 // src/commands/watchers.ts
@@ -4510,19 +4513,19 @@ function registerPackCommands(program2, opts) {
       if (!wanted.length) return { printed: [] };
       try {
         const done = await write("haszno_labels_print", { orderIds: wanted.map((l) => l.orderId) });
-        const left = [...done.left ?? [], ...got.toPrint.slice(wanted.length).map((l) => l.orderId)];
-        if (left.length || done.failed?.length) leftOut();
-        return { ...done, ...left.length && { left } };
+        const left2 = [...done.left ?? [], ...got.toPrint.slice(wanted.length).map((l) => l.orderId)];
+        if (left2.length || done.failed?.length) leftOut();
+        return { ...done, ...left2.length && { left: left2 } };
       } catch (error) {
         const refused = error instanceof McpToolError && error.first.startsWith("{") ? JSON.parse(error.first) : void 0;
         if (!refused?.failed) throw plainError(error);
         leftOut();
         return { printed: [], failed: refused.failed, ...refused.left && { left: refused.left } };
       }
-    }, ({ file, printed = [], failed = [], left = [] }) => [
-      ...file ? [`${printed.length} c\xEDmke egy f\xE1jlban, kinyomtatottnak jel\xF6lve. Nyisd meg abban a b\xF6ng\xE9sz\u0151ben, ahol be vagy jelentkezve a Haszn\xF3ba:`, `  ${clean(file)}`, "Ugyanez a c\xEDm k\xE9s\u0151bb is megnyithat\xF3."] : [failed.length || left.length ? "Egy c\xEDmke sem ker\xFClt a f\xE1jlba, \xE9s semmi nem lett kinyomtatottnak jel\xF6lve." : "Nincs nyomtat\xE1sra v\xE1r\xF3 c\xEDmke."],
+    }, ({ file, printed = [], failed = [], left: left2 = [] }) => [
+      ...file ? [`${printed.length} c\xEDmke egy f\xE1jlban, kinyomtatottnak jel\xF6lve. Nyisd meg abban a b\xF6ng\xE9sz\u0151ben, ahol be vagy jelentkezve a Haszn\xF3ba:`, `  ${clean(file)}`, "Ugyanez a c\xEDm k\xE9s\u0151bb is megnyithat\xF3."] : [failed.length || left2.length ? "Egy c\xEDmke sem ker\xFClt a f\xE1jlba, \xE9s semmi nem lett kinyomtatottnak jel\xF6lve." : "Nincs nyomtat\xE1sra v\xE1r\xF3 c\xEDmke."],
       ...failed.length ? ["", "Kimaradt:", ...failed.map((f) => `  ${named(f)}: ${WHY2[f.reason] ?? clean(f.reason)}`)] : [],
-      ...left.length ? ["", `M\xE9g ${left.length} c\xEDmke v\xE1r. A k\xF6vetkez\u0151 f\xE1jlhoz futtasd \xFAjra ugyanezt.`] : []
+      ...left2.length ? ["", `M\xE9g ${left2.length} c\xEDmke v\xE1r. A k\xF6vetkez\u0151 f\xE1jlhoz futtasd \xFAjra ugyanezt.`] : []
     ]);
   });
   for (const [name, packed] of [["done", true], ["undo", false]]) {
@@ -4740,8 +4743,8 @@ function registerStockCommands(program2, opts) {
   const baseOf = (storeId) => `/api/shop-connections/${storeId}/stock-counts`;
   async function find(storeId, codes) {
     const query = new URLSearchParams(codes.map(({ code }) => ["code", code]));
-    const { items, left } = await get(`${baseOf(storeId)}/find?${query}`, { timeoutMs: 6e4, ...opts });
-    const later = left ?? [];
+    const { items, left: left2 } = await get(`${baseOf(storeId)}/find?${query}`, { timeoutMs: 6e4, ...opts });
+    const later = left2 ?? [];
     if (later.length >= codes.length) throw new CodedError("A bolt most t\xFAl lassan v\xE1laszol. Pr\xF3b\xE1ld \xFAjra kicsit k\xE9s\u0151bb.", "store_slow");
     const found = [];
     const out = [];
@@ -4918,9 +4921,9 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
     } finally {
       process.off("SIGINT", interrupted);
     }
-    const left = [...journal.left];
+    const left2 = [...journal.left];
     journal.close(true);
-    return left;
+    return left2;
   }
   async function check(storeId) {
     for (let call = 1; ; call++) {
@@ -4960,7 +4963,7 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
     r.inStore === null ? "\u2013" : `${r.counted > r.inStore ? "+" : ""}${whole(r.counted - r.inStore)}`
   ]));
   const reasons = (title, list2) => list2.length ? ["", title, ...list2.map((r) => `  ${clean(r.name)} (${whole(r.counted)} db): ${clean(r.reason)}`)] : [];
-  const leftLines = (left) => left.length ? ["", `KIMARADT ${left.length} k\xF3d (vonalk\xF3d csak akkor tal\xE1lhat\xF3, ha a boltban az a cikksz\xE1m):`, ...left.map(leftLine)] : [];
+  const leftLines = (left2) => left2.length ? ["", `KIMARADT ${left2.length} k\xF3d (vonalk\xF3d csak akkor tal\xE1lhat\xF3, ha a boltban az a cikksz\xE1m):`, ...left2.map(leftLine)] : [];
   const differenceLines = (s) => [
     `${s.total} t\xE9tel a lelt\xE1rban, ${s.same} egyezik a bolttal, ${s.differences.length} elt\xE9r.`,
     ...s.differences.length ? ["", ...rows3(s.differences)] : [],
@@ -5017,7 +5020,7 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
         );
       };
       const columnLines = () => fromFile?.columns ? [`A f\xE1jlb\xF3l: a k\xF3d a(z) \u201E${clean(fromFile.columns.code)}\u201D, a megsz\xE1molt darab a(z) \u201E${clean(fromFile.columns.pieces)}\u201D oszlop.`] : [];
-      let left = [];
+      let left2 = [];
       let foreign = [];
       let store = "";
       let result;
@@ -5035,22 +5038,22 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
             throw new Stopped(error, "A bolt k\xE9szlete nem v\xE1ltozott. Futtasd \xFAjra ugyanezt: a f\xE1jl sz\xE1mai nem ad\xF3dnak \xF6ssze k\xE9tszer.");
           };
           const known = await thingsOf(storeId, fromFile.counted).catch(again);
-          left = known.out;
+          left2 = known.out;
           things = known.things;
           if (o.yes && now.open) onlyFile(now.open.items, things, false);
-          left.push(...await countThings(storeId, known.things).catch(again));
-        } else if (o.scan) left = await scan(storeId, now.open);
+          left2.push(...await countThings(storeId, known.things).catch(again));
+        } else if (o.scan) left2 = await scan(storeId, now.open);
         const counting = fromFile || o.scan;
         const open = counting ? (await get(baseOf(storeId), opts)).open : now.open;
         if (!open?.items.length) {
-          if (left.length) process.exitCode = 1;
+          if (left2.length) process.exitCode = 1;
           else if (o.yes) throw new CodedError(`Nincs megkezdett lelt\xE1r, ez\xE9rt nincs mit menteni.${now.last?.savedAt ? ` Az utols\xF3 ment\xE9se: ${localTimeOf(now.last.savedAt)}.` : ""}`, "no_open_count");
           const last = now.last?.savedAt ? { savedAt: now.last.savedAt, items: now.last.items.length } : null;
-          if (json) return printJson({ open: null, last, ...left.length && { left } });
+          if (json) return printJson({ open: null, last, ...left2.length && { left: left2 } });
           return printLines([
             `${store}: nincs megkezdett lelt\xE1r.`,
             ...last ? [`Az utols\xF3t ekkor mentett\xE9k: ${localTimeOf(last.savedAt)} (${last.items} t\xE9tel).`] : [],
-            ...leftLines(left),
+            ...leftLines(left2),
             "",
             `Lelt\xE1r f\xE1jlb\xF3l: ${command} leltar.csv`,
             `Vonalk\xF3dolvas\xF3val: ${command} --scan`
@@ -5068,22 +5071,22 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
         }
         result = summary(count3);
       } catch (caught) {
-        if (left.length) say(leftLines(left).join("\n"));
+        if (left2.length) say(leftLines(left2).join("\n"));
         const { error, hint } = caught instanceof Stopped ? caught : { error: caught, hint: void 0 };
         return failCli(error, 1, { json, hint });
       }
-      if (left.length) process.exitCode = 1;
+      if (left2.length) process.exitCode = 1;
       if (!o.yes) {
         const stays = `Ezek a t\xE9telek a megkezdett lelt\xE1rban maradnak, amely a koll\xE9g\xE1iddal k\xF6z\xF6s. Ha nem kellenek, dobd el itt: ${PAGE4}`;
         const next = `${command} --yes --list-version ${count3.version}`;
-        if (json) return printJson({ dryRun: true, store: storeId, ...result, ...fromFile?.columns && { columns: fromFile.columns }, ...foreign.length && { notInFile: foreign.map(rowView) }, ...left.length && { left }, next, discard: PAGE4 });
+        if (json) return printJson({ dryRun: true, store: storeId, ...result, ...fromFile?.columns && { columns: fromFile.columns }, ...foreign.length && { notInFile: foreign.map(rowView) }, ...left2.length && { left: left2 }, next, discard: PAGE4 });
         const old = writtenAt && Date.now() - writtenAt.getTime() > 36e5;
         return printLines([
           `${store}: EL\u0150N\xC9ZET, a bolt k\xE9szlete nem v\xE1ltozott.`,
           ...columnLines(),
           "",
           ...differenceLines(result),
-          ...leftLines(left),
+          ...leftLines(left2),
           ...fromFile?.repeated.length ? ["", `T\xF6bbsz\xF6r szerepelt a f\xE1jlban, \xF6sszeadtuk: ${fromFile.repeated.map(clean).join(", ")}`] : [],
           ...fromFile ? ["", `A f\xE1jl sz\xE1mait mostaninak vessz\xFCk${old ? `, pedig a f\xE1jl r\xE9gebbi: ${localDateTime(writtenAt)}` : ""}. Ami a sz\xE1mol\xE1s \xF3ta fogyott vagy \xE9rkezett, az nincs benn\xFCk.`] : [],
           ...foreign.length ? ["", `FIGYELEM: ${foreign.length} t\xE9tel nem ebb\u0151l a f\xE1jlb\xF3l val\xF3, a megkezdett lelt\xE1rban volt, \xE9s a ment\xE9s ezt is be\xEDrja: ${names2(foreign)}`] : [],
@@ -5104,11 +5107,11 @@ F\xE9lbeszak\xEDtva. ${n2 ? `${n2} beolvas\xE1s m\xE9g nem \xE9rt fel, de ezen a
       const refused = [...of("failed"), ...of("changed")].map(rowView);
       const finished = count3.status === "saved";
       if (!finished || refused.length) process.exitCode = 1;
-      if (json) return printJson({ store: storeId, countId: count3.id, status: count3.status, ...fromFile?.columns && { columns: fromFile.columns }, finished, saved, unchanged, waiting, refused, ...left.length && { left }, ...count3.stopped && { stopped: count3.stopped } });
+      if (json) return printJson({ store: storeId, countId: count3.id, status: count3.status, ...fromFile?.columns && { columns: fromFile.columns }, finished, saved, unchanged, waiting, refused, ...left2.length && { left: left2 }, ...count3.stopped && { stopped: count3.stopped } });
       printLines([
         `${finished ? "K\xE9sz, a lelt\xE1r lez\xE1rult." : "A ment\xE9s nem fejez\u0151d\xF6tt be."} Be\xEDrva a boltba: ${saved}, m\xE1r eddig is egyezett: ${unchanged}${waiting ? `, m\xE9g h\xE1travan: ${waiting}` : ""}.`,
         ...reasons("Ezek nem ker\xFCltek be:", refused),
-        ...leftLines(left),
+        ...leftLines(left2),
         ...finished ? [`Visszavon\xE1s 24 \xF3r\xE1ig: ${PAGE4}`] : [...count3.stopped ? [clean(count3.stopped.message)] : [], `Folytat\xE1s: ${command}${count3.approved === false ? "" : " --yes"}`]
       ]);
     };
@@ -5935,6 +5938,7 @@ function createShopClient(opts) {
           priceGross: existing.priceGross,
           negotiable: existing.negotiable,
           condition: existing.condition,
+          ...existing.defects ? { defects: existing.defects } : {},
           county: existing.county,
           city: existing.city,
           images: existing.images,
@@ -5945,7 +5949,8 @@ function createShopClient(opts) {
           showPhone: existing.showPhone,
           resellable: existing.resellable,
           partnerCommissionPct: existing.partnerCommissionPct,
-          ...partial
+          ...partial,
+          ...partial.attrs ? { attrs: { ...existing.attrs, ...partial.attrs } } : {}
         };
         return put(`/api/v1/shop/ads/${id}`, merged, o);
       },
@@ -6718,6 +6723,7 @@ Token elmentve: ${configPath} (lej\xE1r: ${key.expiresAt.slice(0, 10)})
         }
         return;
       }
+      if (opts.readOnly) failCli("A --read-only csak b\xF6ng\xE9sz\u0151s bejelentkez\xE9ssel m\u0171k\xF6dik (jelsz\xF3val \xE9s termin\xE1l n\xE9lk\xFCl nem). Olvas\xE1si tokent a Haszno API-kulcsok oldal\xE1n is k\xE9sz\xEDthetsz.", 2, { json: getJsonFlag(cmd), code: "invalid_option" });
       const result = await signIn({ apiUrl, label: opts.label }, { configPath, httpOpts });
       process.stdout.write(
         `Bejelentkezve: ${result.user.name} <${result.user.email}>${result.user.shopName ? ` (${result.user.shopName})` : ""}
@@ -6738,7 +6744,7 @@ Token elmentve: ${configPath}
       const apiUrl = existing["apiUrl"] ?? "https://haszno.com";
       try {
         const revokeOpts = { ...httpOpts, baseUrl: apiUrl, apiKey: apiKey2 };
-        const { post: httpPost } = await import("./http-H63O7C6D.js");
+        const { post: httpPost } = await import("./http-36PDLIUL.js");
         await httpPost("/api/v1/auth/tokens/revoke-current", {}, revokeOpts);
         process.stdout.write("Token visszavonva a szerveren.\n");
       } catch {
@@ -6842,12 +6848,12 @@ Token elmentve: ${configPath}
   });
   account.command("whoami").description("Azonos\xEDt\xE1s \xF6sszefoglal\xF3ja \u2014 bolt-tokennel /api/v1/auth/me-t h\xEDv, egy\xE9b hiteles\xEDt\xE9sn\xE9l az API be\xE1ll\xEDt\xE1sait k\xE9ri le").action(async (_opts, cmd) => {
     const { resolveConnection: resolveConnection2 } = await import("./config-KOJYI67Y.js");
-    const { isShopToken: isShopToken2 } = await import("./http-H63O7C6D.js");
+    const { isShopToken: isShopToken2 } = await import("./http-36PDLIUL.js");
     const conn = resolveConnection2(httpOpts, process.env, httpOpts.readConfig);
     const isShop = isShopToken2(conn.apiKey);
     try {
       if (isShop) {
-        const { get: httpGet } = await import("./http-H63O7C6D.js");
+        const { get: httpGet } = await import("./http-36PDLIUL.js");
         const me = await httpGet("/api/v1/auth/me", httpOpts);
         if (getJsonFlag(cmd)) {
           printJson4(me);
@@ -7025,7 +7031,7 @@ Token elmentve: ${configPath}
   });
   account.command("me").description("Azonos\xEDt\xE1si adatok lek\xE9r\xE9se a szerverr\u0151l (GET /api/v1/auth/me) \u2014 bolt-token \xE9s egy\xE9b hiteles\xEDt\xE9si m\xF3dokkal egyar\xE1nt m\u0171k\xF6dik").action(async (_opts, cmd) => {
     try {
-      const { get: httpGet } = await import("./http-H63O7C6D.js");
+      const { get: httpGet } = await import("./http-36PDLIUL.js");
       const me = await httpGet("/api/v1/auth/me", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(me);
@@ -7227,7 +7233,7 @@ ${fix.detail ? `${fix.detail}
       if (isShopToken(resolveConnection(httpOpts, process.env, httpOpts.readConfig ?? (() => readConfigFile(configPath))).apiKey)) {
         throw new ShopTokenNotSupportedError("tokens list");
       }
-      const { get: httpGet } = await import("./http-H63O7C6D.js");
+      const { get: httpGet } = await import("./http-36PDLIUL.js");
       const items = await httpGet("/api/v1/auth/tokens", httpOpts);
       if (getJsonFlag(cmd)) {
         printJson4(items);
@@ -7270,7 +7276,7 @@ ${fix.detail ? `${fix.detail}
       return;
     }
     try {
-      const { del: httpDel } = await import("./http-H63O7C6D.js");
+      const { del: httpDel } = await import("./http-36PDLIUL.js");
       const result = await httpDel(`/api/v1/auth/tokens/${id}`, httpOpts);
       if (getJsonFlag(cmd)) printJson4(result);
       else process.stdout.write(`Token #${id} visszavonva.
@@ -11788,8 +11794,8 @@ function registerSzamlazzhuCommands(program2, opts) {
     const { number: number2, partner, date, gross, currency, paid: paid2 } = item;
     const amount2 = body.payments[0].amount;
     const unclearSum = (paid2?.recorded ?? []).reduce((sum, p) => sum + (p.unclear ? p.amount : 0), 0);
-    const left = o.replace ? gross : paid2?.receivable ?? null;
-    const tooMuch = !o.allowOverpay && left !== null && amount2 > 0 && amount2 > left - unclearSum + 5e-3;
+    const left2 = o.replace ? gross : paid2?.receivable ?? null;
+    const tooMuch = !o.allowOverpay && left2 !== null && amount2 > 0 && amount2 > left2 - unclearSum + 5e-3;
     preview(cmd, { action: "feed-payments", invoice: { id, number: number2, partner, date, gross, currency }, paid: paid2 ?? null, ...body, ...tooMuch && { willBeRefused: "szamlazzhu_overpaid" } }, [
       `Befizet\xE9s: ${money2(amount2, currency)}, ${clean(o.method)}, ${clean(o.date)}`,
       `Bej\xF6v\u0151 sz\xE1mla: ${clean(number2)}, ${clean(partner) || "ismeretlen kibocs\xE1t\xF3"}, ${money2(gross, currency)}`,
@@ -14119,9 +14125,9 @@ function registerDeployCommands(program2, opts, deps = realDeps) {
     const end = deps.now() + limitMs;
     let lost2 = 0;
     for (; ; ) {
-      const left = end - deps.now();
-      if (left <= 0) return void 0;
-      await deps.sleep(Math.min(POLL_MS, left));
+      const left2 = end - deps.now();
+      if (left2 <= 0) return void 0;
+      await deps.sleep(Math.min(POLL_MS, left2));
       try {
         const now = await detail(app.on, app.connectionId, id, 40);
         if (ENDED.has(now.state)) return now;
@@ -17326,6 +17332,77 @@ function registerMailerCommands(program2, opts) {
 
 // src/commands/data.ts
 import { randomUUID as randomUUID8 } from "crypto";
+
+// src/commands/data-shop-report.ts
+var TOOL = "haszno_market_shop_report";
+var SECTIONS = {
+  prices: "\xC1rak a piachoz k\xE9pest",
+  habits: "\xC1raz\xE1si szok\xE1s",
+  sales: "Akci\xF3k",
+  openings: "Hol nyerhet most",
+  rivals: "Val\xF3di versenyt\xE1rsak",
+  range: "K\xEDn\xE1lat",
+  delivery: "Sz\xE1ll\xEDt\xE1s",
+  returns: "Visszak\xFCld\xE9s",
+  ratings: "\xC9rt\xE9kel\xE9sek",
+  mentions: "Eml\xEDt\xE9sek",
+  traffic: "Forgalom (becsl\xE9s)",
+  technology: "Platform \xE9s eszk\xF6z\xF6k"
+};
+var nameOf = (section) => SECTIONS[section] ?? clean(section);
+var left = ({ free_left_today: free, balance }) => [free === void 0 ? "" : `ma m\xE9g ingyenes: ${free}`, balance === void 0 ? "" : `egyenleg: ${balance}`].filter(Boolean).join(", ");
+function estimateLines(e, command) {
+  const have = left(e);
+  return [
+    `${clean(e.domain)}: a piaci k\xE9p \xE1ra`,
+    "",
+    ...table(["r\xE9sz", "kredit"], Object.entries(e.sections).map(([section, { credits }]) => [nameOf(section), String(credits)])),
+    "",
+    `Legfeljebb ${e.credits_at_most} kredit${have && ` (${have})`}. M\xE9g semmit nem vontunk le.`,
+    `Lek\xE9r\xE9s: ${command}`
+  ];
+}
+function reportLines(r, format) {
+  const lines2 = [`${clean(r.domain)} a piacon`];
+  for (const [section, { data, source }] of Object.entries(r.sections)) {
+    if (data !== null && data !== void 0) lines2.push("", `== ${nameOf(section)} ==`, format(data), ...source ? [`Forr\xE1s: ${clean(source)}`] : []);
+  }
+  const missing = (r.missing ?? []).filter((section) => !r.stopped?.not_asked?.includes(section));
+  if (missing.length) lines2.push("", `Err\u0151l nincs adatunk: ${missing.map(nameOf).join(", ")}`);
+  if (r.stopped) {
+    lines2.push("", `F\xE9lbemaradt: ${clean(r.stopped.error ?? r.stopped.code)}`);
+    if (r.stopped.not_asked?.length) lines2.push(`Nem k\xE9rt\xFCk le: ${r.stopped.not_asked.map(nameOf).join(", ")}`);
+    if (r.stopped.help_url) lines2.push(clean(r.stopped.help_url));
+  }
+  if (r.credits) {
+    const have = left(r.credits);
+    lines2.push("", `Levont kredit: ${r.credits.charged ?? "ismeretlen"}${have && ` (${have})`}`);
+  }
+  return lines2;
+}
+function registerShopReport(group, opts, format) {
+  group.command("shop-report").argument("<domain>").description("Egy webshop a piacon egyben: \xE1rak, akci\xF3k, versenyt\xE1rsak, k\xEDn\xE1lat, sz\xE1ll\xEDt\xE1s, \xE9rt\xE9kel\xE9sek, forgalom (--yes n\xE9lk\xFCl csak az \xE1r\xE1t \xEDrja ki)").option("--sections <lista>", `csak ezek a r\xE9szek, vessz\u0151vel: ${Object.keys(SECTIONS).join(", ")}`).option("--yes", "lek\xE9ri, \xE9s levonja a krediteket").action(async (typed, options2, cmd) => {
+    const json = wantsJson(cmd);
+    if (cmd.optsWithGlobals().csv) failCli("A shop-report t\xF6bb list\xE1b\xF3l \xE1ll, CSV-ben nem k\xE9rhet\u0151.", 2, { json, code: "invalid_option" });
+    const domain = typed.trim();
+    if (!domain) failCli("Adj meg egy domaint, p\xE9ld\xE1ul: pelda.hu", 2, { json, code: "invalid_option" });
+    const sections = options2.sections === void 0 ? void 0 : [...new Set(options2.sections.split(",").map((s) => s.trim()).filter(Boolean))];
+    const wrong = sections?.filter((s) => !Object.hasOwn(SECTIONS, s)) ?? [];
+    if (wrong.length || sections?.length === 0) {
+      failCli(`Ismeretlen r\xE9sz: ${wrong.join(", ") || "(\xFCres)"}. V\xE1laszthat\xF3: ${Object.keys(SECTIONS).join(", ")}`, 2, { json, code: "invalid_option" });
+    }
+    const args = { domain, ...sections && { sections } };
+    if (!options2.yes) {
+      const command = `haszno data shop-report ${domain}${sections ? ` --sections ${sections.join(",")}` : ""} --yes`;
+      return answer(cmd, opts, () => mcpJson(TOOL, { ...args, estimate: true }, opts, "read"), (e) => estimateLines(e, command));
+    }
+    return answer(cmd, opts, () => mcpJson(TOOL, args, opts).catch((error) => {
+      throw writeError(notOffered(error));
+    }), (r) => reportLines(r, format));
+  });
+}
+
+// src/commands/data.ts
 function barcodes(values, max, json) {
   const list2 = values.flatMap((v) => v.split(/[\s,;]+/)).filter(Boolean);
   if (!list2.length || list2.length > max) {
@@ -17591,9 +17668,9 @@ function registerTaskCommands(data, httpOpts) {
     let status = task.status;
     let pause = running(status) ? 2e3 : 0;
     for (; ; ) {
-      const left = deadline - Date.now();
-      if (left <= 0) break;
-      await sleep3(Math.min(pause, left));
+      const left2 = deadline - Date.now();
+      if (left2 <= 0) break;
+      await sleep3(Math.min(pause, left2));
       pause = Math.min(pause * 2 || 2e3, 1e4);
       let answer2;
       try {
@@ -17650,6 +17727,7 @@ function registerDataCommands(program2, httpOpts, stdin = readStdin2) {
       await show2(outputOf(cmd), () => get(`/api/data/v1${def.path}${suffix}`, send2), void 0, def.blocks);
     });
   }
+  registerShopReport(group, httpOpts, (data) => formatData(data));
   registerWatchCommands(group, httpOpts);
   registerTaskCommands(group, httpOpts);
 }

@@ -101,7 +101,7 @@ describe('haszno credits', () => {
 
   it('says whether the limit stops only when asked to', async () => {
     expect((await run(['limit', 'set', 'blue', '5', '--stop'], saved())).calls[0].body.stop).toBe(true)
-    expect((await run(['limit', 'off', 'blue'], saved())).calls[0].body).toEqual({ part: 'blue', userId: null, period: 'month', credits: 0 })
+    expect((await run(['limit', 'off', 'blue'], saved())).calls[0].body).toEqual({ part: 'blue', userId: null, period: 'month', credits: 0, stop: true })
     expect(await run(['limit', 'set', 'blue', '5', '--stop', '--watch'])).toMatchObject({ calls: [], exit: 2 })
   })
 

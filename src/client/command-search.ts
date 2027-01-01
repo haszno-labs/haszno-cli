@@ -70,6 +70,7 @@ export const WORDS: Record<string, string> = {
   'google topic': 'honlap weboldal temaja temakor vezetok verseny lathatosag helyezes topic visibility leaders',
   'google guide': 'google helyezes kereso seo ranking',
   'data competitors': 'versenytars versenytarsak konkurencia konkurens rival competitor',
+  'data shop-report': 'boltelemzes elemzes webshop versenytars piaci kep hol all a piacon arak akcio kinalat shop report analysis',
   'data offers': 'versenytars konkurencia piaci ar arak osszehasonlitas market price',
   'data keyword': 'kulcsszo kereses keresett mennyien volumen keyword volume',
   report: 'napi jelentes osszefoglalo daily summary',

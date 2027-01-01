@@ -100,6 +100,7 @@ export interface ShopAd {
 
 /** Seller's own ad — richer than the public AdSummary */
 export interface ShopMyAd extends ShopAd {
+  defects?: string | null
   contactEmail: string
   resellable: boolean
   partnerCommissionPct: number
@@ -717,6 +718,7 @@ export function createShopClient(opts: HttpOptions): ShopHasznoClient {
           priceGross: existing.priceGross,
           negotiable: existing.negotiable,
           condition: existing.condition as ShopAdPostBody['condition'],
+          ...(existing.defects ? { defects: existing.defects } : {}),
           county: existing.county,
           city: existing.city,
           images: existing.images,
@@ -728,6 +730,7 @@ export function createShopClient(opts: HttpOptions): ShopHasznoClient {
           resellable: existing.resellable,
           partnerCommissionPct: existing.partnerCommissionPct,
           ...partial,
+          ...(partial.attrs ? { attrs: { ...existing.attrs, ...partial.attrs } } : {}),
         }
         return put(`/api/v1/shop/ads/${id}`, merged, o)
       },

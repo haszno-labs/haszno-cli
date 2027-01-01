@@ -92,6 +92,7 @@ haszno data offers 5901234123457                   # minden bolt ajánlata és s
 haszno data offers-bulk 5901234123457 4006381333931 # 1–100 vonalkód, megtalált termékenként 1 kredit
 cat eans.txt | haszno data offers-bulk -           # ugyanez, vonalkódok a stdin-ről
 haszno data price-gaps --sort percent --limit 20   # legnagyobb árkülönbségek (--group products|tyres)
+haszno data shop-report peldabolt.hu               # egy webshop a piacon: előbb az ára, --yes kéri le
 haszno data usage                                  # kreditfelhasználás (ingyenes)
 haszno data offers 5901234123457 --csv > arak.csv  # a fő lista CSV-ben; a forrás és a költség a stderr-re
 

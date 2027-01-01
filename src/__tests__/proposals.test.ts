@@ -285,6 +285,12 @@ describe('proposals approve', () => {
     expect(client.proposals.approve).toHaveBeenCalledWith({ ids: [1, 2] })
   })
 
+  it.each(['', ' ', ','])('refuses an empty --ids %j instead of approving everything', async (ids) => {
+    const { exitCode } = await run(client, ['proposals', 'approve', '--ids', ids, '--yes'])
+    expect(exitCode).toBe(2)
+    expect(client.proposals.approve).not.toHaveBeenCalled()
+  })
+
   it('prints JSON result in --json mode', async () => {
     client.proposals.approve.mockResolvedValue({ batchId: 'b-3', applied: 1 })
     const { stdout } = await run(client, ['proposals', 'approve', '--yes'], true)

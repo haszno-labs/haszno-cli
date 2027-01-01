@@ -12,6 +12,7 @@
  *   haszno data offers <ean|url>
  *   haszno data offers-bulk <ean...|->
  *   haszno data price-gaps
+ *   haszno data shop-report <domain>
  *   haszno data usage
  *   haszno data watch list|events|add|remove|settings
  *   haszno data check <url>
@@ -25,6 +26,7 @@ import { failCli } from '../client/cli-error.js'
 import { HasznoApiError } from '../client/error.js'
 import { del, get, post, put, type HttpOptions } from '../client/http.js'
 import { localDateTime } from '../client/time.js'
+import { registerShopReport } from './data-shop-report.js'
 
 type Option = 'limit' | 'country' | 'days' | 'offset' | 'city' | 'category' | 'sort' | 'group'
 interface DataCommand {
@@ -421,6 +423,7 @@ export function registerDataCommands(program: Command, httpOpts: HttpOptions, st
       await show(outputOf(cmd), () => get<DataAnswer>(`/api/data/v1${def.path}${suffix}`, send), undefined, def.blocks)
     })
   }
+  registerShopReport(group, httpOpts, (data) => formatData(data))
   registerWatchCommands(group, httpOpts)
   registerTaskCommands(group, httpOpts)
 }

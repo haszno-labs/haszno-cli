@@ -182,5 +182,5 @@ export function registerCreditsCommands(program: Command, opts: HttpOptions): vo
   command('remove', 'Kreditkorlát törlésének kérése a tulajdonostól')
     .action((part: string, o: Options, cmd: Command) => change(cmd, part, null, o))
   command('off', 'Költés leállítása nulla kredites korláttal')
-    .action((part: string, o: Options, cmd: Command) => change(cmd, part, '0', o))
+    .action((part: string, o: Options, cmd: Command) => change(cmd, part, '0', { ...o, stop: part !== 'agents' && part !== 'paid' }))
 }

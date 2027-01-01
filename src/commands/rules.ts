@@ -569,7 +569,7 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
     .option('--yes', 'Megerősítés kihagyása')
     .action(async (triggerName: string, opts: { ids?: string; yes?: boolean }, cmd: Command) => {
       let productIds: number[] | undefined
-      if (opts.ids) {
+      if (opts.ids !== undefined) {
         try {
           productIds = opts.ids
             .split(',')
@@ -580,6 +580,8 @@ export function registerRulesCommands(program: Command, client: HasznoClient): v
               if (!Number.isInteger(n) || n <= 0) throw new Error(`Érvénytelen ID: "${s}"`)
               return n
             })
+          // An unset shell variable (--ids "$IDS") must never widen the call to every product.
+          if (!productIds.length) throw new Error('Üres --ids: adj meg legalább egy azonosítót, például 12,34.')
         } catch (err) {
           die(err, 2)
         }
