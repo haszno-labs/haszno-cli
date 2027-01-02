@@ -77,8 +77,11 @@ const TEL = /(?:^tel|[_ -]tel|[a-z]Tel|(?:^|[_ -])TEL)(?:$|[A-Z_ -]|no$|num)/
 /** What these hold tells where and to whom something goes; a small number (a fee, an id) and a yes or no do not. */
 const PERSON = /^(?:billing|shipping|delivery|recipient|invoice|contact|addressee)(?:[_ -]?(?:to|info|data|details|contact|party))?$/i
 
-/** A bare number as long as a telephone number, unless the field is an id or a time. */
-const isLongNumber = (key: string, item: unknown) => typeof item === 'number' && item >= 1e8 && item < 1e15 && !/id$|number$|at$|time|date/i.test(key)
+/** A bare number as long as a telephone number, unless the field is an id, a time or an amount. */
+const isLongNumber = (key: string, item: unknown) => typeof item === 'number' && item >= 1e8 && item < 1e15 && !/id$|number$|at$|time|date|gross|net|total|sum|amount|price|cost|value|revenue|spent|paid|fee|count/i.test(key)
+
+/** An order, article or parcel number may be as long as a telephone number: in its own field it stays. */
+const isIdentifier = (key: string, item: unknown) => typeof item === 'string' && /id$|number$|^(?:sku|ean|gtin|barcode)$/i.test(key) && /^#?[\w-]+$/.test(item)
 
 const isPerson = (key: string, item: unknown) => PERSON.test(key) && !!item && typeof item !== 'boolean' && !(typeof item === 'number' && item < 1e6)
 
@@ -88,7 +91,7 @@ export function visible(value: unknown, contact = false, sanitize = true): unkno
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value)
       .filter(([key, item]) => contact || !(TEL.test(key) || isPerson(key, item) || isLongNumber(key, item) || /e[-_ ]?mail|phone|mobile|telefon|whatsapp|viber|^tel(?:$|[_ -]|no$|num)|address|street|postal|postcode|zip(?:$|[_ -]?code)|line[_ -]?\d|(?:customer|contact|buyer|first|last|full|billing|shipping|delivery|recipient)[_ -]?(?:name|city)/i.test(key)))
-      .map(([key, item]) => [String(visible(key, contact, sanitize)), visible(item, contact, sanitize)]))
+      .map(([key, item]) => [String(visible(key, contact, sanitize)), isIdentifier(key, item) ? item : visible(item, contact, sanitize)]))
   }
   if (typeof value !== 'string') return value
   const text = sanitize ? clean(value) : value

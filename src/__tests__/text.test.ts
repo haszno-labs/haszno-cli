@@ -22,7 +22,11 @@ it('hides telephone numbers however they are written, and leaves dates and price
   expect(visible({ customerTel: 36301234567, billingZip: '1234', line1: 'Fő utca 1', billing: { name: 'Anna' }, shipping: 990, hotel: 'x', HOTEL: 'y' })).toEqual({ shipping: 990, hotel: 'x', HOTEL: 'y' })
   expect(visible({ contact: 36301234567, shippingLine1: 'Fő utca 1', recipient: 'Anna, Budapest', invoice: true })).toEqual({ invoice: true })
   // What the hosted tools send, and a number under a name nobody thought of.
-  expect(visible({ customerEmail: 'a@b', customerName: 'Anna', contactName: 'Anna', call: 36301234567, orderCount: 2, externalId: 7412589630123, totalSpentGross: 1200000 }))
-    .toEqual({ orderCount: 2, externalId: 7412589630123, totalSpentGross: 1200000 })
+  expect(visible({ customerEmail: 'a@b', customerName: 'Anna', contactName: 'Anna', call: 36301234567, orderCount: 2, externalId: 7412589630123, totalSpentGross: 125000000 }))
+    .toEqual({ orderCount: 2, externalId: 7412589630123, totalSpentGross: 125000000 })
+  // An identifier stays in its own field, but not a contact detail written into one.
+  const order = { externalId: '123456789012', sku: '5991234567890', trackingNumber: '1234-5678-9012', totalGross: 120000000 }
+  expect(visible(order)).toEqual(order)
+  expect(visible({ externalId: 'a@b.hu', number: '+36 30 123 4567', phoneNumber: '36301234567' })).toEqual({ externalId: '***', number: '***' })
   expect(visible('12345678-1234-4234-8234-123456789012@example.com', false, false)).toBe('***')
 })

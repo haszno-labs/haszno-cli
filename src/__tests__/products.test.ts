@@ -848,10 +848,11 @@ describe('CSV prices', () => {
   })
 
   it('reports the floor refusal by line and stops all writes', async () => {
-    call.mockResolvedValueOnce(['{"preview":true}']).mockRejectedValueOnce(new Error('árpadló'))
+    call.mockResolvedValueOnce(['{"preview":true}']).mockRejectedValueOnce(new Error('árpadló, kérdezd: anna@example.com, +36 30 123 4567'))
     await importPrices(client, file, { yes: true, json: true })
     expect(call.mock.calls.map(c => c[1].confirm)).toEqual([false, false])
     expect(vi.mocked(console.log).mock.calls[0]![0]).toMatch(/3. sor.*árpadló/)
+    expect(vi.mocked(console.log).mock.calls[0]![0]).not.toMatch(/anna|4567/)
     expect(process.exitCode).toBe(1)
   })
 })

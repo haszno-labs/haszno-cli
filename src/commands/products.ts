@@ -20,7 +20,7 @@ import { parseCsv, printCsv } from '../client/csv.js'
 import type { HttpOptions } from '../client/http.js'
 import { listMcpTools, type McpTool } from '../client/mcp.js'
 import { mcpJson, writeError } from '../client/mcp-json.js'
-import { clean, terminalJson } from '../client/text.js'
+import { clean, terminalJson, visible } from '../client/text.js'
 import { parseWhole, wholeFlag } from '../client/numbers.js'
 import { declined, failCli, redactSecrets, writeCliError } from '../client/cli-error.js'
 import readline from 'node:readline'
@@ -584,7 +584,7 @@ export async function importPrices(client: HasznoClient, text: string,
           else if (!json) console.log(`${line}. sor (#${id}): ${prices.get(id)} → ${priceGross} Ft`)
         } catch (error) {
           const reason = confirm ? writeError(error) : error
-          errors.push(`${line}. sor (#${id}): ${redactSecrets(clean(String(reason)))}`)
+          errors.push(`${line}. sor (#${id}): ${visible(redactSecrets(String(reason)))}`)
           if (confirm) break
         }
       }
