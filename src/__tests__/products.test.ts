@@ -4,9 +4,14 @@
  * All tests use a mocked HasznoClient — no network required.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import * as mcp from '../client/mcp.js'
 import { Command } from 'commander'
 import {
   cmdList,
+  importPrices,
   cmdShow,
   cmdUpdate,
   cmdListing,
@@ -220,6 +225,17 @@ describe('cmdList', () => {
 
 describe('cmdShow', () => {
   afterEach(() => { process.exitCode = 0 })
+
+  it('keeps terminal controls out of product details and CSV', async () => {
+    const client = mkClient()
+    vi.mocked(client.products.list).mockResolvedValue([mkProduct({ name: '\x1b[31mA\x9b' })])
+    const cap = captureConsole()
+    try {
+      await cmdShow(client, 1, {})
+      await cmdList(client, { csv: true })
+      expect(cap.lines.join('')).not.toMatch(/[\x1b\x9b]/)
+    } finally { cap.restore() }
+  })
 
   it('prints product detail for a known ID', async () => {
     const client = mkClient()
@@ -689,5 +705,177 @@ describe('cmdImpact', () => {
     } finally {
       cap.restore()
     }
+  })
+})
+
+describe('CSV prices', () => {
+  const products = [mkProduct({ name: '=a;"b"\nc' }), mkProduct({ id: 2 })]
+  const client = mkClient({ products: { list: async () => products } })
+  const call = vi.fn<typeof mcp.callMcpBlocks>()
+  const exitCode = process.exitCode
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(mcp, 'listMcpTools').mockResolvedValue([{
+      name: 'haszno_catalog_bulk_edit_products',
+      inputSchema: { properties: { confirm: {}, productIds: { type: 'array' }, priceGross: {} } },
+    }])
+    vi.spyOn(mcp, 'callMcpBlocks').mockImplementation(call.mockReset())
+  })
+  afterEach(() => {
+    process.exitCode = exitCode
+    vi.restoreAllMocks()
+  })
+
+  it('reimports the export without even requesting a preview', async () => {
+    await cmdList(client, { csv: true })
+    await importPrices(client, vi.mocked(console.log).mock.calls[0]![0], { yes: true })
+    expect(mcp.listMcpTools).not.toHaveBeenCalled()
+  })
+
+  it.each(['1;10\n01;11', '9;10', '1;2,345', '1;80000000000000.01', '1;80000000000000.13', '1;'])('rejects invalid rows %s', async row => {
+    await expect(importPrices(client, 'id;priceGross\n' + row, { yes: true })).rejects.toThrow('sor')
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('only previews by default and sends decimal prices', async () => {
+    call.mockResolvedValue(['{"preview":true}'])
+    await importPrices(client, '\uFEFFid,priceGross\n1,"2000,50"', {})
+    expect(call.mock.calls.map(c => c[1])).toEqual([{ productIds: [1], priceGross: 2000.5, confirm: false }])
+  })
+
+  const file = 'id;priceGross\n1;10,50\n2;12'
+  it('rejects conflicting shop selections before opening the file', async () => {
+    const program = new Command().option('--api-url <url>')
+    registerProductsCommands(program, client, { baseUrl: 'first' })
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+    await expect(program.parseAsync(['--api-url', 'first', '--api-url', 'second', 'products', 'import-prices', 'missing', '--yes'],
+      { from: 'user' })).rejects.toThrow('exit')
+    expect(exit).toHaveBeenCalledWith(2)
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('stays with the shop it began with when the login changes meanwhile', async () => {
+    for (const name of ['HASZNO_API_TOKEN', 'HASZNO_API_KEY', 'ARFUTAR_API_KEY', 'HASZNO_API_URL']) vi.stubEnv(name, '')
+    const dir = mkdtempSync(join(tmpdir(), 'haszno-'))
+    const path = join(dir, 'prices.csv')
+    writeFileSync(path, 'id;priceGross\n1;10')
+    let shop = 0
+    const readConfig = () => ({ apiKey: `haszno_shop_${++shop}` })
+    const keys: unknown[] = []
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_, init) => {
+      keys.push(new Headers(init?.headers).get('Authorization'))
+      return Response.json([mkProduct()])
+    })
+    call.mockImplementation(async (_, args) => [args.confirm ? '{"ok":true}' : '{"preview":true}'])
+    try {
+      const program = new Command()
+      registerProductsCommands(program, client, { fetch, readConfig })
+      await program.parseAsync(['products', 'import-prices', path, '--yes'], { from: 'user' })
+      expect(keys).toEqual(['Bearer haszno_shop_1'])
+      expect(call.mock.calls.map(c => c[2]?.apiKey)).toEqual(['haszno_shop_1', 'haszno_shop_1'])
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(dir, { recursive: true })
+    }
+  })
+
+  it('names nobody when the product list or the tool list is refused', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'haszno-'))
+    const path = join(dir, 'prices.csv')
+    writeFileSync(path, 'id;priceGross\n1;10')
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+    const said = 'Kérdezd: anna@example.com, +36 30 123 4567'
+    vi.mocked(mcp.listMcpTools).mockRejectedValueOnce(new Error(said))
+    try {
+      for (const answer of [() => Response.json({ error: said }, { status: 400 }), () => Response.json([mkProduct()])]) {
+        const program = new Command()
+        registerProductsCommands(program, client, { apiKey: 'k', fetch: async () => answer(), readConfig: () => ({ apiKey: 'k' }) })
+        // The same key on both sides, as the program's own start gives it.
+        program.setOptionValue('apiKey', 'k')
+        await expect(program.parseAsync(['products', 'import-prices', path], { from: 'user' })).rejects.toThrow('exit')
+      }
+      expect(write).toHaveBeenCalledTimes(2)
+      for (const [line] of write.mock.calls) expect(line).toMatch(/Kérdezd: \*\*\*,? \*\*\*/)
+    } finally {
+      rmSync(dir, { recursive: true })
+    }
+  })
+
+  it('does not begin signed out, when a login meanwhile would choose the shop', async () => {
+    for (const name of ['HASZNO_API_TOKEN', 'HASZNO_API_KEY', 'ARFUTAR_API_KEY', 'HASZNO_BASIC', 'ARFUTAR_BASIC']) vi.stubEnv(name, '')
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+    const program = new Command()
+    registerProductsCommands(program, client, { readConfig: () => ({}) })
+    await expect(program.parseAsync(['products', 'import-prices', 'missing', '--yes'], { from: 'user' })).rejects.toThrow('exit')
+    vi.unstubAllEnvs()
+    expect(exit).toHaveBeenCalledWith(1)
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('does not take the token of a later login when it began with a user name', async () => {
+    await importPrices(client, 'id;priceGross\n1;10', { yes: true, json: true, basicAuth: 'a:b' })
+    for (const [, , opts] of call.mock.calls) expect(opts?.basicAuth).toBe('a:b')
+    expect(call).toHaveBeenCalled()
+  })
+
+  it('does not call a write saved that changed no product', async () => {
+    call.mockResolvedValueOnce(['{"preview":true}']).mockResolvedValue(['{"ok":true,"updated":0}'])
+    await importPrices(client, 'id;priceGross\n1;10', { yes: true, json: true })
+    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0]).saved).toEqual([])
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('refuses guessed aliases before preview', async () => {
+    vi.mocked(mcp.listMcpTools).mockResolvedValue([{ name: 'haszno_catalog_bulk_edit_products',
+      inputSchema: { properties: { confirm: {}, ids: {}, priceGross: {} } } }])
+    await expect(importPrices(client, file, { yes: true })).rejects.toThrow()
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('checks every row before applying', async () => {
+    call.mockImplementation(async (_, args) => [args.confirm ? '{"ok":true}' : '{"dryRun":true}'])
+    await importPrices(client, file, { yes: true, json: true })
+    expect(call.mock.calls.map(c => c[1])).toEqual([false, true].flatMap(confirm => [
+      { productIds: [1], priceGross: 10.5, confirm }, { productIds: [2], priceGross: 12, confirm },
+    ]))
+    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0]).saved).toEqual([1, 2])
+  })
+
+  it('tells apart what still waits for an approval', async () => {
+    call.mockImplementation(async (_, args) => [args.confirm ? '{"ok":true,"pending":true,"actionId":42}' : '{"preview":true}'])
+    await importPrices(client, file, { yes: true, json: true })
+    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0])).toMatchObject({ saved: [], pending: [1, 2], errors: [] })
+  })
+
+  it('takes back its own export of an article number with an invisible character', async () => {
+    const odd = mkClient({ products: { list: async () => [mkProduct({ sku: 'A\u200bB' })] } })
+    await cmdList(odd, { csv: true })
+    await importPrices(odd, vi.mocked(console.log).mock.calls[0]![0], { yes: true })
+    expect(vi.mocked(console.log).mock.lastCall![0]).toBe('Nincs árváltozás.')
+  })
+
+  it('refuses a file whose article number belongs to another product', async () => {
+    await expect(importPrices(client, 'id;sku;priceGross\n1;OTHER;10', { yes: true })).rejects.toThrow('cikkszám')
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('stops without claiming success on an unknown write result', async () => {
+    call.mockResolvedValueOnce(['{"preview":true}']).mockResolvedValueOnce(['{"preview":true}']).mockResolvedValue(['{}'])
+    await importPrices(client, file, { yes: true, json: true })
+    expect(call).toHaveBeenCalledTimes(3)
+    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0]).saved).toEqual([])
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('reports the floor refusal by line and stops all writes', async () => {
+    call.mockResolvedValueOnce(['{"preview":true}']).mockRejectedValueOnce(new Error('árpadló, kérdezd: anna@example.com, +36 30 123 4567'))
+    await importPrices(client, file, { yes: true, json: true })
+    expect(call.mock.calls.map(c => c[1].confirm)).toEqual([false, false])
+    expect(vi.mocked(console.log).mock.calls[0]![0]).toMatch(/3. sor.*árpadló/)
+    expect(vi.mocked(console.log).mock.calls[0]![0]).not.toMatch(/anna|4567/)
+    expect(process.exitCode).toBe(1)
   })
 })

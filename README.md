@@ -176,10 +176,17 @@ haszno restock [--list reorder|soon|dont|low-data] [--limit 20]            # wha
 haszno restock orders [--status draft]          # purchase orders
 haszno restock draft p12=40 p15 [--yes]         # purchase-order draft per supplier; nothing is sent to the supplier
 haszno orders late [--all]                      # forwarded orders the supplier did not dispatch in time
+haszno orders pending                           # waiting for your approval
+haszno orders approve 512 [--yes]               # also: reject, forward, cancel, note, invoice; a preview without --yes
+haszno watch stock --interval 60 --json         # also: prices, uptime, messages; one JSON line per change, Ctrl-C stops; stock: what has to be ordered now
+haszno products list --csv > prices.csv         # then: haszno products import-prices prices.csv [--yes]
+haszno update                                   # a newer version by hand; a preview without --yes
 haszno returns [--status pending]               # return and withdrawal requests; deciding stays on the web page
 haszno reviews [--status pending] [--max-rating 2]         # what buyers wrote about your products
 haszno google topic example.hu [--part google|ai]          # any company's site: its places in its own topic, and who leads (up to 2 minutes, daily allowance)
 ```
+
+`orders pending`, the order actions above, `customers`, `messages`, `carts`, `warranty` and `watch messages` leave out contact data unless you add `--show-contact`; in free text only e-mail addresses and usual telephone numbers can be recognised.
 
 Product texts work for connected Medusa, WooCommerce and Shopify shops. The file of `bulk preview` is a list (or `{"items": [...]}`):
 
@@ -196,7 +203,7 @@ Haszno index are not Google rankings. New topic measurements have a daily allowa
 try again tomorrow); a measurement of the last days is reused and does not count. The command is sent once: after a lost answer that try
 may already have used the allowance, so wait a few minutes before you repeat it.
 
-All of these take `--json` and need a shop token (`haszno_…`), with write scope for `texts save` and `texts bulk` (their previews
+All of these but `update` need a shop token (`haszno_…`), and all but `--csv` take `--json`; a write scope is needed for `texts save` and `texts bulk` (their previews
 included), `google topic` and `draft --yes`.
 Missing revenue or a place that was never measured is shown as such, never as 0; place 0 means "measured, not found".
 An attention code this version has no text for is printed as it is. `save` refuses (`texts_changed`, exit code 1) when the

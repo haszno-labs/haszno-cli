@@ -72,6 +72,12 @@ import { registerAdminCommands } from './commands/admin.js'
 import { registerSupplierCommands } from './commands/supplier.js'
 import { registerUpdateCommands } from './commands/update.js'
 import { registerReturnsCommands } from './commands/returns.js'
+import { registerCustomersCommands } from './commands/customers.js'
+import { registerMessagesCommands } from './commands/messages.js'
+import { registerCouponsCommands } from './commands/coupons.js'
+import { registerCartsCommands } from './commands/carts.js'
+import { registerCampaignsCommands } from './commands/campaigns.js'
+import { registerWarrantyCommands } from './commands/warranty.js'
 import { registerTodayCommands } from './commands/today.js'
 import { registerPreviewCommands } from './commands/preview.js'
 import { registerAdsCommands } from './commands/ads.js'
@@ -136,10 +142,16 @@ const shopClient = createShopClient(sharedOpts)
 registerCatalogCommands(program, client)
 registerOperations(program, createClient(connection), connection, profile)
 registerWorkflow(program, createClient({ ...connection, retry: false }), connection, profile)
-registerProductsCommands(program, client)
+registerProductsCommands(program, client, sharedOpts)
 registerProposalsCommands(program, client)
 registerRulesCommands(program, client)
-registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedOpts, retry: false }), httpOpts: sharedOpts })
+registerOrdersCommands(program, client, { watchClient: () => createClient({ ...sharedOpts, ...resolveConnection(sharedOpts), retry: false }), httpOpts: sharedOpts })
+registerCustomersCommands(program, sharedOpts)
+registerMessagesCommands(program, sharedOpts)
+registerCouponsCommands(program, sharedOpts)
+registerCartsCommands(program, sharedOpts)
+registerCampaignsCommands(program, sharedOpts)
+registerWarrantyCommands(program, sharedOpts)
 registerTodayCommands(program, sharedOpts)
 registerStoresCommands(program, sharedOpts)
 registerRestockCommands(program, sharedOpts)

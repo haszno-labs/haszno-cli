@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { constants, accessSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
+import { cliPath, installKind, isNewer, latestVersion, stable as stableVersion } from '../client/update-notice.js'
 import type { Command } from 'commander'
 
 const packageName = '@haszno/cli'
@@ -10,8 +11,6 @@ const unit = 'haszno-cli-update'
 const registry = 'https://registry.npmjs.org/'
 const releaseBase = 'https://github.com/haszno-labs/haszno-cli/releases/download/'
 const managed = '# Managed by haszno update enable\n'
-const stableVersion = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/
-
 export function newerStableVersion(current: string, latest: unknown): latest is string {
   if (typeof latest !== 'string' || !stableVersion.test(latest) || !stableVersion.test(current)) return false
   const installed = current.split('.').map(Number)
@@ -154,12 +153,61 @@ function updateSkill(install: boolean) {
   return { version, installed: before.version !== version, waiting: before.waiting }
 }
 
+// Windows package managers use .cmd shims. Only fixed arguments and a validated version reach cmd.
+function manager(name: string, args: string[]) {
+  const windows = process.platform === 'win32'
+  return execFileSync(windows ? 'cmd.exe' : name, windows ? ['/d', '/c', name, ...args] : args, {
+    cwd: homedir(), encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim()
+}
+
+async function manualUpdate(program: Command, yes: boolean) {
+  const version = program.version()!
+  const path = cliPath()
+  const kind = installKind(path)
+  const latest = await latestVersion(fetch, 10_000).catch(() => undefined)
+  const available = latest && stableVersion.test(version) && isNewer(latest, version) ? latest : null
+  const args = [kind === 'pnpm' ? 'add' : 'install', '-g', packageName + '@' + (available ?? 'latest'), '--ignore-scripts',
+    // The version was read there: a registry set for the scope must not supply another package.
+    '--@haszno:registry=' + registry]
+  // Lifecycle flags alone do not disable pnpmfile hooks.
+  if (kind === 'pnpm') args.push('--config.ignore-pnpmfile=true')
+  const command = [kind === 'pnpm' ? 'pnpm' : 'npm', ...args].join(' ')
+  let installed = false
+  let error = ''
+  if (!latest) error = 'A legújabb verzió nem kérhető le.'
+  else if (!stableVersion.test(version) || kind === 'unknown') error = 'Ismeretlen telepítés vagy forráskód. A globális telepítés külön végezhető el.'
+  else if (available && yes) {
+    try {
+      // Never change a different global installation or a linked checkout.
+      const root = manager(kind, kind === 'pnpm' ? ['root', '-g', '--config.ignore-pnpmfile=true'] : ['root', '-g'])
+      const entry = join(root, packageName, 'dist/index.js')
+      if (!isAbsolute(root) || realpathSync(entry).replaceAll('\\', '/') !== path) throw new Error()
+      accessSync(join(root, '@haszno'), constants.W_OK)
+      manager(kind, args)
+      installed = true
+    } catch {
+      error = 'A frissítés nem sikerült. Ellenőrizd a globális telepítést és az írási jogosultságot.'
+    }
+  }
+  if (error) process.exitCode = 1
+  const plan = available || error ? command : null
+  if (program.opts().json) {
+    console.log(JSON.stringify({ packageName, version, kind, available, installed, command: plan, error: error || null }))
+  } else if (error) console.error(error + '\n' + command)
+  else if (installed) console.log(`Haszno CLI frissítve: ${version} → ${available}`)
+  else if (available) console.log(`${version} → ${available}: ${command}\nTelepítés: haszno update --yes`)
+  else console.log(`Nincs újabb Haszno CLI-verzió (telepítve: ${version}).`)
+}
+
 export function registerUpdateCommands(program: Command) {
-  const update = program.command('update').description('Manage background Haszno CLI updates (Linux with systemd)')
-    .option('--all', 'Check the CLI, sibling global MCP and installer-managed skill')
-    .option('--yes', 'Install the verified compatible update')
+  const update = program.command('update').description('A Haszno CLI frissítése és az automatikus frissítés kezelése')
+    // A mistyped „disable” or a version number must not install anything.
+    .allowExcessArguments(false)
+    .option('--all', 'Kompatibilis CLI-, MCP- és skill-frissítések keresése Linuxon')
+    .option('--yes', 'A frissítés telepítése')
     .action(async ({ all, yes }) => {
-      if (!all) return update.help()
+      if (!all) return manualUpdate(program, Boolean(yes))
       const { prefix, version } = installedCli()
       const run = (args: string[], timeout: number) => runNpm(prefix, args, timeout)
       const latest: unknown = yes

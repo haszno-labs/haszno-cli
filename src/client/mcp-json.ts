@@ -29,7 +29,7 @@ export function apiError(error: unknown): unknown {
     const text = (body.data?.error ?? body.error)?.replace(PREFIXED, '$2')
     const code = body.data?.code ?? body.code
     // Only haszno_api_call's own failures come without a status.
-    return text || body.status ? new HasznoApiError(body.status ?? 500, text ?? `HTTP ${body.status}`, code) : error
+    return text || body.status ? new HasznoApiError(Number(body.status) || 500, text ?? `HTTP ${Number(body.status) || 500}`, code) : error
   } catch {
     return error
   }

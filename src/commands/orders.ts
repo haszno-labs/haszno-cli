@@ -21,10 +21,13 @@ import { stripVTControlCharacters } from 'node:util'
 import { Command } from 'commander'
 import { resolveConnection } from '../client/config.js'
 import { type HttpOptions, isShopToken } from '../client/http.js'
-import { mcpJson, mcpJsonBlocks } from '../client/mcp-json.js'
+import { callMcpBlocks, listMcpTools } from '../client/mcp.js'
+import { inputsOf, printToolAnswer, takes, terminalText, toolArguments } from '../client/tool-args.js'
+import { apiError, mcpJson, mcpJsonBlocks, writeError } from '../client/mcp-json.js'
 import { parseWhole } from '../client/numbers.js'
-import { clean, printJson, printLines, requireLogin, table } from '../client/text.js'
+import { clean, printJson, printLines, requireLogin, table, visible, visibleError } from '../client/text.js'
 import { localDateTime } from '../client/time.js'
+import { registerWatchCommands } from './watch.js'
 import type { HasznoClient, Order } from '../client/index.js'
 
 // ---- helpers ----------------------------------------------------------------
@@ -259,7 +262,8 @@ export interface OrdersOptions {
   /** Connection of the commands that call a route directly. */
   httpOpts?: HttpOptions
   /** A client that sends each request once, so that `watch` controls the back-off itself. */
-  watchClient?: HasznoClient
+  /** Made when the watch starts, with the login of that moment. */
+  watchClient?: () => HasznoClient
   sleep?: typeof abortableSleep
 }
 
@@ -270,12 +274,22 @@ const VALID_STATUSES: ValidStatus[] = ['received', 'pending_approval', 'forwardi
 /** The list route has no paging: this many newest orders with a shop token, or with an API key. */
 const NEWEST = [20, 50]
 
+function printOrderBlocks([first = '', ...more]: string[], json: boolean, showContact = false) {
+  const filter = (text: string) => {
+    if (showContact) return text
+    try { return JSON.stringify(visible(JSON.parse(text))) }
+    catch { return String(visible(text)) }
+  }
+  printToolAnswer(filter(first), json)
+  for (const info of more) process.stderr.write(terminalText(filter(info)) + '\n')
+}
+
 export function registerOrdersCommands(
   program: Command,
   client: HasznoClient,
   options: OrdersOptions = {},
 ): void {
-  const { watchClient = client, sleep = abortableSleep, httpOpts = {} } = options
+  const { watchClient = () => client, sleep = abortableSleep, httpOpts = {} } = options
   const orders = program
     .command('orders')
     .description('Rendelések kezelése')
@@ -311,6 +325,72 @@ export function registerOrdersCommands(
       }
     })
 
+  orders.command('pending')
+    .option('--show-contact', 'Elérhetőségek megjelenítése')
+    .description('Jóváhagyásra váró rendelések listázása')
+    .action(async (_, cmd: Command) => {
+      const json = isJsonMode(cmd)
+      requireLogin(httpOpts, json)
+      try {
+        const blocks = await callMcpBlocks('haszno_list_pending_orders', {}, httpOpts, 'read')
+        printOrderBlocks(blocks, json, cmd.opts().showContact)
+      } catch (error) {
+        failCli(visibleError(apiError(error), cmd.opts().showContact), 1, { json })
+      }
+    })
+
+  for (const [action, name, description] of [
+    ['approve', 'haszno_approve_order', 'Rendelés jóváhagyása'],
+    ['reject', 'haszno_reject_order', 'Rendelés elutasítása'],
+    ['forward', 'haszno_forward_order', 'Rendelés továbbítása a beszállítónak'],
+    ['cancel', 'haszno_cancel_order', 'Rendelés törlése'],
+    ['note', 'haszno_set_order_note', 'Megjegyzés beállítása'],
+    ['invoice', 'haszno_create_order_invoice', 'Számla kiállítása'],
+  ]) {
+    const command = orders.command(action).description(description).argument('<id>', 'Rendelés azonosítója')
+      .option('--show-contact', 'Elérhetőségek megjelenítése')
+      .option('--yes', 'Végrehajtás, enélkül csak előnézet')
+    if (action === 'note') command.argument('<szöveg>', 'Megjegyzés')
+    if (action === 'reject' || action === 'cancel') command.option('--reason <indok>', 'Indoklás')
+    command.argument('[adat...]', `További név=érték párok (haszno tool describe ${name})`)
+      .action(async () => {
+        const json = isJsonMode(command)
+        const { yes, reason } = command.opts<{ yes?: boolean; reason?: string }>()
+        const [id, ...extra] = command.args
+        const orderId = parseWhole(id)
+        if (!Number.isSafeInteger(orderId) || orderId < 1) failCli('Pozitív egész rendelésazonosító kell.', 2, { json })
+        const http = requireLogin(httpOpts, json)
+        const tool = (await listMcpTools(http).catch(error => failCli(visibleError(error, command.opts().showContact), 1, { json }))).find(t => t.name === name)
+        const hint = `Az eszköz adatai: haszno tool describe ${name}`
+        if (!tool || !takes(tool, 'confirm') || !takes(tool, 'orderId')) {
+          failCli('Az eszköz vagy a biztonságos előnézet nem érhető el.', 1, { json, hint })
+        }
+        const note = action === 'note' ? extra.shift() : undefined
+        let args: Record<string, unknown>
+        try {
+          const fixed = { orderId, confirm: !!yes, ...(note !== undefined && { note }), ...(reason !== undefined && { reason }) }
+          args = toolArguments(tool, JSON.stringify(fixed), extra)
+          if (extra.some(pair => Object.hasOwn(fixed, pair.split('=', 1)[0]))) {
+            throw new Error('Az adat nem írható felül. Megerősítés csak a --yes kapcsolóval.')
+          }
+          const missing = inputsOf(tool).filter(i => i.required && !Object.hasOwn(args, i.name))
+          if (missing.length) throw new Error(`Hiányzó adat: ${missing.map(i => i.name).join(', ')}`)
+        } catch (error) {
+          return failCli(visibleError(error, command.opts().showContact), 2, { json, hint })
+        }
+        let blocks: string[]
+        try {
+          blocks = await callMcpBlocks(name, args, http, yes ? undefined : 'preview')
+        } catch (error) {
+          const cause = visibleError(apiError(error), command.opts().showContact)
+          return failCli(yes ? writeError(cause) : cause, 1, { json,
+            hint: yes ? `Újraküldés előtt ellenőrizd a rendelést: haszno orders show ${orderId}` : hint })
+        }
+        if (!yes && !json) printLines(['Előnézet. Végrehajtás a --yes kapcsolóval.'])
+        printOrderBlocks(blocks, json, command.opts().showContact)
+      })
+  }
+
   // ── orders late ────────────────────────────────────────────────────────────
   orders
     .command('late')
@@ -332,6 +412,7 @@ export function registerOrdersCommands(
 
   // ── orders watch ───────────────────────────────────────────────────────────
   const watch = program.command('watch').description('Watch for changes')
+  registerWatchCommands(watch, httpOpts)
   for (const [parent, name] of [[orders, 'watch'], [watch, 'orders']] as const) parent
     .command(name)
     .option('--follow', 'Follow new orders (default)')
@@ -342,7 +423,7 @@ export function registerOrdersCommands(
       if (!/^\d+$/.test(opts.interval) || seconds < MIN_INTERVAL_S || seconds > 86_400) {
         failCli(`Hiba: az --interval ${MIN_INTERVAL_S} és 86400 közötti egész szám.`, 2)
       }
-      await watchOrders(watchClient, seconds * 1000, isJsonMode(cmd), sleep)
+      await watchOrders(watchClient(), seconds * 1000, isJsonMode(cmd), sleep)
     })
 
   // ── orders show ────────────────────────────────────────────────────────────

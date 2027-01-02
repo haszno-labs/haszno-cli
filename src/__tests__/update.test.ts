@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkForUpdate, newerStableVersion, updateMcp, updateUnitFiles } from '../commands/update.js'
+import { Command } from 'commander'
+import { execFileSync } from 'node:child_process'
+import { installKind } from '../client/update-notice.js'
+import { registerUpdateCommands, checkForUpdate, newerStableVersion, updateMcp, updateUnitFiles } from '../commands/update.js'
 
 it.skipIf(!process.getuid)('checks the sibling MCP archive before installation', async () => {
   const prefix = mkdtempSync(join(tmpdir(), 'haszno-test-'))
@@ -79,6 +82,14 @@ describe('automatic CLI updates', () => {
     expect(digest).not.toHaveBeenCalled()
   })
 
+  it.each(['disble', '0.39.0'])('installs nothing when it does not know the word %s', async (word) => {
+    const run = vi.mocked(execFileSync).mockReset()
+    const program = new Command().version('0.35.1').option('--json').exitOverride().configureOutput({ writeErr: () => {} })
+    registerUpdateCommands(program)
+    await expect(program.parseAsync(['update', word, '--yes'], { from: 'user' })).rejects.toThrow(/too many arguments/)
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it('creates one persistent user timer with a bounded oneshot task and literal paths', () => {
     const files = updateUnitFiles('/opt/Node v22/node', '/home/a%u/$HOME/cli.js')
     expect(Object.keys(files)).toEqual(['haszno-cli-update.service', 'haszno-cli-update.timer'])
@@ -86,5 +97,67 @@ describe('automatic CLI updates', () => {
     expect(files['haszno-cli-update.service']).toContain('Type=oneshot')
     expect(files['haszno-cli-update.timer']).toContain('Persistent=true')
     expect(() => updateUnitFiles('/usr/bin/node\nExecStart=/bin/sh', '/home/cli.js')).toThrow()
+  })
+})
+
+vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }))
+
+describe('manual update', () => {
+  it.each([
+    ['/usr/lib', 'npm'], ['C:/AppData/Roaming/npm', 'npm'],
+    ['/pnpm/global/5/node_modules/.pnpm/pkg', 'pnpm'], ['/project', 'unknown'],
+  ])('recognizes %s', (prefix, kind) => {
+    expect(installKind(prefix + '/node_modules/@haszno/cli/dist/index.js')).toBe(kind)
+  })
+
+  it.each(['npm', 'pnpm', 'unknown', 'denied', 'offline'])('handles %s', async kind => {
+    const dir = mkdtempSync(join(tmpdir(), 'manual-'))
+    const root = join(dir, kind === 'pnpm' ? 'global/5' : 'lib', 'node_modules')
+    const dist = join(kind === 'unknown' ? dir : join(root, '@haszno/cli'), 'dist')
+    const entry = join(dist, 'index.js')
+    const previous = process.argv[1]
+    const code = process.exitCode
+    const run = vi.mocked(execFileSync).mockReset().mockReturnValue(root)
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const invoke = async (...flags: string[]) => {
+      const program = new Command().version('0.35.1').option('--json')
+      registerUpdateCommands(program)
+      await program.parseAsync(['update', '--json', ...flags], { from: 'user' })
+      expect(log).toHaveBeenCalledOnce()
+      const result = JSON.parse(log.mock.calls[0][0])
+      log.mockClear()
+      return result
+    }
+    try {
+      mkdirSync(dist, { recursive: true })
+      writeFileSync(entry, '')
+      process.argv[1] = entry
+      vi.stubGlobal('fetch', vi.fn(async () => {
+        if (kind === 'offline') throw new Error()
+        return Response.json({ version: '0.39.0' })
+      }))
+      expect((await invoke()).installed).toBe(false)
+      expect(run).not.toHaveBeenCalled()
+      if (kind === 'denied') run.mockReturnValueOnce(root).mockImplementationOnce(() => { throw new Error('EACCES') })
+      const result = await invoke('--yes')
+      if (kind === 'npm' || kind === 'pnpm') {
+        expect(result.installed).toBe(true)
+        expect(result.command).toBe((kind === 'npm' ? 'npm install' : 'pnpm add') + ' -g @haszno/cli@0.39.0 --ignore-scripts --@haszno:registry=https://registry.npmjs.org/' + (kind === 'pnpm' ? ' --config.ignore-pnpmfile=true' : ''))
+        if (kind === 'pnpm') {
+          for (const [, args] of run.mock.calls) expect(args).toContain('--config.ignore-pnpmfile=true')
+        }
+        expect(run.mock.calls[1][1]).toContain('@haszno/cli@0.39.0')
+      } else {
+        expect(result.error).toBeTruthy()
+        expect(result.command).toMatch(/^npm install -g/)
+        if (kind !== 'denied') expect(run).not.toHaveBeenCalled()
+      }
+    } finally {
+      process.argv[1] = previous
+      process.exitCode = code
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

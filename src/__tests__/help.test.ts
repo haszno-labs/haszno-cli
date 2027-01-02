@@ -24,6 +24,9 @@ it('offers human-friendly starting points without executing commands', async () 
   const { program, action, stdout } = setup()
   await program.parseAsync(['help'], { from: 'user' })
   expect(stdout.mock.calls[0][0]).toContain('gyors útmutató')
+  for (const group of ['customers', 'messages', 'coupons', 'carts', 'campaigns', 'warranty']) {
+    expect(stdout.mock.calls[0][0]).toContain('haszno ' + group + ' list')
+  }
   expect(stdout.mock.calls[0][0]).toContain('haszno help --json')
   expect(action).not.toHaveBeenCalled()
 })

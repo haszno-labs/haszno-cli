@@ -2,7 +2,8 @@
  * CLI commands — products (own shop products & pricing).
  *
  * Subcommands:
- *   haszno products list [--all] [--losing] [--over-market] [--cats <nevek>]
+ *   haszno products list [--csv] [--all] [--losing] [--over-market] [--cats <nevek>]
+ *   haszno products import-prices <file> [--yes]
  *   haszno products show <id>
  *   haszno products update <id> [--market-min <ft>] [--market-shop <nev>] [--price <ft>] [--yes]
  *   haszno products listing <id> --on|--off [--yes]
@@ -13,11 +14,18 @@
  *
  * Exit codes: 0 OK, 1 runtime error, 2 usage/validation error.
  */
+import { readFile } from 'node:fs/promises'
+import { resolveConnection } from '../client/config.js'
+import { parseCsv, printCsv } from '../client/csv.js'
+import type { HttpOptions } from '../client/http.js'
+import { listMcpTools, type McpTool } from '../client/mcp.js'
+import { mcpJson, writeError } from '../client/mcp-json.js'
+import { clean, terminalJson, visible, visibleError } from '../client/text.js'
 import { parseWhole, wholeFlag } from '../client/numbers.js'
-import { declined, failCli, writeCliError } from '../client/cli-error.js'
+import { declined, failCli, redactSecrets, writeCliError } from '../client/cli-error.js'
 import readline from 'node:readline'
 import type { Command } from 'commander'
-import type { HasznoClient, Product } from '../client/index.js'
+import { createClient, type HasznoClient, type Product } from '../client/index.js'
 import type { RecommendedPricePlan } from '../client/types.js'
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
@@ -73,6 +81,7 @@ export async function askConfirm(question: string): Promise<boolean> {
 // ── Handlers (exported for unit testing) ─────────────────────────────────────
 
 export interface ListOpts {
+  csv?: boolean
   /** Include all products, not just listed ones. */
   all?: boolean
   /** Filter to products with negative current margin. */
@@ -89,6 +98,7 @@ export interface ListOpts {
 }
 
 export async function cmdList(client: HasznoClient, opts: ListOpts): Promise<void> {
+  if (opts.csv && opts.json) failCli('A --csv és a --json együtt nem használható.', 2)
   let rows = await client.products.list({ all: opts.all })
 
   if (opts.losing) rows = rows.filter(p => p.current.marginPct < 0)
@@ -98,8 +108,9 @@ export async function cmdList(client: HasznoClient, opts: ListOpts): Promise<voi
     rows = rows.filter(p => cats.some(c => p.supplierName.toLowerCase().includes(c)))
   }
 
+  if (opts.csv) return printCsv(rows, ['id', 'sku', 'name', 'priceGross', 'costNet', 'marketMinGross', 'stock', 'listed'])
   if (opts.json) {
-    console.log(JSON.stringify(rows, null, 2))
+    console.log(terminalJson(rows, 2))
     return
   }
 
@@ -112,8 +123,8 @@ export async function cmdList(client: HasznoClient, opts: ListOpts): Promise<voi
     ['ID', 'SKU', 'Termék', 'Beszer.', 'Ár (Ft)', 'Piac min', 'Ajánlott', 'Marzs', 'Státusz'],
     rows.map(p => [
       String(p.id),
-      p.sku.slice(0, 18),
-      p.name.slice(0, 30),
+      clean(p.sku).slice(0, 18),
+      clean(p.name).slice(0, 30),
       fmtFt(p.costNet),
       fmtFt(p.priceGross),
       p.marketMinGross !== null ? fmtFt(p.marketMinGross) : '–',
@@ -140,17 +151,17 @@ export async function cmdShow(client: HasznoClient, id: number, opts: ShowOpts):
   }
 
   if (opts.json) {
-    console.log(JSON.stringify(p, null, 2))
+    console.log(terminalJson(p, 2))
     return
   }
 
   console.log(`ID:            ${p.id}`)
-  console.log(`SKU:           ${p.sku}`)
-  console.log(`Neve:          ${p.name}`)
-  console.log(`Beszállító:    ${p.supplierName}`)
+  console.log(`SKU:           ${clean(p.sku)}`)
+  console.log(`Neve:          ${clean(p.name)}`)
+  console.log(`Beszállító:    ${clean(p.supplierName)}`)
   console.log(`Beszerzési ár: ${fmtFt(p.costNet)} (nettó)`)
   console.log(`Eladási ár:    ${fmtFt(p.priceGross)} (bruttó)`)
-  console.log(`Piaci min:     ${p.marketMinGross !== null ? fmtFt(p.marketMinGross) : '–'}${p.marketShop ? ` (${p.marketShop})` : ''}`)
+  console.log(`Piaci min:     ${p.marketMinGross !== null ? fmtFt(p.marketMinGross) : '–'}${p.marketShop ? ` (${clean(p.marketShop)})` : ''}`)
   console.log(`Ajánlott ár:   ${fmtFt(p.recommended.priceGross)}`)
   console.log(`Marzs (aktu):  ${fmtPct(p.current.marginPct)} (${fmtFt(p.current.marginNet)} nettó)`)
   console.log(`Marzs (ajánl): ${fmtPct(p.recommended.marginPct)} (${fmtFt(p.recommended.marginNet)} nettó)`)
@@ -333,7 +344,7 @@ export async function cmdImpact(client: HasznoClient, opts: ImpactOpts): Promise
 // ── Commander registration ────────────────────────────────────────────────────
 
 function handleError(err: unknown): never {
-  return failCli(err)
+  return failCli(visibleError(err))
 }
 
 export function pricePlanIds(raw?: string): number[] | undefined {
@@ -363,7 +374,7 @@ function printPricePlan(plan: RecommendedPricePlan, json?: boolean) {
   if (plan.status === 'preview') console.log(`Jóváhagyás után: haszno products price-apply ${plan.operationId} --yes`)
 }
 
-export function registerProductsCommands(program: Command, client: HasznoClient): void {
+export function registerProductsCommands(program: Command, client: HasznoClient, connection?: HttpOptions): void {
   const products = program
     .command('products')
     .description('Saját bolt termékei és árazás')
@@ -372,13 +383,28 @@ export function registerProductsCommands(program: Command, client: HasznoClient)
   products
     .command('list')
     .description('Termékek listája marginnal és árállapottal')
+    .option('--csv', 'CSV-kimenet pontosvesszővel, árimporthoz is')
     .option('--all', 'Minden termék, ne csak a listázottak')
     .option('--losing', 'Csak veszteséges termékek (marzs < 0)')
     .option('--over-market', 'Csak a piaci minimum fölé árázott termékek')
     .option('--cats <nevek>', 'Szűrés beszállítónévre — vesszővel elválasztott részsztringek, pl. "auto,kert"')
-    .action(async (opts: { all?: boolean; losing?: boolean; overMarket?: boolean; cats?: string }) => {
+    .action(async (opts: ListOpts) => {
       const root = program.opts<{ json?: boolean }>()
       await cmdList(client, { ...opts, json: root.json }).catch(handleError)
+    })
+
+  products.command('import-prices <file>')
+    .description('Bruttó árak előnézete CSV-ből (id és priceGross oszlop)')
+    .option('--yes', 'Az ellenőrzött árak mentése')
+    .action(async (file: string, opts: { yes?: boolean }) => {
+      const { apiUrl, apiKey, json } = program.opts()
+      if (connection && (apiUrl !== connection.baseUrl || apiKey !== connection.apiKey))
+        failCli('Eltérő kapcsolati adatok. Az --api-url és --api-key csak egyszer adható meg.', 2, { json })
+      // Read once: a login to another shop while this runs must not move the writes there.
+      const pinned = resolveConnection({ ...connection, apiKey, baseUrl: apiUrl }, process.env, connection?.readConfig)
+      if (!pinned.apiKey && !pinned.basicAuth) failCli('Ehhez be kell jelentkezni.', 1, { json, code: 'unauthenticated', hint: 'Futtasd: haszno login' })
+      await readFile(file, 'utf8').then(text =>
+        importPrices(createClient({ ...connection, ...pinned }), text, { ...opts, json, ...pinned })).catch(handleError)
     })
 
   // ── show ──────────────────────────────────────────────────────────────────
@@ -443,7 +469,7 @@ export function registerProductsCommands(program: Command, client: HasznoClient)
     .action(async (operationId: string, opts: { yes?: boolean }) => {
       if (!opts.yes) failCli('Nézd át az előnézetet, majd a jóváhagyáshoz add meg a --yes kapcsolót.', 2)
       const id = priceOperationId(operationId)
-      const plan = await client.products.applyPricePlan(id).catch(err => failCli(err, 1, {
+      const plan = await client.products.applyPricePlan(id).catch(err => failCli(visibleError(err), 1, {
         hint: `Ellenőrizd a művelet állapotát: haszno products price-status ${id}`,
       }))
       printPricePlan(plan, program.opts().json)
@@ -484,4 +510,91 @@ export function registerProductsCommands(program: Command, client: HasznoClient)
       const root = program.opts<{ json?: boolean }>()
       await cmdImpact(client, { ...opts, json: root.json }).catch(handleError)
     })
+}
+
+const bulk = 'haszno_catalog_bulk_edit_products'
+
+// One product per request so even a refusal without an id identifies the CSV line.
+function priceArgs(tool?: McpTool) {
+  const fields = tool?.inputSchema?.properties
+  const ids = fields?.productIds as { type?: string; minItems?: number; maxItems?: number } | undefined
+  if (fields?.confirm && fields.priceGross && ids && (!ids.type || ids.type === 'array') &&
+      (ids.minItems ?? 0) <= 1 && (ids.maxItems ?? Infinity) >= 1) {
+    return (id: number, priceGross: number) => ({ productIds: [id], priceGross })
+  }
+  throw new Error('Az eszköz nem érhető el vagy nem támogatja az egyedi árakat. Ellenőrzés: haszno tool describe ' + bulk)
+}
+
+/** The export leaves out invisible characters, and a spreadsheet may change the spaces. */
+const bare = (sku: string | undefined) => (sku ?? '').replace(/[\p{Cc}\p{Cf}\s]/gu, '')
+
+export async function importPrices(client: HasznoClient, text: string,
+  { yes, json, ...http }: { yes?: boolean; json?: boolean; apiKey?: string; basicAuth?: string; baseUrl?: string }) {
+  const [header, ...rows] = parseCsv(text)
+  const names = header?.cells.map(s => s.trim().toLowerCase()) ?? []
+  const column = (key: string) => {
+    const index = names.indexOf(key)
+    if (index < 0 || names.lastIndexOf(key) !== index) throw new Error('Pontosan egy id és egy priceGross oszlop kell.')
+    return index
+  }
+  const idAt = column('id'), priceAt = column('pricegross'), skuAt = names.indexOf('sku')
+  const list = await client.products.list({ all: true })
+  const prices = new Map(list.map(p => [p.id, p.priceGross]))
+  const skus = new Map(list.map(p => [p.id, bare(p.sku)]))
+  const seen = new Set<number>()
+  const changes = []
+  for (const { line, cells } of rows) {
+    const id = parseWhole(cells[idAt] ?? '')
+    const raw = cells[priceAt]?.trim() ?? ''
+    const decimal = raw.replace(',', '.')
+    const priceGross = Number(decimal)
+    const [whole, cents = ''] = decimal.split('.')
+    if (cells.length !== names.length || !/^\d+(?:\.\d{1,2})?$/.test(decimal) || priceGross > Number.MAX_SAFE_INTEGER / 100 ||
+        // As it will be sent: a number too long for that would arrive as another price.
+        JSON.stringify(priceGross) !== Number(whole) + (Number(cents) ? '.' + cents.replace(/0$/, '') : ''))
+      throw new Error(`${line}. sor: hibás oszlopszám vagy ár.`)
+    const before = prices.get(id)
+    if (!Number.isSafeInteger(id) || id <= 0 || before === undefined) throw new Error(`${line}. sor: ismeretlen termékazonosító.`)
+    // The file of another shop or server.
+    if (skuAt >= 0 && bare(cells[skuAt]) !== skus.get(id)) throw new Error(`${line}. sor: a cikkszám nem a #${id} terméké. Ha a táblázatkezelő írta át, töröld a sku oszlopot.`)
+    if (seen.has(id)) throw new Error(`${line}. sor: ismételt azonosító (#${id}).`)
+    seen.add(id)
+    if (priceGross !== before) changes.push({ line, id, before, priceGross })
+  }
+
+  const errors: string[] = []
+  const saved: number[] = []
+  const pending: number[] = []
+  if (changes.length) {
+    const args = priceArgs((await listMcpTools(http)).find(t => t.name === bulk))
+    for (const confirm of yes ? [false, true] : [false]) {
+      for (const { id, line, priceGross } of changes) {
+        try {
+          const result = await mcpJson<Record<string, unknown>>(bulk, { ...args(id, priceGross), confirm }, http, confirm ? undefined : 'preview')
+          const preview = result.preview === true || result.dryRun === true
+          const applied = result.ok === true || result.success === true || result.applied === true ||
+            result.updated === 1 || result.changed === 1 || result.applied === 1
+          const rejected = [result.errors, result.rejected, result.failed, result.skipped].some(
+            value => Array.isArray(value) ? value.length > 0 : Boolean(value))
+          if (rejected || result.error || result.ok === false || result.success === false ||
+              (confirm && [result.applied, result.updated, result.changed].some(value => value === false || value === 0)) || result.unchanged || preview === confirm || (confirm && !applied)) {
+            throw new Error('Ellenőrizd a szerver válaszát: ' + terminalJson(result))
+          }
+          if (confirm) (result.pending === true ? pending : saved).push(id)
+          else if (!json) console.log(`${line}. sor (#${id}): ${prices.get(id)} → ${priceGross} Ft`)
+        } catch (error) {
+          const reason = confirm ? writeError(error) : error
+          errors.push(`${line}. sor (#${id}): ${visible(redactSecrets(String(reason)))}`)
+          if (confirm) break
+        }
+      }
+      if (errors.length) break
+    }
+  }
+  if (errors.length) process.exitCode = 1
+  if (json) return console.log(terminalJson({ changes, saved, pending, errors }))
+  for (const error of errors) console.error(error)
+  if (!changes.length) console.log('Nincs árváltozás.')
+  else if (yes) console.log(`Mentve: ${saved.length}/${changes.length}` + (pending.length ? `, jóváhagyásra vár: ${pending.length}` : ''))
+  else if (!errors.length) console.log('Előnézet. Mentéshez add meg a --yes kapcsolót.')
 }
