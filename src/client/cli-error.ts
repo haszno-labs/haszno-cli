@@ -175,7 +175,7 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   if (deferExit) observedFailure = invocationResult(1, err, code)
   const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err))
     // A server message may quote other people's text: nothing in it may steer the terminal.
-    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ' ').trim()
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').trim()
   const api = err instanceof HasznoApiError ? err : undefined
   const plain = (text: string) => redact(text).replace(/[\p{Cc}\p{Cf}]/gu, '')
   const apiCode = typeof api?.code === 'string' ? plain(api.code) : undefined

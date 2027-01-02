@@ -262,7 +262,8 @@ export interface OrdersOptions {
   /** Connection of the commands that call a route directly. */
   httpOpts?: HttpOptions
   /** A client that sends each request once, so that `watch` controls the back-off itself. */
-  watchClient?: HasznoClient
+  /** Made when the watch starts, with the login of that moment. */
+  watchClient?: () => HasznoClient
   sleep?: typeof abortableSleep
 }
 
@@ -288,7 +289,7 @@ export function registerOrdersCommands(
   client: HasznoClient,
   options: OrdersOptions = {},
 ): void {
-  const { watchClient = client, sleep = abortableSleep, httpOpts = {} } = options
+  const { watchClient = () => client, sleep = abortableSleep, httpOpts = {} } = options
   const orders = program
     .command('orders')
     .description('Rendelések kezelése')
@@ -358,8 +359,8 @@ export function registerOrdersCommands(
         const [id, ...extra] = command.args
         const orderId = parseWhole(id)
         if (!Number.isSafeInteger(orderId) || orderId < 1) failCli('Pozitív egész rendelésazonosító kell.', 2, { json })
-        requireLogin(httpOpts, json)
-        const tool = (await listMcpTools(httpOpts).catch(error => failCli(error, 1, { json }))).find(t => t.name === name)
+        const http = requireLogin(httpOpts, json)
+        const tool = (await listMcpTools(http).catch(error => failCli(visibleError(error, command.opts().showContact), 1, { json }))).find(t => t.name === name)
         const hint = `Az eszköz adatai: haszno tool describe ${name}`
         if (!tool || !takes(tool, 'confirm') || !takes(tool, 'orderId')) {
           failCli('Az eszköz vagy a biztonságos előnézet nem érhető el.', 1, { json, hint })
@@ -379,7 +380,7 @@ export function registerOrdersCommands(
         }
         let blocks: string[]
         try {
-          blocks = await callMcpBlocks(name, args, httpOpts, yes ? undefined : 'preview')
+          blocks = await callMcpBlocks(name, args, http, yes ? undefined : 'preview')
         } catch (error) {
           const cause = visibleError(apiError(error), command.opts().showContact)
           return failCli(yes ? writeError(cause) : cause, 1, { json,
@@ -422,7 +423,7 @@ export function registerOrdersCommands(
       if (!/^\d+$/.test(opts.interval) || seconds < MIN_INTERVAL_S || seconds > 86_400) {
         failCli(`Hiba: az --interval ${MIN_INTERVAL_S} és 86400 közötti egész szám.`, 2)
       }
-      await watchOrders(watchClient, seconds * 1000, isJsonMode(cmd), sleep)
+      await watchOrders(watchClient(), seconds * 1000, isJsonMode(cmd), sleep)
     })
 
   // ── orders show ────────────────────────────────────────────────────────────

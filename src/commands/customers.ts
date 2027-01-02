@@ -24,34 +24,32 @@ export function shopAction(group: Command, opts: HttpOptions, verb: string, desc
   cmd.argument('[adat...]', 'Szűrők vagy adatok név=érték alakban')
   cmd.action(async (...values) => {
     const { args, yes, showContact, text } = cmd.opts()
-    await answer(cmd, opts, async () => {
-      const tool = (await listMcpTools(opts)).find(t => t.name === name)
+    const load = async (http: HttpOptions) => {
+      const tool = (await listMcpTools(http)).find(t => t.name === name)
       if (!tool) throw new CodedError('A modul nem érhető el. Ellenőrizd a modul állapotát és a jogosultságokat.', 'not_available')
       const pairs: string[] = values[ids.length ? 1 : 0]
-      // A refused argument is quoted in the error.
-      const parse = (given: string | undefined, words: string[]) => {
-        try { return toolArguments(tool, given, words) } catch (error) { throw visibleError(error, showContact) }
-      }
-      const input = parse(args, pairs)
+      const input = toolArguments(tool, args, pairs)
       delete input.confirm
       const set = (keys: string[], raw: string) => {
         const key = keys.find(k => takes(tool, k))
         if (!key || !raw.trim() || Object.hasOwn(input, key)) throw new Error('Hiányzó vagy ismételt adat. Súgó: haszno tool describe ' + name)
-        Object.assign(input, parse(undefined, [key + '=' + raw]))
+        Object.assign(input, toolArguments(tool, undefined, [key + '=' + raw]))
       }
       if (ids.length) set(ids, values[0])
       if (verb === 'reply') set(['message', 'text', 'body', 'content', 'reply'], text)
       if (write && !yes) return visible({ preview: true, tool: name, input }, showContact)
       if (write && takes(tool, 'confirm')) input.confirm = true
       try {
-        const [raw = ''] = await callMcpBlocks(name, input, opts, write ? undefined : 'read')
+        const [raw = ''] = await callMcpBlocks(name, input, http, write ? undefined : 'read')
         let data: unknown
         try { data = JSON.parse(raw) } catch { data = { text: raw } }
         return visible(data, showContact)
       } catch (error) {
-        throw visibleError(write ? writeError(apiError(error)) : apiError(error), showContact)
+        throw write ? writeError(apiError(error)) : apiError(error)
       }
-    }, data => write && !yes ? ['Előnézet. Végrehajtás: --yes', ...lines(data)] : lines(data))
+    }
+    // Every error may name a person: the server's sentence, and a refused argument that is quoted.
+    await answer(cmd, opts, http => load(http).catch(error => { throw visibleError(error, showContact) }), data => write && !yes ? ['Előnézet. Végrehajtás: --yes', ...lines(data)] : lines(data))
   })
 }
 

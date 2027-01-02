@@ -72,6 +72,15 @@ it('reports a disabled module', async () => {
   expect(call).not.toHaveBeenCalled()
 })
 
+it('hides the contact when already the list of tools is refused', async () => {
+  const { run } = setup('list_customers')
+  vi.mocked(mcp.listMcpTools).mockRejectedValue(new Error('Access denied for anna@example.com'))
+  const err = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+  vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+  await expect(run('customers list --json')).rejects.toThrow('exit')
+  expect(String(err.mock.calls[0]?.[0])).toContain('Access denied for ***')
+})
+
 it('cleans plain text acknowledgements', async () => {
   const { run, call } = setup('delete_coupon')
   call.mockResolvedValue(['\x1b[31mOK'])

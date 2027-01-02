@@ -145,7 +145,7 @@ registerWorkflow(program, createClient({ ...connection, retry: false }), connect
 registerProductsCommands(program, client, sharedOpts)
 registerProposalsCommands(program, client)
 registerRulesCommands(program, client)
-registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedOpts, retry: false }), httpOpts: sharedOpts })
+registerOrdersCommands(program, client, { watchClient: () => createClient({ ...sharedOpts, ...resolveConnection(sharedOpts), retry: false }), httpOpts: sharedOpts })
 registerCustomersCommands(program, sharedOpts)
 registerMessagesCommands(program, sharedOpts)
 registerCouponsCommands(program, sharedOpts)

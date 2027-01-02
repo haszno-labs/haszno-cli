@@ -8,7 +8,7 @@ import { registerWatchCommands } from '../commands/watch.js'
 
 vi.mock('../client/mcp-json.js', () => ({ mcpJson: vi.fn() }))
 vi.mock('../client/text.js', async importOriginal => ({
-  ...await importOriginal<typeof import('../client/text.js')>(), requireLogin: vi.fn(),
+  ...await importOriginal<typeof import('../client/text.js')>(), requireLogin: (opts: object) => ({ ...opts, apiKey: 'first' }),
 }))
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 
@@ -49,6 +49,7 @@ it.each([
   await done
   expect(process.listenerCount('SIGINT')).toBe(count)
   expect(read.mock.calls.map(call => call[0])).toEqual([tool, tool, tool])
+  expect(read.mock.calls.map(call => call[2]?.apiKey)).toEqual(['first', 'first', 'first'])
   expect(output).toEqual([JSON.stringify(next) + '\n'])
 })
 

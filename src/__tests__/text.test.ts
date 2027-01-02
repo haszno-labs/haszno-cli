@@ -20,4 +20,6 @@ it('hides telephone numbers however they are written, and leaves dates and price
   expect(visible('Call +36 30 123 4567x12', false, false)).toBe('Call ***x12')
   expect(visible({ 'a@example.com': { tel_number: 36301234567, telnum: 1, note: 'x' } })).toEqual({ '***': { note: 'x' } })
   expect(visible({ customerTel: 36301234567, billingZip: '1234', line1: 'Fő utca 1', billing: { name: 'Anna' }, shipping: 990, hotel: 'x', HOTEL: 'y' })).toEqual({ shipping: 990, hotel: 'x', HOTEL: 'y' })
+  expect(visible({ contact: 36301234567, shippingLine1: 'Fő utca 1', recipient: 'Anna, Budapest', invoice: true })).toEqual({ invoice: true })
+  expect(visible('12345678-1234-4234-8234-123456789012@example.com', false, false)).toBe('***')
 })

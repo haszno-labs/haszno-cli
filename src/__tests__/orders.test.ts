@@ -323,7 +323,7 @@ describe('orders MCP', () => {
       if (method === 'tools/list') return Response.json({ result: { tools: [{ name, inputSchema: { properties } }] } })
       calls.push(params)
       if (reply instanceof Error) throw reply
-      return Response.json({ result: { isError: !reply, content: [{ type: 'text', text: reply === false ? 'Error (403): Tiltva: a@example.com' : reply === null ? JSON.stringify({ status: 400, error: 'Rossz', code: 'a@example.com\x1b[2J\x9b2J' }) : JSON.stringify(reply) }] } })
+      return Response.json({ result: { isError: !reply, content: [{ type: 'text', text: reply === false ? 'Error (403): Tiltva:\u202e a@example.com' : reply === null ? JSON.stringify({ status: 400, error: 'Rossz', code: 'a@example.com\x1b[2J\x9b2J' }) : JSON.stringify(reply) }] } })
     })
     let out = '', err = ''
     vi.spyOn(process.stdout, 'write').mockImplementation(chunk => { out += chunk; return true })
@@ -339,7 +339,7 @@ describe('orders MCP', () => {
 
   it('hides the contact in a refusal too', async () => {
     const name = 'haszno_list_pending_orders'
-    expect((await run(['pending'], name, false)).err).toMatch(/Tiltva: \*\*\*/)
+    expect((await run(['pending'], name, false)).err).toMatch(/Tiltva:  \*\*\*/)
     expect((await run(['pending', '--show-contact'], name, false)).err).toContain('a@example.com')
     for (const argv of [['pending'], ['pending', '--json']]) expect((await run(argv, name, null)).err).not.toMatch(/a@example|[\x1b\x9b]/)
     const typed = await run(['approve', '7', 'a@example.com'], 'haszno_approve_order', {})

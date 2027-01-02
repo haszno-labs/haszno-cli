@@ -39,10 +39,14 @@ export function refuseExtraWords(cmd: Command): void {
   ;(cmd.parent as unknown as { unknownCommand(): never }).unknownCommand()
 }
 
-/** Without credentials the server could answer with example data, which must not look like the shop's own. */
-export function requireLogin(opts: HttpOptions, json: boolean): void {
-  const { apiKey, basicAuth } = resolveConnection(opts, process.env, opts.readConfig)
-  if (!apiKey && !basicAuth) failCli('Ehhez be kell jelentkezni.', 1, { json, code: 'unauthenticated', hint: 'Futtasd: haszno login' })
+/**
+ * Without credentials the server could answer with example data, which must not look like the shop's own.
+ * Returns the options with the login of this moment: a command of several calls stays with its shop when the saved login changes.
+ */
+export function requireLogin(opts: HttpOptions, json: boolean): HttpOptions {
+  const now = resolveConnection(opts, process.env, opts.readConfig)
+  if (!now.apiKey && !now.basicAuth) failCli('Ehhez be kell jelentkezni.', 1, { json, code: 'unauthenticated', hint: 'Futtasd: haszno login' })
+  return { ...opts, ...now }
 }
 
 /** A key limited to some areas is not offered the tools of the others, and an older server does not have the newest ones. */
@@ -50,12 +54,12 @@ export const notOffered = (error: unknown) => (error instanceof McpToolError && 
   ? new CodedError('Ezt a szerver ennek a kulcsnak nem kínálja. Lehet, hogy a szerver még nem ismeri, vagy a kulcs csak más területekhez való: haszno account me', 'not_available') : error)
 
 /** Checks the sign-in, loads the answer and prints it as JSON or text; an error ends the command with exit code 1. */
-export async function answer<T>(cmd: Command, opts: HttpOptions, load: () => Promise<T>, lines: (value: T) => string[], hintFor?: (error: unknown) => string | undefined): Promise<void> {
+export async function answer<T>(cmd: Command, opts: HttpOptions, load: (http: HttpOptions) => Promise<T>, lines: (value: T) => string[], hintFor?: (error: unknown) => string | undefined): Promise<void> {
   const json = wantsJson(cmd)
-  requireLogin(opts, json)
+  const http = requireLogin(opts, json)
   let value: T
   try {
-    value = await load()
+    value = await load(http)
   } catch (error) {
     return failCli(notOffered(error), 1, { json, hint: hintFor?.(error) })
   }
@@ -64,21 +68,23 @@ export async function answer<T>(cmd: Command, opts: HttpOptions, load: () => Pro
 }
 
 // E-mail addresses; 9–15 digits with any space or dash between them, but no ISO date; and a local number cut in parts (555-1234).
-// Letters may stand right beside the digits (4567x12), so a UUID is matched first and kept.
-const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i
+// Letters may stand right beside the digits (4567x12), so a UUID that is no e-mail address is matched first and kept.
+const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}(?![^\s@]{0,90}@)/i
 const CONTACT = new RegExp(`${UUID.source}|${/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?(?<!\d)\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}(?!\d)|(?<!\d)\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}(?!\d)|(?<!\d)(?!(?:19|20)\d\d\D{1,3}(?:19|20)\d\d)\d{4}[\s\p{Cf}\p{Pd}./]{1,3}\d{4}(?!\d)/u.source}`, 'giu')
 
 // customerTel, tel_number: a word of its own, so that „hotel” stays.
 const TEL = /(?:^tel|[_ -]tel|[a-z]Tel|(?:^|[_ -])TEL)(?:$|[A-Z_ -]|no$|num)/
-/** Everything in these describes where and to whom something goes. */
+/** What these hold tells where and to whom something goes; a small number (a fee, an id) and a yes or no do not. */
 const PERSON = /^(?:billing|shipping|delivery|recipient|invoice|contact|addressee)(?:[_ -]?(?:to|info|data|details|contact|party))?$/i
+
+const isPerson = (key: string, item: unknown) => PERSON.test(key) && !!item && typeof item !== 'boolean' && !(typeof item === 'number' && item < 1e6)
 
 // Contact details can also occur in nested cart data and in the message itself.
 export function visible(value: unknown, contact = false, sanitize = true): unknown {
   if (Array.isArray(value)) return value.map(item => visible(item, contact, sanitize))
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value)
-      .filter(([key, item]) => contact || !(TEL.test(key) || (item && typeof item === 'object' && PERSON.test(key)) || /e[-_ ]?mail|phone|mobile|telefon|^tel(?:$|[_ -]|no$|num)|address|street|postal|postcode|zip(?:$|[_ -]?code)|^(?:address)?line[_ -]?\d|(?:customer|first|last|full|billing|shipping)[_ -]?name/i.test(key)))
+      .filter(([key, item]) => contact || !(TEL.test(key) || isPerson(key, item) || /e[-_ ]?mail|phone|mobile|telefon|^tel(?:$|[_ -]|no$|num)|address|street|postal|postcode|zip(?:$|[_ -]?code)|line[_ -]?\d|(?:customer|first|last|full|billing|shipping|delivery|recipient)[_ -]?(?:name|city)/i.test(key)))
       .map(([key, item]) => [String(visible(key, contact, sanitize)), visible(item, contact, sanitize)]))
   }
   if (typeof value !== 'string') return value

@@ -126,8 +126,7 @@ export function registerWatchCommands(watchGroup: Command, opts: HttpOptions = {
           process.stderr.write(`Új elemenként ezt futtatná: ${clean(o.exec)}. Futtatás: --yes\n`)
           return
         }
-        requireLogin(opts, json)
-        await poll(kind, opts, seconds * 1000, json, o.exec, o.showContact)
+        await poll(kind, requireLogin(opts, json), seconds * 1000, json, o.exec, o.showContact)
       })
   }
 }
