@@ -45,7 +45,7 @@ import {
   wantsJson,
   whole,
   writeCliError
-} from "./chunk-IMYRGGUR.js";
+} from "./chunk-B5ZLEHT6.js";
 import {
   CLI_VERSION,
   assertSecureUrl,
@@ -2968,8 +2968,7 @@ function registerWatchCommands(watchGroup, opts = {}) {
 `);
         return;
       }
-      requireLogin(opts, json);
-      await poll(kind, opts, seconds * 1e3, json, o.exec, o.showContact);
+      await poll(kind, requireLogin(opts, json), seconds * 1e3, json, o.exec, o.showContact);
     });
   }
 }
@@ -3181,7 +3180,7 @@ function printOrderBlocks([first = "", ...more2], json, showContact = false) {
   for (const info of more2) process.stderr.write(terminalText(filter(info)) + "\n");
 }
 function registerOrdersCommands(program2, client2, options2 = {}) {
-  const { watchClient = client2, sleep: sleep4 = abortableSleep, httpOpts = {} } = options2;
+  const { watchClient = () => client2, sleep: sleep4 = abortableSleep, httpOpts = {} } = options2;
   const orders = program2.command("orders").description("Rendel\xE9sek kezel\xE9se");
   orders.command("list").description("A legut\xF3bbi rendel\xE9sek list\xE1z\xE1sa (bolt-tokennel 20, API-kulccsal 50)").option(
     "--status <\xE1llapot>",
@@ -3234,8 +3233,8 @@ function registerOrdersCommands(program2, client2, options2 = {}) {
       const [id, ...extra] = command.args;
       const orderId = parseWhole(id);
       if (!Number.isSafeInteger(orderId) || orderId < 1) failCli("Pozit\xEDv eg\xE9sz rendel\xE9sazonos\xEDt\xF3 kell.", 2, { json });
-      requireLogin(httpOpts, json);
-      const tool2 = (await listMcpTools(httpOpts).catch((error) => failCli(error, 1, { json }))).find((t) => t.name === name);
+      const http = requireLogin(httpOpts, json);
+      const tool2 = (await listMcpTools(http).catch((error) => failCli(visibleError(error, command.opts().showContact), 1, { json }))).find((t) => t.name === name);
       const hint = `Az eszk\xF6z adatai: haszno tool describe ${name}`;
       if (!tool2 || !takes(tool2, "confirm") || !takes(tool2, "orderId")) {
         failCli("Az eszk\xF6z vagy a biztons\xE1gos el\u0151n\xE9zet nem \xE9rhet\u0151 el.", 1, { json, hint });
@@ -3255,7 +3254,7 @@ function registerOrdersCommands(program2, client2, options2 = {}) {
       }
       let blocks;
       try {
-        blocks = await callMcpBlocks(name, args, httpOpts, yes ? void 0 : "preview");
+        blocks = await callMcpBlocks(name, args, http, yes ? void 0 : "preview");
       } catch (error) {
         const cause = visibleError(apiError(error), command.opts().showContact);
         return failCli(yes ? writeError(cause) : cause, 1, {
@@ -3286,7 +3285,7 @@ function registerOrdersCommands(program2, client2, options2 = {}) {
     if (!/^\d+$/.test(opts.interval) || seconds < MIN_INTERVAL_S || seconds > 86400) {
       failCli(`Hiba: az --interval ${MIN_INTERVAL_S} \xE9s 86400 k\xF6z\xF6tti eg\xE9sz sz\xE1m.`, 2);
     }
-    await watchOrders(watchClient, seconds * 1e3, isJsonMode3(cmd), sleep4);
+    await watchOrders(watchClient(), seconds * 1e3, isJsonMode3(cmd), sleep4);
   });
   orders.command("show <id>").description("Egy rendel\xE9s r\xE9szletes adatai t\xE9telekkel \xE9s esem\xE9nynapl\xF3val").action(async (idStr, _opts, cmd) => {
     const id = parseWhole(idStr);
@@ -16059,30 +16058,23 @@ function shopAction(group, opts, verb, description, name, ids2 = []) {
   cmd.argument("[adat...]", "Sz\u0171r\u0151k vagy adatok n\xE9v=\xE9rt\xE9k alakban");
   cmd.action(async (...values) => {
     const { args, yes, showContact, text } = cmd.opts();
-    await answer(cmd, opts, async () => {
-      const tool2 = (await listMcpTools(opts)).find((t) => t.name === name);
+    const load = async (http) => {
+      const tool2 = (await listMcpTools(http)).find((t) => t.name === name);
       if (!tool2) throw new CodedError("A modul nem \xE9rhet\u0151 el. Ellen\u0151rizd a modul \xE1llapot\xE1t \xE9s a jogosults\xE1gokat.", "not_available");
       const pairs = values[ids2.length ? 1 : 0];
-      const parse = (given3, words2) => {
-        try {
-          return toolArguments(tool2, given3, words2);
-        } catch (error) {
-          throw visibleError(error, showContact);
-        }
-      };
-      const input = parse(args, pairs);
+      const input = toolArguments(tool2, args, pairs);
       delete input.confirm;
       const set = (keys, raw) => {
         const key = keys.find((k) => takes(tool2, k));
         if (!key || !raw.trim() || Object.hasOwn(input, key)) throw new Error("Hi\xE1nyz\xF3 vagy ism\xE9telt adat. S\xFAg\xF3: haszno tool describe " + name);
-        Object.assign(input, parse(void 0, [key + "=" + raw]));
+        Object.assign(input, toolArguments(tool2, void 0, [key + "=" + raw]));
       };
       if (ids2.length) set(ids2, values[0]);
       if (verb === "reply") set(["message", "text", "body", "content", "reply"], text);
       if (write && !yes) return visible({ preview: true, tool: name, input }, showContact);
       if (write && takes(tool2, "confirm")) input.confirm = true;
       try {
-        const [raw = ""] = await callMcpBlocks(name, input, opts, write ? void 0 : "read");
+        const [raw = ""] = await callMcpBlocks(name, input, http, write ? void 0 : "read");
         let data;
         try {
           data = JSON.parse(raw);
@@ -16091,9 +16083,12 @@ function shopAction(group, opts, verb, description, name, ids2 = []) {
         }
         return visible(data, showContact);
       } catch (error) {
-        throw visibleError(write ? writeError(apiError(error)) : apiError(error), showContact);
+        throw write ? writeError(apiError(error)) : apiError(error);
       }
-    }, (data) => write && !yes ? ["El\u0151n\xE9zet. V\xE9grehajt\xE1s: --yes", ...lines(data)] : lines(data));
+    };
+    await answer(cmd, opts, (http) => load(http).catch((error) => {
+      throw visibleError(error, showContact);
+    }), (data) => write && !yes ? ["El\u0151n\xE9zet. V\xE9grehajt\xE1s: --yes", ...lines(data)] : lines(data));
   });
 }
 function registerCustomersCommands(program2, opts) {
@@ -18390,7 +18385,7 @@ registerWorkflow(program, createClient({ ...connection, retry: false }), connect
 registerProductsCommands(program, client, sharedOpts);
 registerProposalsCommands(program, client);
 registerRulesCommands(program, client);
-registerOrdersCommands(program, client, { watchClient: createClient({ ...sharedOpts, retry: false }), httpOpts: sharedOpts });
+registerOrdersCommands(program, client, { watchClient: () => createClient({ ...sharedOpts, ...resolveConnection(sharedOpts), retry: false }), httpOpts: sharedOpts });
 registerCustomersCommands(program, sharedOpts);
 registerMessagesCommands(program, sharedOpts);
 registerCouponsCommands(program, sharedOpts);

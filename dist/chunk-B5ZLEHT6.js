@@ -587,30 +587,32 @@ function refuseExtraWords(cmd) {
   cmd.parent.unknownCommand();
 }
 function requireLogin(opts, json) {
-  const { apiKey, basicAuth } = resolveConnection(opts, process.env, opts.readConfig);
-  if (!apiKey && !basicAuth) failCli("Ehhez be kell jelentkezni.", 1, { json, code: "unauthenticated", hint: "Futtasd: haszno login" });
+  const now = resolveConnection(opts, process.env, opts.readConfig);
+  if (!now.apiKey && !now.basicAuth) failCli("Ehhez be kell jelentkezni.", 1, { json, code: "unauthenticated", hint: "Futtasd: haszno login" });
+  return { ...opts, ...now };
 }
 var notOffered = (error) => error instanceof McpToolError && /^(?:MCP error -32602: )?Tool \w+ (?:not found|disabled)/.test(error.message) ? new CodedError("Ezt a szerver ennek a kulcsnak nem k\xEDn\xE1lja. Lehet, hogy a szerver m\xE9g nem ismeri, vagy a kulcs csak m\xE1s ter\xFCletekhez val\xF3: haszno account me", "not_available") : error;
 async function answer(cmd, opts, load, lines, hintFor) {
   const json = wantsJson(cmd);
-  requireLogin(opts, json);
+  const http = requireLogin(opts, json);
   let value;
   try {
-    value = await load();
+    value = await load(http);
   } catch (error) {
     return failCli(notOffered(error), 1, { json, hint: hintFor?.(error) });
   }
   if (json) printJson(value);
   else printLines(lines(value));
 }
-var UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i;
+var UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}(?![^\s@]{0,90}@)/i;
 var CONTACT = new RegExp(`${UUID.source}|${/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?(?<!\d)\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}(?!\d)|(?<!\d)\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}(?!\d)|(?<!\d)(?!(?:19|20)\d\d\D{1,3}(?:19|20)\d\d)\d{4}[\s\p{Cf}\p{Pd}./]{1,3}\d{4}(?!\d)/u.source}`, "giu");
 var TEL = /(?:^tel|[_ -]tel|[a-z]Tel|(?:^|[_ -])TEL)(?:$|[A-Z_ -]|no$|num)/;
 var PERSON = /^(?:billing|shipping|delivery|recipient|invoice|contact|addressee)(?:[_ -]?(?:to|info|data|details|contact|party))?$/i;
+var isPerson = (key, item) => PERSON.test(key) && !!item && typeof item !== "boolean" && !(typeof item === "number" && item < 1e6);
 function visible2(value, contact = false, sanitize = true) {
   if (Array.isArray(value)) return value.map((item) => visible2(item, contact, sanitize));
   if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).filter(([key, item]) => contact || !(TEL.test(key) || item && typeof item === "object" && PERSON.test(key) || /e[-_ ]?mail|phone|mobile|telefon|^tel(?:$|[_ -]|no$|num)|address|street|postal|postcode|zip(?:$|[_ -]?code)|^(?:address)?line[_ -]?\d|(?:customer|first|last|full|billing|shipping)[_ -]?name/i.test(key))).map(([key, item]) => [String(visible2(key, contact, sanitize)), visible2(item, contact, sanitize)]));
+    return Object.fromEntries(Object.entries(value).filter(([key, item]) => contact || !(TEL.test(key) || isPerson(key, item) || /e[-_ ]?mail|phone|mobile|telefon|^tel(?:$|[_ -]|no$|num)|address|street|postal|postcode|zip(?:$|[_ -]?code)|line[_ -]?\d|(?:customer|first|last|full|billing|shipping|delivery|recipient)[_ -]?(?:name|city)/i.test(key))).map(([key, item]) => [String(visible2(key, contact, sanitize)), visible2(item, contact, sanitize)]));
   }
   if (typeof value !== "string") return value;
   const text = sanitize ? clean(value) : value;
@@ -767,7 +769,7 @@ function writeCliError(err, { json = jsonMode(), code, human, hint: fallbackHint
     throw new CliCapturedError(msg, typeof apiErr?.code === "string" && apiErr.code || code || ownCode(err) || "command_failed", fallbackHint && redact(fallbackHint), docsUrl(apiErr?.docs ?? docs));
   }
   if (deferExit) observedFailure = invocationResult(1, err, code);
-  const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err)).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ").trim();
+  const message = redact(err instanceof NetworkError ? err.text : err instanceof Error ? err.message : String(err)).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim();
   const api = err instanceof HasznoApiError ? err : void 0;
   const plain = (text2) => redact(text2).replace(/[\p{Cc}\p{Cf}]/gu, "");
   const apiCode = typeof api?.code === "string" ? plain(api.code) : void 0;
@@ -2354,7 +2356,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-4LOHOU5C.js");
+    const { runAdsMcp } = await import("./ads-mcp-KBIP4ILE.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2451,4 +2453,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-IMYRGGUR.js.map
+//# sourceMappingURL=chunk-B5ZLEHT6.js.map
