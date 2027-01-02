@@ -311,3 +311,82 @@ describe('orders demo', () => {
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true })
   })
 })
+
+describe('orders MCP', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  async function run(argv: string[], name: string, reply: unknown) {
+    const calls: { name: string; arguments: Record<string, unknown> }[] = []
+    const properties = { orderId: { type: 'integer' }, confirm: { type: 'boolean' }, reason: { type: 'string' }, note: { type: 'string' } }
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_, init) => {
+      const { method, params } = JSON.parse(String(init?.body))
+      if (method === 'tools/list') return Response.json({ result: { tools: [{ name, inputSchema: { properties } }] } })
+      calls.push(params)
+      if (reply instanceof Error) throw reply
+      return Response.json({ result: { isError: reply === false, content: [{ type: 'text', text: reply === false ? 'Error (403): Tiltva' : JSON.stringify(reply) }] } })
+    })
+    let out = '', err = ''
+    vi.spyOn(process.stdout, 'write').mockImplementation(chunk => { out += chunk; return true })
+    vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { err += chunk; return true })
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+    const program = new Command().option('--json').exitOverride()
+    registerOrdersCommands(program, makeClient(), { httpOpts: { apiKey: 'haszno_test_fixture', fetch, readConfig: () => ({}) } })
+    await program.parseAsync(['orders', ...argv], { from: 'user' }).catch(error => {
+      if (!exit.mock.calls.length) throw error
+    })
+    return { calls, out, err, code: exit.mock.calls[0]?.[0] }
+  }
+
+  it('reads pending orders without confirmation', async () => {
+    const name = 'haszno_list_pending_orders'
+    const result = await run(['pending', '--json'], name, [{ id: 7 }])
+    expect(result.calls).toEqual([{ name, arguments: {} }])
+    expect(JSON.parse(result.out)).toEqual([{ id: 7 }])
+  })
+
+  describe.each([
+    ['approve', 'haszno_approve_order'],
+    ['reject', 'haszno_reject_order'],
+    ['forward', 'haszno_forward_order'],
+    ['cancel', 'haszno_cancel_order'],
+    ['note', 'haszno_set_order_note'],
+    ['invoice', 'haszno_create_order_invoice'],
+  ])('%s', (action, name) => {
+    const note = action === 'note'
+    const reason = action === 'reject' || action === 'cancel'
+    const args = [action, '7', ...(note ? ['teszt'] : reason ? ['--reason', 'teszt'] : [])]
+    const inputs = { orderId: 7, ...(note && { note: 'teszt' }), ...(reason && { reason: 'teszt' }) }
+
+    it.each([false, true])('sends confirm=%s only as requested', async confirm => {
+      const reply = { preview: !confirm }
+      const result = await run([...args, '--json', ...(confirm ? ['--yes'] : [])], name, reply)
+      expect(result.calls).toEqual([{ name, arguments: { ...inputs, confirm } }])
+      expect(JSON.parse(result.out)).toEqual(reply)
+    })
+
+    it('refuses confirmation as data', async () => {
+      const result = await run([...args, 'confirm=true'], name, {})
+      expect(result.calls).toEqual([])
+      expect(result.code).toBe(2)
+    })
+
+    it('reports a refusal', async () => {
+      const result = await run([...args, '--yes'], name, false)
+      expect(result.code).toBe(1)
+      expect(result.calls).toHaveLength(1)
+    })
+
+    it('prints the approval link once', async () => {
+      const approvalUrl = 'https://example.invalid/7'
+      const result = await run([...args, '--yes'], name, { pending: true, approvalUrl })
+      expect(result.out).toContain(approvalUrl)
+      expect(result.calls).toHaveLength(1)
+    })
+
+    it('advises checking the order after a timeout', async () => {
+      const result = await run([...args, '--yes', '--json'], name, new Error('timeout'))
+      expect(result.calls).toHaveLength(1)
+      expect(result.err).toContain('orders show 7')
+    })
+  })
+})

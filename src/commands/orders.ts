@@ -21,7 +21,9 @@ import { stripVTControlCharacters } from 'node:util'
 import { Command } from 'commander'
 import { resolveConnection } from '../client/config.js'
 import { type HttpOptions, isShopToken } from '../client/http.js'
-import { mcpJson, mcpJsonBlocks } from '../client/mcp-json.js'
+import { callMcpBlocks, listMcpTools } from '../client/mcp.js'
+import { inputsOf, printToolAnswer, takes, terminalText, toolArguments } from '../client/tool-args.js'
+import { apiError, mcpJson, mcpJsonBlocks, writeError } from '../client/mcp-json.js'
 import { parseWhole } from '../client/numbers.js'
 import { clean, printJson, printLines, requireLogin, table } from '../client/text.js'
 import { localDateTime } from '../client/time.js'
@@ -310,6 +312,72 @@ export function registerOrdersCommands(
         printOrdersTable(list)
       }
     })
+
+  orders.command('pending')
+    .description('Jóváhagyásra váró rendelések listázása')
+    .action(async (_, cmd: Command) => {
+      const json = isJsonMode(cmd)
+      requireLogin(httpOpts, json)
+      try {
+        const [rows, ...more] = await callMcpBlocks('haszno_list_pending_orders', {}, httpOpts, 'read')
+        printToolAnswer(rows, json)
+        for (const info of more) process.stderr.write(terminalText(info) + '\n')
+      } catch (error) {
+        failCli(apiError(error), 1, { json })
+      }
+    })
+
+  for (const [action, name, description] of [
+    ['approve', 'haszno_approve_order', 'Rendelés jóváhagyása'],
+    ['reject', 'haszno_reject_order', 'Rendelés elutasítása'],
+    ['forward', 'haszno_forward_order', 'Rendelés továbbítása a beszállítónak'],
+    ['cancel', 'haszno_cancel_order', 'Rendelés törlése'],
+    ['note', 'haszno_set_order_note', 'Megjegyzés beállítása'],
+    ['invoice', 'haszno_create_order_invoice', 'Számla kiállítása'],
+  ]) {
+    const command = orders.command(action).description(description).argument('<id>', 'Rendelés azonosítója')
+      .option('--yes', 'Végrehajtás, enélkül csak előnézet')
+    if (action === 'note') command.argument('<szöveg>', 'Megjegyzés')
+    if (action === 'reject' || action === 'cancel') command.option('--reason <indok>', 'Indoklás')
+    command.argument('[adat...]', `További név=érték párok (haszno tool describe ${name})`)
+      .action(async () => {
+        const json = isJsonMode(command)
+        const { yes, reason } = command.opts<{ yes?: boolean; reason?: string }>()
+        const [id, ...extra] = command.args
+        const orderId = parseWhole(id)
+        if (!Number.isSafeInteger(orderId) || orderId < 1) failCli('Pozitív egész rendelésazonosító kell.', 2, { json })
+        requireLogin(httpOpts, json)
+        const tool = (await listMcpTools(httpOpts).catch(error => failCli(error, 1, { json }))).find(t => t.name === name)
+        const hint = `Az eszköz adatai: haszno tool describe ${name}`
+        if (!tool || !takes(tool, 'confirm') || !takes(tool, 'orderId')) {
+          failCli('Az eszköz vagy a biztonságos előnézet nem érhető el.', 1, { json, hint })
+        }
+        const note = action === 'note' ? extra.shift() : undefined
+        let args: Record<string, unknown>
+        try {
+          const fixed = { orderId, confirm: !!yes, ...(note !== undefined && { note }), ...(reason !== undefined && { reason }) }
+          args = toolArguments(tool, JSON.stringify(fixed), extra)
+          if (extra.some(pair => Object.hasOwn(fixed, pair.split('=', 1)[0]))) {
+            throw new Error('Az adat nem írható felül. Megerősítés csak a --yes kapcsolóval.')
+          }
+          const missing = inputsOf(tool).filter(i => i.required && !Object.hasOwn(args, i.name))
+          if (missing.length) throw new Error(`Hiányzó adat: ${missing.map(i => i.name).join(', ')}`)
+        } catch (error) {
+          return failCli(error, 2, { json, hint })
+        }
+        let blocks: string[]
+        try {
+          blocks = await callMcpBlocks(name, args, httpOpts, yes ? undefined : 'preview')
+        } catch (error) {
+          const cause = apiError(error)
+          return failCli(yes ? writeError(cause) : cause, 1, { json,
+            hint: yes ? `Újraküldés előtt ellenőrizd a rendelést: haszno orders show ${orderId}` : hint })
+        }
+        if (!yes && !json) printLines(['Előnézet. Végrehajtás a --yes kapcsolóval.'])
+        printToolAnswer(blocks[0], json)
+        for (const info of blocks.slice(1)) process.stderr.write(terminalText(info) + '\n')
+      })
+  }
 
   // ── orders late ────────────────────────────────────────────────────────────
   orders
