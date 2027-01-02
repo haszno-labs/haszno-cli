@@ -202,6 +202,8 @@ async function manualUpdate(program: Command, yes: boolean) {
 
 export function registerUpdateCommands(program: Command) {
   const update = program.command('update').description('A Haszno CLI frissítése és az automatikus frissítés kezelése')
+    // A mistyped „disable” or a version number must not install anything.
+    .allowExcessArguments(false)
     .option('--all', 'Kompatibilis CLI-, MCP- és skill-frissítések keresése Linuxon')
     .option('--yes', 'A frissítés telepítése')
     .action(async ({ all, yes }) => {

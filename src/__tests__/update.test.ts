@@ -82,6 +82,14 @@ describe('automatic CLI updates', () => {
     expect(digest).not.toHaveBeenCalled()
   })
 
+  it.each(['disble', '0.39.0'])('installs nothing when it does not know the word %s', async (word) => {
+    const run = vi.mocked(execFileSync).mockReset()
+    const program = new Command().version('0.35.1').option('--json').exitOverride().configureOutput({ writeErr: () => {} })
+    registerUpdateCommands(program)
+    await expect(program.parseAsync(['update', word, '--yes'], { from: 'user' })).rejects.toThrow(/too many arguments/)
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it('creates one persistent user timer with a bounded oneshot task and literal paths', () => {
     const files = updateUnitFiles('/opt/Node v22/node', '/home/a%u/$HOME/cli.js')
     expect(Object.keys(files)).toEqual(['haszno-cli-update.service', 'haszno-cli-update.timer'])
