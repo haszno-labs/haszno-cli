@@ -14,7 +14,7 @@ async function notice(options: NoticeOptions, current = '0.18.0') {
   let stdout = '', stderr = ''
   const out = vi.spyOn(process.stdout, 'write').mockImplementation((s) => { stdout += String(s); return true })
   const err = vi.spyOn(process.stderr, 'write').mockImplementation((s) => { stderr += String(s); return true })
-  await startUpdateNotice(current, { argv: ['orders', 'list'], env: {}, isTTY: true, file: join(dir, 'state', 'notice.json'), ...options })()
+  await startUpdateNotice(current, { argv: ['orders', 'list'], env: {}, isTTY: true, path: '/lib/node_modules/@haszno/cli/dist/index.js', file: join(dir, 'state', 'notice.json'), ...options })()
   // Not restoreAllMocks: it would also forget the calls of the fetch mock.
   out.mockRestore()
   err.mockRestore()
@@ -24,7 +24,7 @@ async function notice(options: NoticeOptions, current = '0.18.0') {
 describe('new version notice', () => {
   it('prints one stderr line across a 0.x minor, once a day', async () => {
     const fetch = registry('0.22.0')
-    expect(await notice({ fetch })).toEqual({ stdout: '', stderr: 'Új verzió érhető el: 0.18.0 → 0.22.0. Frissítés: npm i -g @haszno/cli@latest\n' })
+    expect(await notice({ fetch })).toEqual({ stdout: '', stderr: 'Új verzió érhető el: 0.18.0 → 0.22.0. Frissítés: haszno update\n' })
     expect(await notice({ fetch })).toEqual({ stdout: '', stderr: '' })
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch.mock.calls[0]![0]).toBe('https://registry.npmjs.org/@haszno/cli/latest')
@@ -43,6 +43,10 @@ describe('new version notice', () => {
   })
 
   it.each<[string, NoticeOptions]>([
+    ['checkout', { path: '/repo/dist/index.js' }],
+    ['manual update', { argv: ['--profile', 'default', 'update'] }],
+    ['compact', { argv: ['--compact'] }],
+    ['fields list', { argv: ['--fields', 'id'] }],
     ['--json', { argv: ['orders', 'list', '--json'] }],
     ['--fields', { argv: ['--fields=id', 'orders', 'list'] }],
     ['shell completion', { argv: ['completion', 'bash'] }],
@@ -55,9 +59,19 @@ describe('new version notice', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it('skips development versions and retries invalid responses', async () => {
+    const fetch = registry('0.39.0')
+    await notice({ fetch }, '0.35.1-dev')
+    expect(fetch).not.toHaveBeenCalled()
+    fetch.mockResolvedValueOnce(new Response('', { status: 503 })).mockResolvedValueOnce(Response.json({}))
+    for (let i = 0; i < 2; i++) expect((await notice({ fetch })).stderr).toBe('')
+    expect((await notice({ fetch }, '0.35.1')).stderr).toContain('0.39.0')
+  })
+
   it('swallows network and file errors', async () => {
     const offline = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error('offline'))
     expect(await notice({ fetch: offline })).toEqual({ stdout: '', stderr: '' })
+    expect((await notice({ fetch: registry('0.39.0') })).stderr).toContain('haszno update')
     const file = join(dir, 'not-a-directory')
     writeFileSync(file, '')
     const fetch = registry('9.0.0')
