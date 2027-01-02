@@ -323,7 +323,7 @@ describe('orders MCP', () => {
       if (method === 'tools/list') return Response.json({ result: { tools: [{ name, inputSchema: { properties } }] } })
       calls.push(params)
       if (reply instanceof Error) throw reply
-      return Response.json({ result: { isError: !reply, content: [{ type: 'text', text: reply === false ? 'Error (403): Tiltva:\u202e a@example.com' : reply === null ? JSON.stringify({ status: 400, error: 'Rossz', code: 'a@example.com\x1b[2J\x9b2J' }) : JSON.stringify(reply) }] } })
+      return Response.json({ result: { isError: !reply, content: [{ type: 'text', text: reply === false ? 'Error (403): Tiltva:\u202e a@example.com' : reply === null ? JSON.stringify({ status: '400\x1b[2J', error: 'Rossz', code: 'a@example.com\x1b[2J\x9b2J' }) : JSON.stringify(reply) }] } })
     })
     let out = '', err = ''
     vi.spyOn(process.stdout, 'write').mockImplementation(chunk => { out += chunk; return true })

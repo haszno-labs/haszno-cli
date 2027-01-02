@@ -21,5 +21,8 @@ it('hides telephone numbers however they are written, and leaves dates and price
   expect(visible({ 'a@example.com': { tel_number: 36301234567, telnum: 1, note: 'x' } })).toEqual({ '***': { note: 'x' } })
   expect(visible({ customerTel: 36301234567, billingZip: '1234', line1: 'Fő utca 1', billing: { name: 'Anna' }, shipping: 990, hotel: 'x', HOTEL: 'y' })).toEqual({ shipping: 990, hotel: 'x', HOTEL: 'y' })
   expect(visible({ contact: 36301234567, shippingLine1: 'Fő utca 1', recipient: 'Anna, Budapest', invoice: true })).toEqual({ invoice: true })
+  // What the hosted tools send, and a number under a name nobody thought of.
+  expect(visible({ customerEmail: 'a@b', customerName: 'Anna', contactName: 'Anna', call: 36301234567, orderCount: 2, externalId: 7412589630123, totalSpentGross: 1200000 }))
+    .toEqual({ orderCount: 2, externalId: 7412589630123, totalSpentGross: 1200000 })
   expect(visible('12345678-1234-4234-8234-123456789012@example.com', false, false)).toBe('***')
 })

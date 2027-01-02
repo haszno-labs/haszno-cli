@@ -827,6 +827,13 @@ describe('CSV prices', () => {
     expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0])).toMatchObject({ saved: [], pending: [1, 2], errors: [] })
   })
 
+  it('takes back its own export of an article number with an invisible character', async () => {
+    const odd = mkClient({ products: { list: async () => [mkProduct({ sku: 'A\u200bB' })] } })
+    await cmdList(odd, { csv: true })
+    await importPrices(odd, vi.mocked(console.log).mock.calls[0]![0], { yes: true })
+    expect(vi.mocked(console.log).mock.lastCall![0]).toBe('Nincs árváltozás.')
+  })
+
   it('refuses a file whose article number belongs to another product', async () => {
     await expect(importPrices(client, 'id;sku;priceGross\n1;OTHER;10', { yes: true })).rejects.toThrow('cikkszám')
     expect(call).not.toHaveBeenCalled()

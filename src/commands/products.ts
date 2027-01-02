@@ -525,6 +525,9 @@ function priceArgs(tool?: McpTool) {
   throw new Error('Az eszköz nem érhető el vagy nem támogatja az egyedi árakat. Ellenőrzés: haszno tool describe ' + bulk)
 }
 
+/** The export leaves out invisible characters, and a spreadsheet may change the spaces. */
+const bare = (sku: string | undefined) => (sku ?? '').replace(/[\p{Cc}\p{Cf}\s]/gu, '')
+
 export async function importPrices(client: HasznoClient, text: string,
   { yes, json, ...http }: { yes?: boolean; json?: boolean; apiKey?: string; basicAuth?: string; baseUrl?: string }) {
   const [header, ...rows] = parseCsv(text)
@@ -537,7 +540,7 @@ export async function importPrices(client: HasznoClient, text: string,
   const idAt = column('id'), priceAt = column('pricegross'), skuAt = names.indexOf('sku')
   const list = await client.products.list({ all: true })
   const prices = new Map(list.map(p => [p.id, p.priceGross]))
-  const skus = new Map(list.map(p => [p.id, clean(p.sku)]))
+  const skus = new Map(list.map(p => [p.id, bare(p.sku)]))
   const seen = new Set<number>()
   const changes = []
   for (const { line, cells } of rows) {
@@ -553,7 +556,7 @@ export async function importPrices(client: HasznoClient, text: string,
     const before = prices.get(id)
     if (!Number.isSafeInteger(id) || id <= 0 || before === undefined) throw new Error(`${line}. sor: ismeretlen termékazonosító.`)
     // The file of another shop or server.
-    if (skuAt >= 0 && clean(cells[skuAt]) !== skus.get(id)) throw new Error(`${line}. sor: a cikkszám nem a #${id} terméké. Ha a táblázatkezelő írta át, töröld a sku oszlopot.`)
+    if (skuAt >= 0 && bare(cells[skuAt]) !== skus.get(id)) throw new Error(`${line}. sor: a cikkszám nem a #${id} terméké. Ha a táblázatkezelő írta át, töröld a sku oszlopot.`)
     if (seen.has(id)) throw new Error(`${line}. sor: ismételt azonosító (#${id}).`)
     seen.add(id)
     if (priceGross !== before) changes.push({ line, id, before, priceGross })
