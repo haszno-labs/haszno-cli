@@ -149,7 +149,7 @@ haszno reviews [--status pending] [--max-rating 2]         # mit írtak a vevők
 haszno google topic pelda.hu [--part google|ai]            # bármilyen cég oldala: hol áll a saját témájában, és kik vezetik (akár 2 perc, napi keret)
 ```
 
-A vevő elérhetőségei csak `--show-contact` kapcsolóval látszanak; szabad szövegben csak az e-mail-címet és a szokásos módon írt telefonszámot ismeri fel.
+Az `orders pending`, a fenti rendelésműveletek, a `customers`, a `messages`, a `carts`, a `warranty` és a `watch messages` csak `--show-contact` kapcsolóval mutatja az elérhetőségeket; szabad szövegben csak az e-mail-címet és a szokásos módon írt telefonszámot ismeri fel.
 
 A termékszövegek bekötött Medusa-, WooCommerce- és Shopify-boltnál működnek. A `bulk preview` fájlja egy lista (vagy `{"items": [...]}`):
 
