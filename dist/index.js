@@ -26,7 +26,7 @@ import {
   szamlazoHint,
   szamlazzhuHint,
   writeCliError
-} from "./chunk-O7CYFLDS.js";
+} from "./chunk-4GH2NJ77.js";
 import {
   CLI_VERSION,
   MAX_RETRY_AFTER_MS,
@@ -827,7 +827,7 @@ var clean = (value) => typeof value === "string" || typeof value === "number" ? 
 var cut = (value, max) => value.length > max ? `${value.slice(0, max - 1)}\u2026` : value;
 var whole = (n2) => Math.round(n2).toLocaleString("hu-HU");
 var wantsJson = (cmd) => cmd.optsWithGlobals().json === true;
-var terminalJson = (value, indent = 0) => JSON.stringify(value, null, indent).replace(/[\x7f-\x9f]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`);
+var terminalJson = (value, indent = 0) => JSON.stringify(value, null, indent).replace(/[\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 var printJson = (value) => {
   process.stdout.write(terminalJson(value, 2) + "\n");
 };
@@ -862,11 +862,11 @@ async function answer(cmd, opts, load, lines3, hintFor) {
   else printLines(lines3(value));
 }
 var UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i;
-var CONTACT = new RegExp(`${UUID.source}|${/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?(?<!\d)\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}(?!\d)|(?<!\d)\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}(?!\d)/u.source}`, "giu");
+var CONTACT = new RegExp(`${UUID.source}|${/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?(?<!\d)\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}(?!\d)|(?<!\d)\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}(?!\d)|(?<!\d)(?!(?:19|20)\d\d\D{1,3}(?:19|20)\d\d)\d{4}[\s\p{Cf}\p{Pd}./]{1,3}\d{4}(?!\d)/u.source}`, "giu");
 function visible(value, contact = false, sanitize2 = true) {
   if (Array.isArray(value)) return value.map((item) => visible(item, contact, sanitize2));
   if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).filter(([key]) => contact || !/e[-_ ]?mail|phone|mobile|telefon|^tel$|address|street|postal|zipCode|(?:customer|first|last|full|billing|shipping)[_ -]?name/i.test(key)).map(([key, item]) => [sanitize2 ? clean(key) : key, visible(item, contact, sanitize2)]));
+    return Object.fromEntries(Object.entries(value).filter(([key]) => contact || !/e[-_ ]?mail|phone|mobile|telefon|^tel(?:$|[_ -]|no$|num)|address|street|postal|zipCode|(?:customer|first|last|full|billing|shipping)[_ -]?name/i.test(key)).map(([key, item]) => [String(visible(key, contact, sanitize2)), visible(item, contact, sanitize2)]));
   }
   if (typeof value !== "string") return value;
   const text = sanitize2 ? clean(value) : value;
@@ -1608,6 +1608,7 @@ function registerProductsCommands(program2, client2, connection2) {
     if (connection2 && (apiUrl !== connection2.baseUrl || apiKey2 !== connection2.apiKey))
       failCli("Elt\xE9r\u0151 kapcsolati adatok. Az --api-url \xE9s --api-key csak egyszer adhat\xF3 meg.", 2, { json });
     const pinned = resolveConnection({ ...connection2, apiKey: apiKey2, baseUrl: apiUrl }, process.env, connection2?.readConfig);
+    if (!pinned.apiKey && !pinned.basicAuth) failCli("Ehhez be kell jelentkezni.", 1, { json, code: "unauthenticated", hint: "Futtasd: haszno login" });
     await readFile(file, "utf8").then((text) => importPrices(createClient({ ...connection2, ...pinned }), text, { ...opts, json, ...pinned })).catch(handleError);
   });
   products.command("show <id>").description("Term\xE9k r\xE9szletes adatlapja").action(async (id) => {
