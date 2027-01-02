@@ -134,7 +134,7 @@ describe('manual update', () => {
       const result = await invoke('--yes')
       if (kind === 'npm' || kind === 'pnpm') {
         expect(result.installed).toBe(true)
-        expect(result.command).toBe((kind === 'npm' ? 'npm install' : 'pnpm add') + ' -g @haszno/cli@0.39.0 --ignore-scripts' + (kind === 'pnpm' ? ' --config.ignore-pnpmfile=true' : ''))
+        expect(result.command).toBe((kind === 'npm' ? 'npm install' : 'pnpm add') + ' -g @haszno/cli@0.39.0 --ignore-scripts --@haszno:registry=https://registry.npmjs.org/' + (kind === 'pnpm' ? ' --config.ignore-pnpmfile=true' : ''))
         if (kind === 'pnpm') {
           for (const [, args] of run.mock.calls) expect(args).toContain('--config.ignore-pnpmfile=true')
         }

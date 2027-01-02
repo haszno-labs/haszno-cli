@@ -534,8 +534,10 @@ export async function importPrices(client: HasznoClient, text: string,
     if (index < 0 || names.lastIndexOf(key) !== index) throw new Error('Pontosan egy id és egy priceGross oszlop kell.')
     return index
   }
-  const idAt = column('id'), priceAt = column('pricegross')
-  const prices = new Map((await client.products.list({ all: true })).map(p => [p.id, p.priceGross]))
+  const idAt = column('id'), priceAt = column('pricegross'), skuAt = names.indexOf('sku')
+  const list = await client.products.list({ all: true })
+  const prices = new Map(list.map(p => [p.id, p.priceGross]))
+  const skus = new Map(list.map(p => [p.id, clean(p.sku)]))
   const seen = new Set<number>()
   const changes = []
   for (const { line, cells } of rows) {
@@ -550,6 +552,8 @@ export async function importPrices(client: HasznoClient, text: string,
       throw new Error(`${line}. sor: hibás oszlopszám vagy ár.`)
     const before = prices.get(id)
     if (!Number.isSafeInteger(id) || id <= 0 || before === undefined) throw new Error(`${line}. sor: ismeretlen termékazonosító.`)
+    // The file of another shop or server.
+    if (skuAt >= 0 && clean(cells[skuAt]) !== skus.get(id)) throw new Error(`${line}. sor: a cikkszám nem a #${id} terméké. Ha a táblázatkezelő írta át, töröld a sku oszlopot.`)
     if (seen.has(id)) throw new Error(`${line}. sor: ismételt azonosító (#${id}).`)
     seen.add(id)
     if (priceGross !== before) changes.push({ line, id, before, priceGross })
@@ -557,6 +561,7 @@ export async function importPrices(client: HasznoClient, text: string,
 
   const errors: string[] = []
   const saved: number[] = []
+  const pending: number[] = []
   if (changes.length) {
     const args = priceArgs((await listMcpTools(http)).find(t => t.name === bulk))
     for (const confirm of yes ? [false, true] : [false]) {
@@ -572,7 +577,7 @@ export async function importPrices(client: HasznoClient, text: string,
               (confirm && [result.applied, result.updated, result.changed].some(value => value === false || value === 0)) || result.unchanged || preview === confirm || (confirm && !applied)) {
             throw new Error('Ellenőrizd a szerver válaszát: ' + terminalJson(result))
           }
-          if (confirm) saved.push(id)
+          if (confirm) (result.pending === true ? pending : saved).push(id)
           else if (!json) console.log(`${line}. sor (#${id}): ${prices.get(id)} → ${priceGross} Ft`)
         } catch (error) {
           const reason = confirm ? writeError(error) : error
@@ -584,9 +589,9 @@ export async function importPrices(client: HasznoClient, text: string,
     }
   }
   if (errors.length) process.exitCode = 1
-  if (json) return console.log(terminalJson({ changes, saved, errors }))
+  if (json) return console.log(terminalJson({ changes, saved, pending, errors }))
   for (const error of errors) console.error(error)
   if (!changes.length) console.log('Nincs árváltozás.')
-  else if (yes) console.log(`Mentve: ${saved.length}/${changes.length}`)
+  else if (yes) console.log(`Mentve: ${saved.length}/${changes.length}` + (pending.length ? `, jóváhagyásra vár: ${pending.length}` : ''))
   else if (!errors.length) console.log('Előnézet. Mentéshez add meg a --yes kapcsolót.')
 }

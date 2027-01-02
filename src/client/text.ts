@@ -68,12 +68,17 @@ export async function answer<T>(cmd: Command, opts: HttpOptions, load: () => Pro
 const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i
 const CONTACT = new RegExp(`${UUID.source}|${/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?(?<!\d)\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}(?!\d)|(?<!\d)\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}(?!\d)|(?<!\d)(?!(?:19|20)\d\d\D{1,3}(?:19|20)\d\d)\d{4}[\s\p{Cf}\p{Pd}./]{1,3}\d{4}(?!\d)/u.source}`, 'giu')
 
+// customerTel, tel_number: a word of its own, so that „hotel” stays.
+const TEL = /(?:^tel|[_ -]tel|[a-z]Tel|(?:^|[_ -])TEL)(?:$|[A-Z_ -]|no$|num)/
+/** Everything in these describes where and to whom something goes. */
+const PERSON = /^(?:billing|shipping|delivery|recipient|invoice|contact|addressee)(?:[_ -]?(?:to|info|data|details|contact|party))?$/i
+
 // Contact details can also occur in nested cart data and in the message itself.
 export function visible(value: unknown, contact = false, sanitize = true): unknown {
   if (Array.isArray(value)) return value.map(item => visible(item, contact, sanitize))
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value)
-      .filter(([key]) => contact || !/e[-_ ]?mail|phone|mobile|telefon|^tel(?:$|[_ -]|no$|num)|address|street|postal|zipCode|(?:customer|first|last|full|billing|shipping)[_ -]?name/i.test(key))
+      .filter(([key, item]) => contact || !(TEL.test(key) || (item && typeof item === 'object' && PERSON.test(key)) || /e[-_ ]?mail|phone|mobile|telefon|^tel(?:$|[_ -]|no$|num)|address|street|postal|postcode|zip(?:$|[_ -]?code)|^(?:address)?line[_ -]?\d|(?:customer|first|last|full|billing|shipping)[_ -]?name/i.test(key)))
       .map(([key, item]) => [String(visible(key, contact, sanitize)), visible(item, contact, sanitize)]))
   }
   if (typeof value !== 'string') return value
@@ -81,8 +86,12 @@ export function visible(value: unknown, contact = false, sanitize = true): unkno
   return contact ? text : text.replace(CONTACT, found => (UUID.test(found) && !found.includes('@') ? found : '***'))
 }
 
-/** The same for a failed call: the server may name the person in its sentence. */
+/** The same for a failed call: the server may name the person in its sentence or its code, and a refused argument is quoted. */
 export function visibleError(error: unknown, contact = false): unknown {
-  if (error instanceof Error && !contact) error.message = String(visible(error.message, false, false))
+  if (error instanceof Error && !contact) {
+    error.message = String(visible(error.message, false, false))
+    const { code } = error as { code?: unknown }
+    if (typeof code === 'string') Object.assign(error, { code: visible(code) })
+  }
   return error
 }

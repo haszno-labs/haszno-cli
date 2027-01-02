@@ -821,6 +821,17 @@ describe('CSV prices', () => {
     expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0]).saved).toEqual([1, 2])
   })
 
+  it('tells apart what still waits for an approval', async () => {
+    call.mockImplementation(async (_, args) => [args.confirm ? '{"ok":true,"pending":true,"actionId":42}' : '{"preview":true}'])
+    await importPrices(client, file, { yes: true, json: true })
+    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0])).toMatchObject({ saved: [], pending: [1, 2], errors: [] })
+  })
+
+  it('refuses a file whose article number belongs to another product', async () => {
+    await expect(importPrices(client, 'id;sku;priceGross\n1;OTHER;10', { yes: true })).rejects.toThrow('cikkszám')
+    expect(call).not.toHaveBeenCalled()
+  })
+
   it('stops without claiming success on an unknown write result', async () => {
     call.mockResolvedValueOnce(['{"preview":true}']).mockResolvedValueOnce(['{"preview":true}']).mockResolvedValue(['{}'])
     await importPrices(client, file, { yes: true, json: true })

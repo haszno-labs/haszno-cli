@@ -167,7 +167,9 @@ async function manualUpdate(program: Command, yes: boolean) {
   const kind = installKind(path)
   const latest = await latestVersion(fetch, 10_000).catch(() => undefined)
   const available = latest && stableVersion.test(version) && isNewer(latest, version) ? latest : null
-  const args = [kind === 'pnpm' ? 'add' : 'install', '-g', packageName + '@' + (available ?? 'latest'), '--ignore-scripts']
+  const args = [kind === 'pnpm' ? 'add' : 'install', '-g', packageName + '@' + (available ?? 'latest'), '--ignore-scripts',
+    // The version was read there: a registry set for the scope must not supply another package.
+    '--@haszno:registry=' + registry]
   // Lifecycle flags alone do not disable pnpmfile hooks.
   if (kind === 'pnpm') args.push('--config.ignore-pnpmfile=true')
   const command = [kind === 'pnpm' ? 'pnpm' : 'npm', ...args].join(' ')

@@ -28,12 +28,16 @@ export function shopAction(group: Command, opts: HttpOptions, verb: string, desc
       const tool = (await listMcpTools(opts)).find(t => t.name === name)
       if (!tool) throw new CodedError('A modul nem érhető el. Ellenőrizd a modul állapotát és a jogosultságokat.', 'not_available')
       const pairs: string[] = values[ids.length ? 1 : 0]
-      const input = toolArguments(tool, args, pairs)
+      // A refused argument is quoted in the error.
+      const parse = (given: string | undefined, words: string[]) => {
+        try { return toolArguments(tool, given, words) } catch (error) { throw visibleError(error, showContact) }
+      }
+      const input = parse(args, pairs)
       delete input.confirm
       const set = (keys: string[], raw: string) => {
         const key = keys.find(k => takes(tool, k))
         if (!key || !raw.trim() || Object.hasOwn(input, key)) throw new Error('Hiányzó vagy ismételt adat. Súgó: haszno tool describe ' + name)
-        Object.assign(input, toolArguments(tool, undefined, [key + '=' + raw]))
+        Object.assign(input, parse(undefined, [key + '=' + raw]))
       }
       if (ids.length) set(ids, values[0])
       if (verb === 'reply') set(['message', 'text', 'body', 'content', 'reply'], text)

@@ -4,6 +4,7 @@ import { DAILY_LIMIT_CODES, docsUrl, HasznoApiError, NetworkError } from './erro
 import { invocationResult } from './invocation-diagnostics.js'
 import { szamlazoHint } from './szamlazo-hints.js'
 import { szamlazzhuHint } from './szamlazzhu-hints.js'
+import { terminalJson } from './text.js'
 import { localDateTime } from './time.js'
 
 let jsonMode = () => false
@@ -176,8 +177,9 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
     // A server message may quote other people's text: nothing in it may steer the terminal.
     .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ' ').trim()
   const api = err instanceof HasznoApiError ? err : undefined
-  const apiCode = typeof api?.code === 'string' ? redact(api.code) : undefined
-  const requestId = typeof api?.requestId === 'string' ? redact(api.requestId) : undefined
+  const plain = (text: string) => redact(text).replace(/[\p{Cc}\p{Cf}]/gu, '')
+  const apiCode = typeof api?.code === 'string' ? plain(api.code) : undefined
+  const requestId = typeof api?.requestId === 'string' ? plain(api.requestId) : undefined
   const ownHint = fallbackHint && redact(fallbackHint)
   const statusHint = api && apiHint(api.status, apiCode, context, message, api.retryAfterMs)
   // Why it was refused now, and also how to repeat it without doing it twice.
@@ -187,7 +189,7 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   const link = docsUrl(api?.docs ?? docs)
   const docsLink = link && redact(link)
   if (json) {
-    process.stderr.write(JSON.stringify({
+    process.stderr.write(terminalJson({
       error: message, code: apiCode || code || (ownCode(err) ?? 'command_failed'), status: api?.status, requestId, documentId: api?.documentId, hint, docs: docsLink,
     }) + '\n')
     return
@@ -195,7 +197,7 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   let text = human === undefined ? (message.startsWith('Hiba:') ? message : `Hiba: ${message}`) : redact(human).trimEnd()
   if (api) {
     text += ` (HTTP ${api.status})`
-    if (apiCode) text += `  [code: ${apiCode.replace(/[\p{Cc}\p{Cf}]/gu, '')}]`
+    if (apiCode) text += `  [code: ${apiCode}]`
     if (requestId) text += `  [requestId: ${requestId}]`
   }
   process.stderr.write(text + '\n')

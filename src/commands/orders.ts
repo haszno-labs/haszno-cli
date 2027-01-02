@@ -375,7 +375,7 @@ export function registerOrdersCommands(
           const missing = inputsOf(tool).filter(i => i.required && !Object.hasOwn(args, i.name))
           if (missing.length) throw new Error(`Hiányzó adat: ${missing.map(i => i.name).join(', ')}`)
         } catch (error) {
-          return failCli(error, 2, { json, hint })
+          return failCli(visibleError(error, command.opts().showContact), 2, { json, hint })
         }
         let blocks: string[]
         try {
