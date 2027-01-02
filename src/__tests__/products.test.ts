@@ -4,9 +4,11 @@
  * All tests use a mocked HasznoClient — no network required.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import * as mcp from '../client/mcp.js'
 import { Command } from 'commander'
 import {
   cmdList,
+  importPrices,
   cmdShow,
   cmdUpdate,
   cmdListing,
@@ -689,5 +691,65 @@ describe('cmdImpact', () => {
     } finally {
       cap.restore()
     }
+  })
+})
+
+describe('CSV prices', () => {
+  const products = [mkProduct({ name: '=a;"b"\nc' }), mkProduct({ id: 2 })]
+  const client = mkClient({ products: { list: async () => products } })
+  const call = vi.fn<typeof mcp.callMcpBlocks>()
+  const exitCode = process.exitCode
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(mcp, 'listMcpTools').mockResolvedValue([{
+      name: 'haszno_catalog_bulk_edit_products',
+      inputSchema: { properties: { confirm: {}, edits: { maxItems: 1, items: { properties: { id: {}, priceGross: {} } } } } },
+    }])
+    vi.spyOn(mcp, 'callMcpBlocks').mockImplementation(call.mockReset())
+  })
+  afterEach(() => {
+    process.exitCode = exitCode
+    vi.restoreAllMocks()
+  })
+
+  it('reimports the export without even requesting a preview', async () => {
+    await cmdList(client, { csv: true })
+    await importPrices(client, vi.mocked(console.log).mock.calls[0]![0], { yes: true })
+    expect(mcp.listMcpTools).not.toHaveBeenCalled()
+  })
+
+  it.each(['1;10\n01;11', '9;10', '1;2,345', '1;'])('rejects invalid rows %s', async row => {
+    await expect(importPrices(client, 'id;priceGross\n' + row, { yes: true })).rejects.toThrow('sor')
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('only previews by default and sends decimal prices', async () => {
+    call.mockResolvedValue(['{"preview":true}'])
+    await importPrices(client, '\uFEFFid,priceGross\n1,"2000,50"', {})
+    expect(call.mock.calls.map(c => c[1])).toEqual([{ edits: [{ id: 1, priceGross: 2000.5 }], confirm: false }])
+  })
+
+  const file = 'id;priceGross\n1;10,50\n2;12'
+  it('checks every row before applying', async () => {
+    call.mockImplementation(async (_, args) => [args.confirm ? '{"ok":true}' : '{"dryRun":true}'])
+    await importPrices(client, file, { yes: true, json: true })
+    expect(call.mock.calls.map(c => c[1].confirm)).toEqual([false, false, true, true])
+    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0]).saved).toEqual([1, 2])
+  })
+
+  it('stops without claiming success on an unknown write result', async () => {
+    call.mockResolvedValueOnce(['{"preview":true}']).mockResolvedValueOnce(['{"preview":true}']).mockResolvedValue(['{}'])
+    await importPrices(client, file, { yes: true, json: true })
+    expect(call).toHaveBeenCalledTimes(3)
+    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0]).saved).toEqual([])
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('reports the floor refusal by line and stops all writes', async () => {
+    call.mockResolvedValueOnce(['{"preview":true}']).mockRejectedValueOnce(new Error('árpadló'))
+    await importPrices(client, file, { yes: true, json: true })
+    expect(call.mock.calls.map(c => c[1].confirm)).toEqual([false, false])
+    expect(vi.mocked(console.log).mock.calls[0]![0]).toMatch(/3. sor.*árpadló/)
+    expect(process.exitCode).toBe(1)
   })
 })
