@@ -323,7 +323,7 @@ describe('orders MCP', () => {
       if (method === 'tools/list') return Response.json({ result: { tools: [{ name, inputSchema: { properties } }] } })
       calls.push(params)
       if (reply instanceof Error) throw reply
-      return Response.json({ result: { isError: reply === false, content: [{ type: 'text', text: reply === false ? 'Error (403): Tiltva: a@example.com' : JSON.stringify(reply) }] } })
+      return Response.json({ result: { isError: !reply, content: [{ type: 'text', text: reply === false ? 'Error (403): Tiltva: a@example.com' : reply === null ? JSON.stringify({ status: 400, error: 'Rossz', code: '\x1b[2J' }) : JSON.stringify(reply) }] } })
     })
     let out = '', err = ''
     vi.spyOn(process.stdout, 'write').mockImplementation(chunk => { out += chunk; return true })
@@ -341,6 +341,7 @@ describe('orders MCP', () => {
     const name = 'haszno_list_pending_orders'
     expect((await run(['pending'], name, false)).err).toMatch(/Tiltva: \*\*\*/)
     expect((await run(['pending', '--show-contact'], name, false)).err).toContain('a@example.com')
+    expect((await run(['pending'], name, null)).err).not.toContain('\x1b')
   })
 
   it('reads pending orders without confirmation', async () => {

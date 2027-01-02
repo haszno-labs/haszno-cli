@@ -780,6 +780,18 @@ describe('CSV prices', () => {
     }
   })
 
+  it('does not begin signed out, when a login meanwhile would choose the shop', async () => {
+    for (const name of ['HASZNO_API_TOKEN', 'HASZNO_API_KEY', 'ARFUTAR_API_KEY', 'HASZNO_BASIC', 'ARFUTAR_BASIC']) vi.stubEnv(name, '')
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+    const program = new Command()
+    registerProductsCommands(program, client, { readConfig: () => ({}) })
+    await expect(program.parseAsync(['products', 'import-prices', 'missing', '--yes'], { from: 'user' })).rejects.toThrow('exit')
+    vi.unstubAllEnvs()
+    expect(exit).toHaveBeenCalledWith(1)
+    expect(call).not.toHaveBeenCalled()
+  })
+
   it('does not take the token of a later login when it began with a user name', async () => {
     await importPrices(client, 'id;priceGross\n1;10', { yes: true, json: true, basicAuth: 'a:b' })
     for (const [, , opts] of call.mock.calls) expect(opts?.basicAuth).toBe('a:b')

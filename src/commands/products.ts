@@ -402,6 +402,7 @@ export function registerProductsCommands(program: Command, client: HasznoClient,
         failCli('Eltérő kapcsolati adatok. Az --api-url és --api-key csak egyszer adható meg.', 2, { json })
       // Read once: a login to another shop while this runs must not move the writes there.
       const pinned = resolveConnection({ ...connection, apiKey, baseUrl: apiUrl }, process.env, connection?.readConfig)
+      if (!pinned.apiKey && !pinned.basicAuth) failCli('Ehhez be kell jelentkezni.', 1, { json, code: 'unauthenticated', hint: 'Futtasd: haszno login' })
       await readFile(file, 'utf8').then(text =>
         importPrices(createClient({ ...connection, ...pinned }), text, { ...opts, json, ...pinned })).catch(handleError)
     })

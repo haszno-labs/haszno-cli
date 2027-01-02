@@ -195,7 +195,7 @@ export function writeCliError(err: unknown, { json = jsonMode(), code, human, hi
   let text = human === undefined ? (message.startsWith('Hiba:') ? message : `Hiba: ${message}`) : redact(human).trimEnd()
   if (api) {
     text += ` (HTTP ${api.status})`
-    if (apiCode) text += `  [code: ${apiCode}]`
+    if (apiCode) text += `  [code: ${apiCode.replace(/[\p{Cc}\p{Cf}]/gu, '')}]`
     if (requestId) text += `  [requestId: ${requestId}]`
   }
   process.stderr.write(text + '\n')

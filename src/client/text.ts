@@ -18,9 +18,9 @@ export const whole = (n: number): string => Math.round(n).toLocaleString('hu-HU'
 
 export const wantsJson = (cmd: Command): boolean => cmd.optsWithGlobals<{ json?: boolean }>().json === true
 
-/** JSON that is safe on a terminal too: JSON.stringify escapes ESC, but leaves the control characters from U+007F to U+009F as they are. */
+/** JSON that is safe on a terminal too: JSON.stringify escapes ESC, but leaves the control characters from U+007F to U+009F and those that turn the direction of the text as they are. */
 export const terminalJson = (value: unknown, indent = 0) =>
-  JSON.stringify(value, null, indent).replace(/[\x7f-\x9f]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)
+  JSON.stringify(value, null, indent).replace(/[\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
 
 export const printJson = (value: unknown): void => { process.stdout.write(terminalJson(value, 2) + '\n') }
 
@@ -66,15 +66,15 @@ export async function answer<T>(cmd: Command, opts: HttpOptions, load: () => Pro
 // E-mail addresses; 9–15 digits with any space or dash between them, but no ISO date; and a local number cut in parts (555-1234).
 // Letters may stand right beside the digits (4567x12), so a UUID is matched first and kept.
 const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i
-const CONTACT = new RegExp(`${UUID.source}|${/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?(?<!\d)\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}(?!\d)|(?<!\d)\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}(?!\d)/u.source}`, 'giu')
+const CONTACT = new RegExp(`${UUID.source}|${/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?(?<!\d)\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}(?!\d)|(?<!\d)\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}(?!\d)|(?<!\d)(?!(?:19|20)\d\d\D{1,3}(?:19|20)\d\d)\d{4}[\s\p{Cf}\p{Pd}./]{1,3}\d{4}(?!\d)/u.source}`, 'giu')
 
 // Contact details can also occur in nested cart data and in the message itself.
 export function visible(value: unknown, contact = false, sanitize = true): unknown {
   if (Array.isArray(value)) return value.map(item => visible(item, contact, sanitize))
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value)
-      .filter(([key]) => contact || !/e[-_ ]?mail|phone|mobile|telefon|^tel$|address|street|postal|zipCode|(?:customer|first|last|full|billing|shipping)[_ -]?name/i.test(key))
-      .map(([key, item]) => [sanitize ? clean(key) : key, visible(item, contact, sanitize)]))
+      .filter(([key]) => contact || !/e[-_ ]?mail|phone|mobile|telefon|^tel(?:$|[_ -]|no$|num)|address|street|postal|zipCode|(?:customer|first|last|full|billing|shipping)[_ -]?name/i.test(key))
+      .map(([key, item]) => [String(visible(key, contact, sanitize)), visible(item, contact, sanitize)]))
   }
   if (typeof value !== 'string') return value
   const text = sanitize ? clean(value) : value

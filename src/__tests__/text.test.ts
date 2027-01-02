@@ -4,18 +4,19 @@ import { printJson } from '../client/text.js'
 it('escapes in JSON the control characters that JSON.stringify leaves as they are', () => {
   let out = ''
   const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => { out += String(chunk); return true })
-  const value = { name: 'Bögre\u009b2J\u007f' }
+  const value = { name: 'Bögre\u009b2J\u007f\u202e' }
   try { printJson(value) } finally { spy.mockRestore() }
-  expect(out).not.toMatch(/[\x7f-\x9f]/)
+  expect(out).not.toMatch(/[\x7f-\x9f\u202e]/)
   expect(JSON.parse(out)).toEqual(value)
 })
 
 it('hides telephone numbers however they are written, and leaves dates and prices', async () => {
   const { visible } = await import('../client/text.js')
-  for (const text of ['Tel: +36 30\u00a0123\u00a04567', '06\u201330\u2013123\u20114567', '555-1234', '123 45 67', '+36\u200b301234567', 'a@example.com']) {
+  for (const text of ['Tel: +36 30\u00a0123\u00a04567', '06\u201330\u2013123\u20114567', '555-1234', '1234 5678', '123 45 67', '+36\u200b301234567', 'a@example.com']) {
     expect(visible(text, false, false)).toMatch(/^(?:Tel: )?\*\*\*$/)
     expect(visible(text, true, false)).toBe(text)
   }
-  for (const text of ['2026-01-01T10:00:00.000Z', '12 990 Ft', '1 234 567 Ft', '12345678-1234-4234-8234-123456789012']) expect(visible(text, false, false)).toBe(text)
+  for (const text of ['2026-01-01T10:00:00.000Z', '12 990 Ft', '1 234 567 Ft', '2024-2025', '12345678-1234-4234-8234-123456789012']) expect(visible(text, false, false)).toBe(text)
   expect(visible('Call +36 30 123 4567x12', false, false)).toBe('Call ***x12')
+  expect(visible({ 'a@example.com': { tel_number: 36301234567, telnum: 1, note: 'x' } })).toEqual({ '***': { note: 'x' } })
 })

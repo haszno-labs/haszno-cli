@@ -186,6 +186,8 @@ haszno reviews [--status pending] [--max-rating 2]         # what buyers wrote a
 haszno google topic example.hu [--part google|ai]          # any company's site: its places in its own topic, and who leads (up to 2 minutes, daily allowance)
 ```
 
+Customer data is left out of these unless you add `--show-contact`; in free text only e-mail addresses and usual telephone numbers can be recognised.
+
 Product texts work for connected Medusa, WooCommerce and Shopify shops. The file of `bulk preview` is a list (or `{"items": [...]}`):
 
 ```json
