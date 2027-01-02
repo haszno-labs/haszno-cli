@@ -63,6 +63,9 @@ export async function answer<T>(cmd: Command, opts: HttpOptions, load: () => Pro
   else printLines(lines(value))
 }
 
+// E-mail addresses; 9–15 digits with any space or dash between them, but no ISO date; and a local number cut in parts (555-1234).
+const CONTACT = /[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?\b\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}\b|\b\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}\b/gu
+
 // Contact details can also occur in nested cart data and in the message itself.
 export function visible(value: unknown, contact = false, sanitize = true): unknown {
   if (Array.isArray(value)) return value.map(item => visible(item, contact, sanitize))
@@ -73,5 +76,11 @@ export function visible(value: unknown, contact = false, sanitize = true): unkno
   }
   if (typeof value !== 'string') return value
   const text = sanitize ? clean(value) : value
-  return contact ? text : text.replace(/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?\b\d(?:[ ()./-]{0,3}\d){8,14}\b/g, '***')
+  return contact ? text : text.replace(CONTACT, '***')
+}
+
+/** The same for a failed call: the server may name the person in its sentence. */
+export function visibleError(error: unknown, contact = false): unknown {
+  if (error instanceof Error && !contact) error.message = String(visible(error.message, false, false))
+  return error
 }

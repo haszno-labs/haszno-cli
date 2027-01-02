@@ -4,6 +4,9 @@
  * All tests use a mocked HasznoClient — no network required.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import * as mcp from '../client/mcp.js'
 import { Command } from 'commander'
 import {
@@ -750,6 +753,38 @@ describe('CSV prices', () => {
       { from: 'user' })).rejects.toThrow('exit')
     expect(exit).toHaveBeenCalledWith(2)
     expect(call).not.toHaveBeenCalled()
+  })
+
+  it('stays with the shop it began with when the login changes meanwhile', async () => {
+    for (const name of ['HASZNO_API_TOKEN', 'HASZNO_API_KEY', 'ARFUTAR_API_KEY', 'HASZNO_API_URL']) vi.stubEnv(name, '')
+    const dir = mkdtempSync(join(tmpdir(), 'haszno-'))
+    const path = join(dir, 'prices.csv')
+    writeFileSync(path, 'id;priceGross\n1;10')
+    let shop = 0
+    const readConfig = () => ({ apiKey: `haszno_shop_${++shop}` })
+    const keys: unknown[] = []
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_, init) => {
+      keys.push(new Headers(init?.headers).get('Authorization'))
+      return Response.json([mkProduct()])
+    })
+    call.mockImplementation(async (_, args) => [args.confirm ? '{"ok":true}' : '{"preview":true}'])
+    try {
+      const program = new Command()
+      registerProductsCommands(program, client, { fetch, readConfig })
+      await program.parseAsync(['products', 'import-prices', path, '--yes'], { from: 'user' })
+      expect(keys).toEqual(['Bearer haszno_shop_1'])
+      expect(call.mock.calls.map(c => c[2]?.apiKey)).toEqual(['haszno_shop_1', 'haszno_shop_1'])
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(dir, { recursive: true })
+    }
+  })
+
+  it('does not call a write saved that changed no product', async () => {
+    call.mockResolvedValueOnce(['{"preview":true}']).mockResolvedValue(['{"ok":true,"updated":0}'])
+    await importPrices(client, 'id;priceGross\n1;10', { yes: true, json: true })
+    expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0]).saved).toEqual([])
+    expect(process.exitCode).toBe(1)
   })
 
   it('refuses guessed aliases before preview', async () => {

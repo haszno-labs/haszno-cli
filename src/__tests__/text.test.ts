@@ -9,3 +9,12 @@ it('escapes in JSON the control characters that JSON.stringify leaves as they ar
   expect(out).not.toMatch(/[\x7f-\x9f]/)
   expect(JSON.parse(out)).toEqual(value)
 })
+
+it('hides telephone numbers however they are written, and leaves dates and prices', async () => {
+  const { visible } = await import('../client/text.js')
+  for (const text of ['Tel: +36 30\u00a0123\u00a04567', '06\u201330\u2013123\u20114567', '555-1234', '123 45 67', '+36\u200b301234567', 'a@example.com']) {
+    expect(visible(text, false, false)).toMatch(/^(?:Tel: )?\*\*\*$/)
+    expect(visible(text, true, false)).toBe(text)
+  }
+  for (const text of ['2026-01-01T10:00:00.000Z', '12 990 Ft', '1 234 567 Ft']) expect(visible(text, false, false)).toBe(text)
+})

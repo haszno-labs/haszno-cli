@@ -3,7 +3,7 @@ import { CodedError } from '../client/error.js'
 import type { HttpOptions } from '../client/http.js'
 import { callMcpBlocks, listMcpTools } from '../client/mcp.js'
 import { apiError, writeError } from '../client/mcp-json.js'
-import { answer, visible } from '../client/text.js'
+import { answer, visible, visibleError } from '../client/text.js'
 import { takes, toolArguments } from '../client/tool-args.js'
 
 function lines(value: unknown): string[] {
@@ -45,7 +45,7 @@ export function shopAction(group: Command, opts: HttpOptions, verb: string, desc
         try { data = JSON.parse(raw) } catch { data = { text: raw } }
         return visible(data, showContact)
       } catch (error) {
-        throw write ? writeError(apiError(error)) : apiError(error)
+        throw visibleError(write ? writeError(apiError(error)) : apiError(error), showContact)
       }
     }, data => write && !yes ? ['Előnézet. Végrehajtás: --yes', ...lines(data)] : lines(data))
   })

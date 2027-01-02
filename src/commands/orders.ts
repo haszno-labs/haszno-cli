@@ -25,7 +25,7 @@ import { callMcpBlocks, listMcpTools } from '../client/mcp.js'
 import { inputsOf, printToolAnswer, takes, terminalText, toolArguments } from '../client/tool-args.js'
 import { apiError, mcpJson, mcpJsonBlocks, writeError } from '../client/mcp-json.js'
 import { parseWhole } from '../client/numbers.js'
-import { clean, printJson, printLines, requireLogin, table, visible } from '../client/text.js'
+import { clean, printJson, printLines, requireLogin, table, visible, visibleError } from '../client/text.js'
 import { localDateTime } from '../client/time.js'
 import { registerWatchCommands } from './watch.js'
 import type { HasznoClient, Order } from '../client/index.js'
@@ -334,7 +334,7 @@ export function registerOrdersCommands(
         const blocks = await callMcpBlocks('haszno_list_pending_orders', {}, httpOpts, 'read')
         printOrderBlocks(blocks, json, cmd.opts().showContact)
       } catch (error) {
-        failCli(apiError(error), 1, { json })
+        failCli(visibleError(apiError(error), cmd.opts().showContact), 1, { json })
       }
     })
 
@@ -381,7 +381,7 @@ export function registerOrdersCommands(
         try {
           blocks = await callMcpBlocks(name, args, httpOpts, yes ? undefined : 'preview')
         } catch (error) {
-          const cause = apiError(error)
+          const cause = visibleError(apiError(error), command.opts().showContact)
           return failCli(yes ? writeError(cause) : cause, 1, { json,
             hint: yes ? `Újraküldés előtt ellenőrizd a rendelést: haszno orders show ${orderId}` : hint })
         }

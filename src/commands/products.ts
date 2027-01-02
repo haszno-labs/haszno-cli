@@ -15,7 +15,9 @@
  * Exit codes: 0 OK, 1 runtime error, 2 usage/validation error.
  */
 import { readFile } from 'node:fs/promises'
+import { resolveConnection } from '../client/config.js'
 import { parseCsv, printCsv } from '../client/csv.js'
+import type { HttpOptions } from '../client/http.js'
 import { listMcpTools, type McpTool } from '../client/mcp.js'
 import { mcpJson, writeError } from '../client/mcp-json.js'
 import { clean, terminalJson } from '../client/text.js'
@@ -23,7 +25,7 @@ import { parseWhole, wholeFlag } from '../client/numbers.js'
 import { declined, failCli, redactSecrets, writeCliError } from '../client/cli-error.js'
 import readline from 'node:readline'
 import type { Command } from 'commander'
-import type { HasznoClient, Product } from '../client/index.js'
+import { createClient, type HasznoClient, type Product } from '../client/index.js'
 import type { RecommendedPricePlan } from '../client/types.js'
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
@@ -372,7 +374,7 @@ function printPricePlan(plan: RecommendedPricePlan, json?: boolean) {
   if (plan.status === 'preview') console.log(`Jóváhagyás után: haszno products price-apply ${plan.operationId} --yes`)
 }
 
-export function registerProductsCommands(program: Command, client: HasznoClient, connection?: { baseUrl?: string; apiKey?: string }): void {
+export function registerProductsCommands(program: Command, client: HasznoClient, connection?: HttpOptions): void {
   const products = program
     .command('products')
     .description('Saját bolt termékei és árazás')
@@ -398,8 +400,10 @@ export function registerProductsCommands(program: Command, client: HasznoClient,
       const { apiUrl, apiKey, json } = program.opts()
       if (connection && (apiUrl !== connection.baseUrl || apiKey !== connection.apiKey))
         failCli('Eltérő kapcsolati adatok. Az --api-url és --api-key csak egyszer adható meg.', 2, { json })
+      // Read once: a login to another shop while this runs must not move the writes there.
+      const pinned = resolveConnection({ ...connection, apiKey, baseUrl: apiUrl }, process.env, connection?.readConfig)
       await readFile(file, 'utf8').then(text =>
-        importPrices(client, text, { ...opts, json, apiKey, baseUrl: apiUrl })).catch(handleError)
+        importPrices(createClient({ ...connection, ...pinned }), text, { ...opts, json, apiKey: pinned.apiKey, baseUrl: pinned.baseUrl })).catch(handleError)
     })
 
   // ── show ──────────────────────────────────────────────────────────────────
@@ -563,7 +567,7 @@ export async function importPrices(client: HasznoClient, text: string,
           const rejected = [result.errors, result.rejected, result.failed, result.skipped].some(
             value => Array.isArray(value) ? value.length > 0 : Boolean(value))
           if (rejected || result.error || result.ok === false || result.success === false ||
-              (confirm && result.applied === false) || result.unchanged || preview === confirm || (confirm && !applied)) {
+              (confirm && [result.applied, result.updated, result.changed].some(value => value === false || value === 0)) || result.unchanged || preview === confirm || (confirm && !applied)) {
             throw new Error('Ellenőrizd a szerver válaszát: ' + terminalJson(result))
           }
           if (confirm) saved.push(id)

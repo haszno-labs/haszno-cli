@@ -4,7 +4,7 @@ import { failCli } from '../client/cli-error.js'
 import { HasznoApiError, NetworkError, invalidResponse } from '../client/error.js'
 import type { HttpOptions } from '../client/http.js'
 import { mcpJson } from '../client/mcp-json.js'
-import { clean, notOffered, requireLogin, terminalJson, visible, wantsJson } from '../client/text.js'
+import { clean, notOffered, requireLogin, terminalJson, visible, visibleError, wantsJson } from '../client/text.js'
 
 type Item = Record<string, unknown>
 // What to read, what tells two items apart, and what has to change before an item is new again.
@@ -89,7 +89,7 @@ async function poll(kind: Kind, opts: HttpOptions, interval: number, json: boole
         if (signal.aborted) return
         const api = error instanceof HasznoApiError ? error : undefined
         if (!(error instanceof NetworkError) && !(api && (api.status === 429 || api.status >= 500))) {
-          failCli(notOffered(error), 1, { json })
+          failCli(visibleError(notOffered(error), showContact), 1, { json })
         }
         delay = Math.min(86_400_000, Math.max(api?.retryAfterMs ?? 0, interval * 2 ** Math.min(++failures, 5)))
         process.stderr.write(`Sikertelen lekérés. Újra ${Math.ceil(delay / 1000)} másodperc múlva.\n`)
