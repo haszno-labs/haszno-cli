@@ -1,35 +1,53 @@
 #!/usr/bin/env node
 import {
   CliExit,
+  McpToolError,
   SECRET_NAME,
   SZAMLAZO_PAGE,
   SZAMLAZZHU_PAGE,
+  answer,
+  callMcpBlocks,
+  callMcpTool,
+  clean,
   closest,
   commandDiagnosticOutcome,
   commandNames,
   configureCliErrors,
   configureCommandErrors,
+  cut,
   declined,
   deferCliExit,
   distance,
   exitCli,
   failCli,
   invocationResult,
+  listMcpTools,
   localDateTime,
   localTimeOf,
+  notOffered,
+  parseRpcBody,
+  printJson,
+  printLines,
   redactGitHubTokens,
   redactSecrets,
+  refuseExtraWords,
   registerAdsCommands,
   reportCliInvocation,
+  requireLogin,
   searchCommands,
   shellQuote,
   szamlazoHint,
   szamlazzhuHint,
+  table,
+  terminalJson,
+  visible,
+  visibleError,
+  wantsJson,
+  whole,
   writeCliError
-} from "./chunk-4GH2NJ77.js";
+} from "./chunk-IMYRGGUR.js";
 import {
   CLI_VERSION,
-  MAX_RETRY_AFTER_MS,
   assertSecureUrl,
   buildAuthHeader,
   del,
@@ -41,7 +59,6 @@ import {
   post,
   put,
   request,
-  retryAfterMs,
   setCurrentCommandPath
 } from "./chunk-SWXR5H34.js";
 import {
@@ -107,137 +124,6 @@ async function postRepoWrite(path2, body, opts) {
 
 // src/client/mcp-json.ts
 import { randomUUID } from "crypto";
-
-// src/client/mcp.ts
-var McpToolError = class extends Error {
-  /** `first`: the tool's own answer, without the advice for agents that the server adds in further text blocks. */
-  constructor(message, first = message) {
-    super(message);
-    this.first = first;
-    this.name = "McpToolError";
-  }
-  first;
-};
-function parseRpcBody(text) {
-  const trimmed = text.trimStart();
-  if (trimmed.startsWith("{")) return JSON.parse(trimmed);
-  const data = text.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).pop();
-  if (!data) throw new Error("A Haszno MCP szerver \xFCres v\xE1laszt adott.");
-  return JSON.parse(data);
-}
-var READ_TOOL = /^haszno_(webshop_(list|list_pages|list_widgets|designs|inspect|inspect_page|describe_widget|validate|preview_url|get_theme)|restaurant_get_site|marketing_video_list|studio_overview|site_builder_skill|catalog_(list_rules|search_catalogue|list_import_list)|list_shop_connections|get_shop_settings|stores_overview|store_(list_products|get_product|diagnose|get_text_batch)|list_(dispatch_delay_alerts|approvals|returns|reviews)|today|get_order|watchers_list|packing_list|labels_today|email_templates_list|email_template_(skill|get|preview|check))$/;
-var SENT_ONCE = /^haszno_(site_topic|store_preview_text_batch|studio_get)$/;
-var PREVIEWS = /^haszno_(store_update_product_texts|watchers_(set|dismiss|request_action)|email_template_publish|studio_generate|packing_mark)$/;
-var UNTRUSTED_MARK = "Untrusted content: ";
-async function errorDocs(response) {
-  try {
-    return docsUrl((await response.json()).docs);
-  } catch {
-    return void 0;
-  }
-}
-async function callMcpTool(name, args, opts = {}) {
-  return (await callMcpBlocks(name, args, opts)).join("\n");
-}
-var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
-async function callMcpBlocks(name, args, opts = {}, kind) {
-  const repeatable = READ_TOOL.test(name) || name === "haszno_api_call" && args["method"] === "GET" || kind === "read" && !SENT_ONCE.test(name);
-  const read2 = repeatable || kind !== void 0 || SENT_ONCE.test(name) || PREVIEWS.test(name) && args["confirm"] !== true;
-  return repeated(repeatable, opts, () => callOnce(name, args, opts, read2));
-}
-async function listMcpTools(opts = {}) {
-  const tools = [];
-  let cursor;
-  do {
-    const page = await repeated(true, opts, () => rpc("tools/list", cursor === void 0 ? {} : { cursor }, opts, true));
-    if (!Array.isArray(page.tools)) throw invalidResponse();
-    tools.push(...page.tools);
-    cursor = page.nextCursor === cursor ? void 0 : page.nextCursor;
-  } while (cursor);
-  return tools;
-}
-async function repeated(repeatable, opts, send2) {
-  const attempts = !repeatable || opts.retry === false ? 1 : opts.maxRetries ?? 3;
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await send2();
-    } catch (error) {
-      const passing = error instanceof NetworkError ? error.name !== "TimeoutError" : error instanceof HasznoApiError && (error.status === 429 || error.status >= 500);
-      if (!passing || attempt >= attempts) throw error;
-      const asked = error instanceof HasznoApiError ? error.retryAfterMs : void 0;
-      await sleep(asked === void 0 ? (opts.retryDelayMs ?? 500) * 2 ** (attempt - 1) : Math.min(asked, MAX_RETRY_AFTER_MS));
-    }
-  }
-}
-async function callOnce(name, args, opts, read2) {
-  const result = await rpc("tools/call", { name, arguments: args }, opts, read2);
-  const blocks = (result.content ?? []).map((part) => part.text ?? "").filter((text, i) => i === 0 || !text.startsWith(UNTRUSTED_MARK));
-  if (result.isError) throw new McpToolError(blocks.join("\n") || "Ismeretlen hiba", blocks[0]);
-  return blocks;
-}
-async function rpc(method, params, opts, read2) {
-  const conn = resolveConnection(opts, process.env, opts.readConfig);
-  if (!conn.apiKey && !conn.basicAuth) throw new CodedError("Ehhez be kell jelentkezni.", "unauthenticated");
-  if (!isShopToken(conn.apiKey)) {
-    throw new CodedError("Ehhez bolt-kulcs (haszno_\u2026) kell: `haszno configure --api-key <kulcs>` vagy HASZNO_API_TOKEN.", "shop_token_required");
-  }
-  const fetchFn = opts.fetch ?? fetch;
-  assertSecureUrl(conn.baseUrl);
-  let response;
-  try {
-    response = await fetchFn(`${conn.baseUrl}/api/mcp`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-        Authorization: `Bearer ${conn.apiKey}`
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 6e4),
-      redirect: "manual"
-    });
-  } catch (err) {
-    throw read2 ? new NetworkError(err) : lostWriteError(err);
-  }
-  if (response.status === 401 || response.status === 403) {
-    throw new HasznoApiError(
-      response.status,
-      "A kulcsot a szerver elutas\xEDtotta. Ellen\u0151rizd: haszno account doctor",
-      response.status === 401 ? "unauthenticated" : "forbidden",
-      response.headers.get("x-request-id") ?? void 0,
-      await errorDocs(response)
-    );
-  }
-  if (!response.ok) {
-    const message = "A Haszno MCP szerver hib\xE1t adott.";
-    const error = new HasznoApiError(
-      response.status,
-      !read2 && response.status >= 500 ? uncertainWrite(message) : message,
-      response.status === 429 ? "rate_limited" : "mcp_http_error",
-      response.headers.get("x-request-id") ?? void 0,
-      await errorDocs(response)
-    );
-    error.retryAfterMs = retryAfterMs(response);
-    throw error;
-  }
-  let body;
-  try {
-    body = await response.text();
-  } catch (err) {
-    throw read2 ? new NetworkError(err) : lostWriteError(err);
-  }
-  let answer2;
-  try {
-    answer2 = parseRpcBody(body);
-  } catch (err) {
-    throw read2 ? invalidResponse(err) : lostWriteError(err);
-  }
-  if (answer2?.error) throw new McpToolError(answer2.error.message ?? "Ismeretlen hiba");
-  if (!answer2?.result) throw read2 ? invalidResponse() : lostWriteError(invalidResponse());
-  return answer2.result;
-}
-
-// src/client/mcp-json.ts
 var WRITE_SCOPE = /(?:requires|need) a write-scope token|write-scope token is required/i;
 var NEEDS_WRITE_KEY = "Ehhez \xEDr\xE1si (write) jog\xFA kulcs kell. Ez a kulcs csak olvashat.";
 var PREFIXED = /^(?:Hiba|Error) \((\d{3})\): ([\s\S]*)$/;
@@ -817,65 +703,9 @@ function createLegacyClient(opts, signedOut) {
 
 // src/commands/operations.ts
 import { existsSync, readdirSync } from "fs";
-import { setTimeout as sleep2 } from "timers/promises";
+import { setTimeout as sleep } from "timers/promises";
 import { createInterface } from "readline";
 import { join } from "path";
-
-// src/client/text.ts
-import { stripVTControlCharacters } from "util";
-var clean = (value) => typeof value === "string" || typeof value === "number" ? stripVTControlCharacters(String(value)).replace(/[\p{Cc}\p{Cf}]/gu, " ").trim() : "";
-var cut = (value, max) => value.length > max ? `${value.slice(0, max - 1)}\u2026` : value;
-var whole = (n2) => Math.round(n2).toLocaleString("hu-HU");
-var wantsJson = (cmd) => cmd.optsWithGlobals().json === true;
-var terminalJson = (value, indent = 0) => JSON.stringify(value, null, indent).replace(/[\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-var printJson = (value) => {
-  process.stdout.write(terminalJson(value, 2) + "\n");
-};
-var printLines = (lines3) => {
-  process.stdout.write(lines3.join("\n") + "\n");
-};
-function table(header, rows3) {
-  const widths = header.map((name, i) => Math.max(name.length, ...rows3.map((row) => row[i].length)));
-  const line = (row) => row.map((cell4, i) => cell4.padEnd(widths[i])).join(" | ").trimEnd();
-  return [line(header), widths.map((w) => "-".repeat(w)).join("-+-"), ...rows3.map(line)];
-}
-function refuseExtraWords(cmd) {
-  if (!cmd.args.length) return;
-  if (cmd.parent.args[0] === cmd.name()) failCli(`Felesleges sz\xF3 a parancs v\xE9g\xE9n: "${cmd.args[0]}". S\xFAg\xF3: haszno help ${cmd.parent.name()} ${cmd.name()}`, 2, { json: wantsJson(cmd) });
-  cmd.parent.unknownCommand();
-}
-function requireLogin(opts, json) {
-  const { apiKey: apiKey2, basicAuth: basicAuth2 } = resolveConnection(opts, process.env, opts.readConfig);
-  if (!apiKey2 && !basicAuth2) failCli("Ehhez be kell jelentkezni.", 1, { json, code: "unauthenticated", hint: "Futtasd: haszno login" });
-}
-var notOffered = (error) => error instanceof McpToolError && /^(?:MCP error -32602: )?Tool \w+ (?:not found|disabled)/.test(error.message) ? new CodedError("Ezt a szerver ennek a kulcsnak nem k\xEDn\xE1lja. Lehet, hogy a szerver m\xE9g nem ismeri, vagy a kulcs csak m\xE1s ter\xFCletekhez val\xF3: haszno account me", "not_available") : error;
-async function answer(cmd, opts, load, lines3, hintFor) {
-  const json = wantsJson(cmd);
-  requireLogin(opts, json);
-  let value;
-  try {
-    value = await load();
-  } catch (error) {
-    return failCli(notOffered(error), 1, { json, hint: hintFor?.(error) });
-  }
-  if (json) printJson(value);
-  else printLines(lines3(value));
-}
-var UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i;
-var CONTACT = new RegExp(`${UUID.source}|${/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?(?<!\d)\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}(?!\d)|(?<!\d)\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}(?!\d)|(?<!\d)(?!(?:19|20)\d\d\D{1,3}(?:19|20)\d\d)\d{4}[\s\p{Cf}\p{Pd}./]{1,3}\d{4}(?!\d)/u.source}`, "giu");
-function visible(value, contact = false, sanitize2 = true) {
-  if (Array.isArray(value)) return value.map((item) => visible(item, contact, sanitize2));
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).filter(([key]) => contact || !/e[-_ ]?mail|phone|mobile|telefon|^tel(?:$|[_ -]|no$|num)|address|street|postal|zipCode|(?:customer|first|last|full|billing|shipping)[_ -]?name/i.test(key)).map(([key, item]) => [String(visible(key, contact, sanitize2)), visible(item, contact, sanitize2)]));
-  }
-  if (typeof value !== "string") return value;
-  const text = sanitize2 ? clean(value) : value;
-  return contact ? text : text.replace(CONTACT, (found) => UUID.test(found) && !found.includes("@") ? found : "***");
-}
-function visibleError(error, contact = false) {
-  if (error instanceof Error && !contact) error.message = String(visible(error.message, false, false));
-  return error;
-}
 
 // src/tui/screen.ts
 var ANSI = {
@@ -1264,7 +1094,7 @@ function registerOperations(program2, client2, opts, profile2) {
       }
       while (follow && delay > 0) {
         const part = Math.min(delay, 2147483647);
-        await sleep2(part);
+        await sleep(part);
         delay -= part;
       }
     } while (follow);
@@ -1675,8 +1505,10 @@ async function importPrices(client2, text, { yes, json, ...http }) {
     if (index < 0 || names3.lastIndexOf(key) !== index) throw new Error("Pontosan egy id \xE9s egy priceGross oszlop kell.");
     return index;
   };
-  const idAt = column("id"), priceAt = column("pricegross");
-  const prices = new Map((await client2.products.list({ all: true })).map((p) => [p.id, p.priceGross]));
+  const idAt = column("id"), priceAt = column("pricegross"), skuAt = names3.indexOf("sku");
+  const list2 = await client2.products.list({ all: true });
+  const prices = new Map(list2.map((p) => [p.id, p.priceGross]));
+  const skus = new Map(list2.map((p) => [p.id, clean(p.sku)]));
   const seen = /* @__PURE__ */ new Set();
   const changes = [];
   for (const { line, cells: cells2 } of rows3) {
@@ -1690,12 +1522,14 @@ async function importPrices(client2, text, { yes, json, ...http }) {
       throw new Error(`${line}. sor: hib\xE1s oszlopsz\xE1m vagy \xE1r.`);
     const before = prices.get(id);
     if (!Number.isSafeInteger(id) || id <= 0 || before === void 0) throw new Error(`${line}. sor: ismeretlen term\xE9kazonos\xEDt\xF3.`);
+    if (skuAt >= 0 && clean(cells2[skuAt]) !== skus.get(id)) throw new Error(`${line}. sor: a cikksz\xE1m nem a #${id} term\xE9k\xE9. Ha a t\xE1bl\xE1zatkezel\u0151 \xEDrta \xE1t, t\xF6r\xF6ld a sku oszlopot.`);
     if (seen.has(id)) throw new Error(`${line}. sor: ism\xE9telt azonos\xEDt\xF3 (#${id}).`);
     seen.add(id);
     if (priceGross !== before) changes.push({ line, id, before, priceGross });
   }
   const errors = [];
   const saved = [];
+  const pending = [];
   if (changes.length) {
     const args = priceArgs((await listMcpTools(http)).find((t) => t.name === bulk));
     for (const confirm2 of yes ? [false, true] : [false]) {
@@ -1710,7 +1544,7 @@ async function importPrices(client2, text, { yes, json, ...http }) {
           if (rejected || result.error || result.ok === false || result.success === false || confirm2 && [result.applied, result.updated, result.changed].some((value) => value === false || value === 0) || result.unchanged || preview === confirm2 || confirm2 && !applied) {
             throw new Error("Ellen\u0151rizd a szerver v\xE1lasz\xE1t: " + terminalJson(result));
           }
-          if (confirm2) saved.push(id);
+          if (confirm2) (result.pending === true ? pending : saved).push(id);
           else if (!json) console.log(`${line}. sor (#${id}): ${prices.get(id)} \u2192 ${priceGross} Ft`);
         } catch (error) {
           const reason2 = confirm2 ? writeError(error) : error;
@@ -1722,10 +1556,10 @@ async function importPrices(client2, text, { yes, json, ...http }) {
     }
   }
   if (errors.length) process.exitCode = 1;
-  if (json) return console.log(terminalJson({ changes, saved, errors }));
+  if (json) return console.log(terminalJson({ changes, saved, pending, errors }));
   for (const error of errors) console.error(error);
   if (!changes.length) console.log("Nincs \xE1rv\xE1ltoz\xE1s.");
-  else if (yes) console.log(`Mentve: ${saved.length}/${changes.length}`);
+  else if (yes) console.log(`Mentve: ${saved.length}/${changes.length}` + (pending.length ? `, j\xF3v\xE1hagy\xE1sra v\xE1r: ${pending.length}` : ""));
   else if (!errors.length) console.log("El\u0151n\xE9zet. Ment\xE9shez add meg a --yes kapcsol\xF3t.");
 }
 
@@ -2920,11 +2754,11 @@ V\xE9grehajt\xE1shoz add meg a --yes kapcsol\xF3t.
 }
 
 // src/commands/orders.ts
-import { stripVTControlCharacters as stripVTControlCharacters3 } from "util";
+import { stripVTControlCharacters as stripVTControlCharacters2 } from "util";
 
 // src/client/tool-args.ts
 import { readFileSync as readFileSync4 } from "fs";
-import { stripVTControlCharacters as stripVTControlCharacters2 } from "util";
+import { stripVTControlCharacters } from "util";
 function readJsonArg(value, label) {
   const raw = value === "-" ? readFileSync4(0, "utf8") : value.startsWith("@") ? readFileSync4(value.slice(1), "utf8") : value;
   try {
@@ -2938,7 +2772,7 @@ function readObjectArg(value, label) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) throw new Error(`A(z) ${label} objektum legyen.`);
   return args;
 }
-var terminalText = (text) => stripVTControlCharacters2(text).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
+var terminalText = (text) => stripVTControlCharacters(text).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
 function printToolAnswer(text, json) {
   let parsed;
   try {
@@ -3050,7 +2884,7 @@ async function run(command, line, signal) {
   });
   if (code !== 0 && !signal.aborted) failed();
 }
-function sleep3(ms, signal) {
+function sleep2(ms, signal) {
   return new Promise((resolve4) => {
     if (signal.aborted) return resolve4();
     const done = () => {
@@ -3112,7 +2946,7 @@ async function poll(kind, opts, interval, json, command, showContact = false) {
         process.stderr.write(`Sikertelen lek\xE9r\xE9s. \xDAjra ${Math.ceil(delay / 1e3)} m\xE1sodperc m\xFAlva.
 `);
       }
-      await sleep3(delay, signal);
+      await sleep2(delay, signal);
     }
   } finally {
     process.off("SIGINT", stop);
@@ -3245,9 +3079,9 @@ function abortableSleep(ms, signal) {
     signal.addEventListener("abort", done);
   });
 }
-var safe = (value) => stripVTControlCharacters3(String(value)).replace(/[\p{Cc}\p{Cf}]/gu, " ");
+var safe = (value) => stripVTControlCharacters2(String(value)).replace(/[\p{Cc}\p{Cf}]/gu, " ");
 var temporary = (error) => !(error instanceof HasznoApiError) || error.status === 429 || error.status >= 500;
-async function watchOrders(client2, intervalMs, json, sleep5) {
+async function watchOrders(client2, intervalMs, json, sleep4) {
   const stop = new AbortController();
   const onSignal = () => stop.abort();
   process.once("SIGINT", onSignal);
@@ -3285,7 +3119,7 @@ async function watchOrders(client2, intervalMs, json, sleep5) {
         process.stderr.write(`A lek\xE9r\xE9s nem siker\xFClt (${reason2}). \xDAjra ${Math.round(delay / 1e3)} m\xE1sodperc m\xFAlva.
 `);
       }
-      await sleep5(delay, stop.signal);
+      await sleep4(delay, stop.signal);
     }
   } finally {
     process.removeListener("SIGINT", onSignal);
@@ -3347,7 +3181,7 @@ function printOrderBlocks([first = "", ...more2], json, showContact = false) {
   for (const info of more2) process.stderr.write(terminalText(filter(info)) + "\n");
 }
 function registerOrdersCommands(program2, client2, options2 = {}) {
-  const { watchClient = client2, sleep: sleep5 = abortableSleep, httpOpts = {} } = options2;
+  const { watchClient = client2, sleep: sleep4 = abortableSleep, httpOpts = {} } = options2;
   const orders = program2.command("orders").description("Rendel\xE9sek kezel\xE9se");
   orders.command("list").description("A legut\xF3bbi rendel\xE9sek list\xE1z\xE1sa (bolt-tokennel 20, API-kulccsal 50)").option(
     "--status <\xE1llapot>",
@@ -3417,7 +3251,7 @@ function registerOrdersCommands(program2, client2, options2 = {}) {
         const missing = inputsOf(tool2).filter((i) => i.required && !Object.hasOwn(args, i.name));
         if (missing.length) throw new Error(`Hi\xE1nyz\xF3 adat: ${missing.map((i) => i.name).join(", ")}`);
       } catch (error) {
-        return failCli(error, 2, { json, hint });
+        return failCli(visibleError(error, command.opts().showContact), 2, { json, hint });
       }
       let blocks;
       try {
@@ -3452,7 +3286,7 @@ function registerOrdersCommands(program2, client2, options2 = {}) {
     if (!/^\d+$/.test(opts.interval) || seconds < MIN_INTERVAL_S || seconds > 86400) {
       failCli(`Hiba: az --interval ${MIN_INTERVAL_S} \xE9s 86400 k\xF6z\xF6tti eg\xE9sz sz\xE1m.`, 2);
     }
-    await watchOrders(watchClient, seconds * 1e3, isJsonMode3(cmd), sleep5);
+    await watchOrders(watchClient, seconds * 1e3, isJsonMode3(cmd), sleep4);
   });
   orders.command("show <id>").description("Egy rendel\xE9s r\xE9szletes adatai t\xE9telekkel \xE9s esem\xE9nynapl\xF3val").action(async (idStr, _opts, cmd) => {
     const id = parseWhole(idStr);
@@ -5161,7 +4995,7 @@ function parseStockFile(text) {
     if (header[1] && !/\d/.test(header.join(""))) throw new Error("A fejl\xE9cb\u0151l nem l\xE1tszik, melyik oszlop a k\xF3d \xE9s melyik a darabsz\xE1m. K\xE9t ilyen oszlop kell, p\xE9ld\xE1ul: cikksz\xE1m;darab");
   } else throw new Error("Kett\u0151n\xE9l t\xF6bb oszlop eset\xE9n fejl\xE9c kell, amelyb\u0151l l\xE1tszik, melyik a k\xF3d (vonalk\xF3d, ean, sku, cikksz\xE1m) \xE9s melyik a darabsz\xE1m (darab, mennyis\xE9g, sz\xE1molt).");
   const counted = /* @__PURE__ */ new Map();
-  const repeated2 = /* @__PURE__ */ new Set();
+  const repeated = /* @__PURE__ */ new Set();
   for (const { row, no } of table4) {
     const [key, typed] = [row[code] ?? "", row[quantity] ?? ""];
     if (!key) throw new Error(`${no}. sor: hi\xE1nyzik a k\xF3d.`);
@@ -5169,13 +5003,13 @@ function parseStockFile(text) {
     if (key.length > 64) throw new Error(`${no}. sor: a k\xF3d legfeljebb 64 karakter lehet.`);
     const pieces = parseWhole(typed);
     if (!(pieces <= MAX_PIECES)) throw new Error(`${no}. sor: \xE9rv\xE9nytelen darabsz\xE1m: "${typed}". 0 \xE9s ${MAX_PIECES} k\xF6z\xF6tti eg\xE9sz sz\xE1m kell, elv\xE1laszt\xF3 n\xE9lk\xFCl.`);
-    if (counted.has(key)) repeated2.add(key);
+    if (counted.has(key)) repeated.add(key);
     const sum = (counted.get(key) ?? 0) + pieces;
     if (sum > MAX_PIECES) throw new Error(`${no}. sor: ebb\u0151l a k\xF3db\xF3l \xF6sszesen t\xF6bb mint ${MAX_PIECES} darab van a f\xE1jlban.`);
     counted.set(key, sum);
   }
   if (!counted.size) throw new Error("A f\xE1jlban csak fejl\xE9c van.");
-  return { counted, repeated: [...repeated2], ...columns && { columns } };
+  return { counted, repeated: [...repeated], ...columns && { columns } };
 }
 
 // src/commands/stock.ts
@@ -6643,12 +6477,12 @@ async function checkDoctor(opts, { deep = false } = {}) {
       ...protocolVersion && /^\d{4}-\d{2}-\d{2}$/.test(protocolVersion) ? { "MCP-Protocol-Version": protocolVersion } : {},
       ...sessionId ? { "Mcp-Session-Id": sessionId } : {}
     });
-    const rpc2 = (message, read2) => probe("/api/mcp", {
+    const rpc = (message, read2) => probe("/api/mcp", {
       method: "POST",
       headers: sessionHeaders(),
       body: JSON.stringify({ jsonrpc: "2.0", ...message })
     }, read2);
-    mcp = await rpc2({ id: 1, method: "initialize", params: {
+    mcp = await rpc({ id: 1, method: "initialize", params: {
       protocolVersion: MCP_VERSION,
       capabilities: {},
       clientInfo: { name: "haszno-cli-doctor", version: "1" }
@@ -6664,7 +6498,7 @@ async function checkDoctor(opts, { deep = false } = {}) {
       if (protocolVersion !== MCP_VERSION) {
         mcpTools = { status: "unsupported_protocol" };
       } else {
-        const ready = await rpc2({ method: "notifications/initialized" }, async (response) => {
+        const ready = await rpc({ method: "notifications/initialized" }, async (response) => {
           void response.body?.cancel().catch(() => {
           });
           return response.status === 202;
@@ -6674,7 +6508,7 @@ async function checkDoctor(opts, { deep = false } = {}) {
         } else {
           let listedTools = 0;
           let hasMore = false;
-          const list2 = await rpc2({ id: 2, method: "tools/list" }, async (response) => {
+          const list2 = await rpc({ id: 2, method: "tools/list" }, async (response) => {
             const answer2 = parseRpcBody(await response.text());
             const tools = answer2?.result?.tools;
             if (answer2?.jsonrpc !== "2.0" || answer2.id !== 2 || answer2.error || !Array.isArray(tools) || !tools.every((tool2) => typeof tool2?.name === "string" && tool2.name.length > 0)) return false;
@@ -10152,7 +9986,7 @@ K\xE9sz. Feladva: ${posted}/${rows3.length} hirdet\xE9s.
 
 // src/commands/jobs.ts
 import { createInterface as createInterface7 } from "readline";
-import { stripVTControlCharacters as stripVTControlCharacters4 } from "util";
+import { stripVTControlCharacters as stripVTControlCharacters3 } from "util";
 var CATEGORY = "szolgaltatas";
 var SUBCATEGORY = "allas";
 var AD_URL = "https://haszno.com/hirdetes/";
@@ -10296,7 +10130,7 @@ function searchParams(opts, limit) {
   params[limit.key] = String(parseIntIn(opts.limit ?? "10", "--limit", 1, limit.max));
   return params;
 }
-var said = (s) => stripVTControlCharacters4(s).replace(/\p{Cc}+/gu, " ").replace(/\p{Cf}/gu, "").trim();
+var said = (s) => stripVTControlCharacters3(s).replace(/\p{Cc}+/gu, " ").replace(/\p{Cf}/gu, "").trim();
 var LEVELS = { high: "j\xF3", medium: "k\xF6zepes", low: "kev\xE9s" };
 var PERIODS2 = { ora: "\xF3ra", nap: "nap", ho: "h\xF3", ev: "\xE9v" };
 function jobLines(job, chance) {
@@ -14238,7 +14072,7 @@ function registerWebshopCommands(program2, opts, call) {
 }
 
 // src/commands/tool.ts
-var PREVIEWS2 = new RegExp(`^haszno_(${[
+var PREVIEWS = new RegExp(`^haszno_(${[
   "mobile_app_(create|update)|modules_(activate|cancel|resume)|studio_generate|data_delete_collection|mail_send",
   "shop_(send_inquiry|respond_reservation|cancel_reservation|counter_offer|accept_counter|send_message|reply_inquiry|job_profile_delete|job_apply)",
   "shop_(open_chat|send_chat_message|make_chat_offer|respond_chat_offer|delete_inquiry)|reply_to_conversation",
@@ -14255,7 +14089,7 @@ var PREVIEWS2 = new RegExp(`^haszno_(${[
   "packing_mark|labels_print|carrier_close_day|shop_security_request_repair|mailer_domain_(add|verify)"
 ].join("|")})$`);
 var readOnly = (tool2) => tool2.annotations?.readOnlyHint === true;
-var previews = (tool2) => takes(tool2, "confirm") && PREVIEWS2.test(tool2.name);
+var previews = (tool2) => takes(tool2, "confirm") && PREVIEWS.test(tool2.name);
 var said2 = (tool2) => clean(tool2.description).replace(/\s+/g, " ");
 var kindText = (tool2) => readOnly(tool2) ? "olvas" : "m\xF3dos\xEDt";
 var fold = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
@@ -14918,9 +14752,9 @@ import readline3 from "readline";
 
 // src/commands/capabilities.ts
 import { InvalidArgumentError as InvalidArgumentError4 } from "commander";
-import { stripVTControlCharacters as stripVTControlCharacters5 } from "util";
+import { stripVTControlCharacters as stripVTControlCharacters4 } from "util";
 function terminalText2(value) {
-  return typeof value === "string" ? stripVTControlCharacters5(value).replace(/[\p{Cc}\p{Cf}]/gu, "") : "";
+  return typeof value === "string" ? stripVTControlCharacters4(value).replace(/[\p{Cc}\p{Cf}]/gu, "") : "";
 }
 var LIMIT = ["--limit <n>", "Tal\xE1latok sz\xE1ma (1\u20135, alap\xE9rtelmezett: 3)", (value) => {
   if (!/^[1-5]$/.test(value)) throw new InvalidArgumentError4("A limit 1 \xE9s 5 k\xF6z\xF6tti eg\xE9sz sz\xE1m.");
@@ -16030,7 +15864,14 @@ async function manualUpdate(program2, yes) {
   const kind = installKind(path2);
   const latest = await latestVersion(fetch, 1e4).catch(() => void 0);
   const available = latest && stable.test(version) && isNewer(latest, version) ? latest : null;
-  const args = [kind === "pnpm" ? "add" : "install", "-g", packageName + "@" + (available ?? "latest"), "--ignore-scripts"];
+  const args = [
+    kind === "pnpm" ? "add" : "install",
+    "-g",
+    packageName + "@" + (available ?? "latest"),
+    "--ignore-scripts",
+    // The version was read there: a registry set for the scope must not supply another package.
+    "--@haszno:registry=" + registry
+  ];
   if (kind === "pnpm") args.push("--config.ignore-pnpmfile=true");
   const command = [kind === "pnpm" ? "pnpm" : "npm", ...args].join(" ");
   let installed = false;
@@ -16222,12 +16063,19 @@ function shopAction(group, opts, verb, description, name, ids2 = []) {
       const tool2 = (await listMcpTools(opts)).find((t) => t.name === name);
       if (!tool2) throw new CodedError("A modul nem \xE9rhet\u0151 el. Ellen\u0151rizd a modul \xE1llapot\xE1t \xE9s a jogosults\xE1gokat.", "not_available");
       const pairs = values[ids2.length ? 1 : 0];
-      const input = toolArguments(tool2, args, pairs);
+      const parse = (given3, words2) => {
+        try {
+          return toolArguments(tool2, given3, words2);
+        } catch (error) {
+          throw visibleError(error, showContact);
+        }
+      };
+      const input = parse(args, pairs);
       delete input.confirm;
       const set = (keys, raw) => {
         const key = keys.find((k) => takes(tool2, k));
         if (!key || !raw.trim() || Object.hasOwn(input, key)) throw new Error("Hi\xE1nyz\xF3 vagy ism\xE9telt adat. S\xFAg\xF3: haszno tool describe " + name);
-        Object.assign(input, toolArguments(tool2, void 0, [key + "=" + raw]));
+        Object.assign(input, parse(void 0, [key + "=" + raw]));
       };
       if (ids2.length) set(ids2, values[0]);
       if (verb === "reply") set(["message", "text", "body", "content", "reply"], text);
@@ -17016,7 +16864,7 @@ function registerMediaCommands(program2, http, overrides = {}) {
 
 // src/commands/feedback.ts
 import { execFile } from "child_process";
-import { stripVTControlCharacters as stripVTControlCharacters6 } from "util";
+import { stripVTControlCharacters as stripVTControlCharacters5 } from "util";
 import { Option as Option9 } from "commander";
 var REPOS = ["haszno-labs/haszno-cli", "haszno-labs/haszno-mcp", "haszno-labs/haszno-skill"];
 var KINDS3 = { hiba: "Hiba", otlet: "\xD6tlet", dicseret: "Dics\xE9ret" };
@@ -17039,7 +16887,7 @@ function feedbackBody({ message, kind, starred = [] }) {
   ].join("\n");
 }
 function readMessage(words2) {
-  const plain2 = stripVTControlCharacters6(words2.join(" ")).replace(/\r\n?/g, "\n").replace(/(?!\u200d)[^\P{C}\n]/gu, " ");
+  const plain2 = stripVTControlCharacters5(words2.join(" ")).replace(/\r\n?/g, "\n").replace(/(?!\u200d)[^\P{C}\n]/gu, " ");
   const message = redactSecrets(plain2).trim();
   if (message.length > MAX_MESSAGE) failCli(`Az \xFCzenet legfeljebb ${MAX_MESSAGE} karakter lehet (most ${message.length}).`, 2);
   return message;
@@ -17259,7 +17107,7 @@ function registerHelpCommands(program2) {
 
 // src/commands/docs.ts
 import { InvalidArgumentError as InvalidArgumentError6, Option as Option10 } from "commander";
-import { stripVTControlCharacters as stripVTControlCharacters7 } from "util";
+import { stripVTControlCharacters as stripVTControlCharacters6 } from "util";
 import { mkdirSync as mkdirSync13, readFileSync as readFileSync23, renameSync as renameSync4, statSync as statSync7, writeFileSync as writeFileSync16 } from "fs";
 import { homedir as homedir6 } from "os";
 import { isAbsolute as isAbsolute3, join as join15 } from "path";
@@ -17275,7 +17123,7 @@ var DocsError = class extends Error {
   }
   invalid;
 };
-var clean2 = (value) => stripVTControlCharacters7(value).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
+var clean2 = (value) => stripVTControlCharacters6(value).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "");
 var oneLine = (value) => clean2(String(value ?? "")).replace(/\s+/g, " ");
 var FRESH_MS = 60 * 6e4;
 function defaultDocsCacheDir(env = process.env) {
@@ -18145,7 +17993,7 @@ function registerWatchCommands2(data, httpOpts) {
     return show2(outputOf(cmd), () => put(`${base}/settings`, body, httpOpts));
   });
 }
-var sleep4 = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
+var sleep3 = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
 var running = (status) => status === "queued" || status === "running";
 var laterLine = (id) => `haszno data task ${id}`;
 function showTask(out, answer2, cost = answer2.cost) {
@@ -18202,7 +18050,7 @@ function registerTaskCommands(data, httpOpts) {
     for (; ; ) {
       const left2 = deadline - Date.now();
       if (left2 <= 0) break;
-      await sleep4(Math.min(pause, left2));
+      await sleep3(Math.min(pause, left2));
       pause = Math.min(pause * 2 || 2e3, 1e4);
       let answer2;
       try {
