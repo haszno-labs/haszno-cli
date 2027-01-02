@@ -178,7 +178,7 @@ haszno restock draft p12=40 p15 [--yes]         # purchase-order draft per suppl
 haszno orders late [--all]                      # forwarded orders the supplier did not dispatch in time
 haszno orders pending                           # waiting for your approval
 haszno orders approve 512 [--yes]               # also: reject, forward, cancel, note, invoice; a preview without --yes
-haszno watch stock --interval 60 --json         # also: prices, uptime, messages; one JSON line per change, Ctrl-C stops
+haszno watch stock --interval 60 --json         # also: prices, uptime, messages; one JSON line per change, Ctrl-C stops; stock: what has to be ordered now
 haszno products list --csv > prices.csv         # then: haszno products import-prices prices.csv [--yes]
 haszno update                                   # a newer version by hand; a preview without --yes
 haszno returns [--status pending]               # return and withdrawal requests; deciding stays on the web page

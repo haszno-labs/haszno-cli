@@ -20,7 +20,7 @@ import { parseCsv, printCsv } from '../client/csv.js'
 import type { HttpOptions } from '../client/http.js'
 import { listMcpTools, type McpTool } from '../client/mcp.js'
 import { mcpJson, writeError } from '../client/mcp-json.js'
-import { clean, terminalJson, visible } from '../client/text.js'
+import { clean, terminalJson, visible, visibleError } from '../client/text.js'
 import { parseWhole, wholeFlag } from '../client/numbers.js'
 import { declined, failCli, redactSecrets, writeCliError } from '../client/cli-error.js'
 import readline from 'node:readline'
@@ -404,7 +404,7 @@ export function registerProductsCommands(program: Command, client: HasznoClient,
       const pinned = resolveConnection({ ...connection, apiKey, baseUrl: apiUrl }, process.env, connection?.readConfig)
       if (!pinned.apiKey && !pinned.basicAuth) failCli('Ehhez be kell jelentkezni.', 1, { json, code: 'unauthenticated', hint: 'Futtasd: haszno login' })
       await readFile(file, 'utf8').then(text =>
-        importPrices(createClient({ ...connection, ...pinned }), text, { ...opts, json, ...pinned })).catch(handleError)
+        importPrices(createClient({ ...connection, ...pinned }), text, { ...opts, json, ...pinned })).catch(error => handleError(visibleError(error)))
     })
 
   // ── show ──────────────────────────────────────────────────────────────────

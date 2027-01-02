@@ -780,6 +780,29 @@ describe('CSV prices', () => {
     }
   })
 
+  it('names nobody when the product list or the tool list is refused', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'haszno-'))
+    const path = join(dir, 'prices.csv')
+    writeFileSync(path, 'id;priceGross\n1;10')
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+    const said = 'Kérdezd: anna@example.com, +36 30 123 4567'
+    vi.mocked(mcp.listMcpTools).mockRejectedValueOnce(new Error(said))
+    try {
+      for (const answer of [() => Response.json({ error: said }, { status: 400 }), () => Response.json([mkProduct()])]) {
+        const program = new Command()
+        registerProductsCommands(program, client, { apiKey: 'k', fetch: async () => answer(), readConfig: () => ({ apiKey: 'k' }) })
+        // The same key on both sides, as the program's own start gives it.
+        program.setOptionValue('apiKey', 'k')
+        await expect(program.parseAsync(['products', 'import-prices', path], { from: 'user' })).rejects.toThrow('exit')
+      }
+      expect(write).toHaveBeenCalledTimes(2)
+      for (const [line] of write.mock.calls) expect(line).toMatch(/Kérdezd: \*\*\*, \*\*\*/)
+    } finally {
+      rmSync(dir, { recursive: true })
+    }
+  })
+
   it('does not begin signed out, when a login meanwhile would choose the shop', async () => {
     for (const name of ['HASZNO_API_TOKEN', 'HASZNO_API_KEY', 'ARFUTAR_API_KEY', 'HASZNO_BASIC', 'ARFUTAR_BASIC']) vi.stubEnv(name, '')
     vi.spyOn(process.stderr, 'write').mockReturnValue(true)

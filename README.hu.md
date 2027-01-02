@@ -141,7 +141,7 @@ haszno restock draft p12=40 p15 [--yes]         # beszerzési piszkozat beszáll
 haszno orders late [--all]                      # továbbított rendelések, amelyeket a beszállító nem adott fel időben
 haszno orders pending                           # a jóváhagyásodra váró rendelések
 haszno orders approve 512 [--yes]               # továbbá: reject, forward, cancel, note, invoice; --yes nélkül csak előnézet
-haszno watch stock --interval 60 --json         # továbbá: prices, uptime, messages; változásonként egy JSON-sor, leállítás: Ctrl-C
+haszno watch stock --interval 60 --json         # továbbá: prices, uptime, messages; változásonként egy JSON-sor, leállítás: Ctrl-C; a stock azt jelzi, amit rendelni kell
 haszno products list --csv > arak.csv           # utána: haszno products import-prices arak.csv [--yes]
 haszno update                                   # frissítés kézzel; --yes nélkül csak előnézet
 haszno returns [--status pending]               # visszaküldési és elállási kérések; dönteni a weboldalon lehet
