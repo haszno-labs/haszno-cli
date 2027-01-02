@@ -15901,7 +15901,7 @@ Telep\xEDt\xE9s: haszno update --yes`);
   else console.log(`Nincs \xFAjabb Haszno CLI-verzi\xF3 (telep\xEDtve: ${version}).`);
 }
 function registerUpdateCommands(program2) {
-  const update = program2.command("update").description("A Haszno CLI friss\xEDt\xE9se \xE9s az automatikus friss\xEDt\xE9s kezel\xE9se").option("--all", "Kompatibilis CLI-, MCP- \xE9s skill-friss\xEDt\xE9sek keres\xE9se Linuxon").option("--yes", "A friss\xEDt\xE9s telep\xEDt\xE9se").action(async ({ all, yes }) => {
+  const update = program2.command("update").description("A Haszno CLI friss\xEDt\xE9se \xE9s az automatikus friss\xEDt\xE9s kezel\xE9se").allowExcessArguments(false).option("--all", "Kompatibilis CLI-, MCP- \xE9s skill-friss\xEDt\xE9sek keres\xE9se Linuxon").option("--yes", "A friss\xEDt\xE9s telep\xEDt\xE9se").action(async ({ all, yes }) => {
     if (!all) return manualUpdate(program2, Boolean(yes));
     const { prefix, version } = installedCli();
     const run3 = (args, timeout) => runNpm(prefix, args, timeout);
