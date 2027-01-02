@@ -32,13 +32,14 @@ afterEach(() => {
   output.length = 0
 })
 
+// Shaped as the hosted tools answer.
 it.each([
-  ['stock', 'haszno_list_restock', { id: 1, stock: 5 }, { id: 1, stock: 0 }],
-  ['prices', 'haszno_list_watched_competitors', { id: 1, price: 5 }, { id: 1, price: 6 }],
-  ['uptime', 'haszno_shop_uptime', { up: true }, { up: false }],
-  ['messages', 'haszno_incoming_messages', { id: 1 }, { id: 2 }],
+  ['stock', 'haszno_list_restock', { id: 1, connectionId: null, stock: 5 }, { id: 1, connectionId: null, stock: 0 }],
+  ['prices', 'haszno_market_price_watch', { id: 1, kind: 'price', new_price: 5 }, { id: 2, kind: 'price', new_price: 6 }],
+  ['uptime', 'haszno_shop_uptime', { connectionId: 1, state: 'up' }, { connectionId: 1, state: 'down' }],
+  ['messages', 'haszno_incoming_messages', { source: 'chat', id: 1, at: 'a' }, { source: 'ads', id: 1, at: 'a' }],
 ] as const)('%s skips baseline and repeated readings', async (kind, tool, first, next) => {
-  const wrap = (item: object) => kind === 'uptime' ? item : { items: [item] }
+  const wrap = (item: object) => kind === 'uptime' ? { stores: [item] } : kind === 'prices' ? { data: { items: [item] } } : { items: [item] }
   read.mockResolvedValueOnce(wrap(first)).mockResolvedValueOnce(wrap(next))
     .mockResolvedValue(wrap({ ...next, checkedAt: 3 }))
   const count = process.listenerCount('SIGINT')
@@ -52,8 +53,8 @@ it.each([
 })
 
 it('backs off before establishing the baseline and resets after success', async () => {
-  read.mockRejectedValueOnce(new NetworkError('offline')).mockResolvedValueOnce([{ id: 1 }])
-    .mockResolvedValue([{ id: 2 }])
+  read.mockRejectedValueOnce(new NetworkError('offline')).mockResolvedValueOnce({ items: [{ id: 1 }] })
+    .mockResolvedValue({ items: [{ id: 2 }] })
   const done = start('messages')
   await vi.advanceTimersByTimeAsync(29_999)
   expect(read).toHaveBeenCalledTimes(1)
@@ -68,7 +69,7 @@ it('previews exec and sends untrusted content only to stdin', async () => {
   await start(...args)
   expect(read).not.toHaveBeenCalled()
   const item = { id: 7, text: '$(echo test)\n\x1b[31m' }
-  read.mockResolvedValueOnce([]).mockResolvedValue([item, item])
+  read.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [item, item] })
   const child = new EventEmitter()
   const end = vi.fn(() => child.emit('close', 0))
   vi.mocked(spawn).mockReturnValue(Object.assign(child, { stdin: { on: vi.fn(), end } }) as unknown as ReturnType<typeof spawn>)

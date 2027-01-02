@@ -6,38 +6,25 @@ import type { HttpOptions } from '../client/http.js'
 import { mcpJson } from '../client/mcp-json.js'
 import { clean, notOffered, requireLogin, terminalJson, wantsJson } from '../client/text.js'
 
+type Item = Record<string, unknown>
+// What to read, what tells two items apart, and what has to change before an item is new again.
 const sources = {
-  stock: ['haszno_list_restock', 'Készletváltozások'],
-  prices: ['haszno_list_watched_competitors', 'Figyelt versenytársak árváltozásai'],
-  uptime: ['haszno_shop_uptime', 'Boltkiesés és helyreállás'],
-  messages: ['haszno_incoming_messages', 'Új beérkező üzenetek'],
+  stock: { tool: 'haszno_list_restock', args: { list: 'reorder', limit: 100 }, text: 'Utánrendelendő termékek változásai',
+    key: (r: Item) => [r.connectionId, r.id], value: (r: Item) => [r.stock, r.suggestedQty] },
+  prices: { tool: 'haszno_market_price_watch', args: { action: 'events', limit: 100 }, text: 'A figyelt termékek árváltozásai más boltokban',
+    key: (r: Item) => [r.id], value: () => [] },
+  uptime: { tool: 'haszno_shop_uptime', args: {}, text: 'Boltkiesés, lassulás és helyreállás',
+    key: (r: Item) => [r.connectionId], value: (r: Item) => [r.state] },
+  messages: { tool: 'haszno_incoming_messages', args: { limit: 100 }, text: 'Új beérkező üzenetek',
+    key: (r: Item) => [r.source, r.id], value: (r: Item) => [r.at] },
 }
 type Kind = keyof typeof sources
-type Item = Record<string, unknown>
 
-function items(kind: Kind, data: Item | Item[]): Item[] {
-  if (Array.isArray(data)) return data
-  for (const key of ['items', 'messages', 'competitors', 'shops', 'data', 'results', 'products', 'watched']) {
-    if (Array.isArray(data[key])) return data[key]
-  }
-  if (kind === 'stock') {
-    const lists = [data.reorder, data.soon, data.dontReorder, data.lowData].filter(Array.isArray)
-    if (lists.length) return lists.flat()
-  }
-  if (kind === 'uptime') return Array.isArray(data.stores) ? data.stores : [data]
-  throw invalidResponse()
-}
-
-// Compare the measurement, ignoring check timestamps and message read flags.
-function reading(kind: Kind, row: Item): [string, string] {
-  const id = row.id ?? row.productId ?? row.sku ?? row.url ?? row.name
-  switch (kind) {
-    case 'messages': return [String(row.messageId ?? row.id ?? JSON.stringify(row)), '']
-    case 'stock': return [String(id), JSON.stringify([row.stock ?? row.quantity ?? row.currentStock, row.verdict, row.suggestedQty])]
-    case 'prices': return [JSON.stringify([row.competitorId, id, row.productId, row.url]),
-      JSON.stringify(row.price ?? row.currentPrice ?? row.lastPrice ?? row.priceHuf ?? row.prices ?? null)]
-    case 'uptime': return [String(row.shopId ?? row.domain ?? id), String(row.up ?? row.isUp ?? row.online ?? row.isOnline ?? row.available ?? row.status ?? row.ok)]
-  }
+function items(answer: Item): Item[] {
+  const data = (answer?.data ?? answer) as Item
+  const list = data?.items ?? data?.stores
+  if (!Array.isArray(list)) throw invalidResponse()
+  return list
 }
 
 async function run(command: string, line: string, signal: AbortSignal) {
@@ -77,6 +64,7 @@ async function poll(kind: Kind, opts: HttpOptions, interval: number, json: boole
   }
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
+  const source = sources[kind]
   const seen = new Map<string, string>()
   let initial = true
   let failures = 0
@@ -84,15 +72,15 @@ async function poll(kind: Kind, opts: HttpOptions, interval: number, json: boole
     while (!signal.aborted) {
       let delay = interval
       try {
-        const data = await mcpJson<Item | Item[]>(sources[kind][0], {}, http, 'read')
-        for (const row of items(kind, data)) {
+        const data = await mcpJson<Item>(source.tool, source.args, http, 'read')
+        for (const row of items(data)) {
           if (signal.aborted) return
-          const [key, value] = reading(kind, row)
+          const key = JSON.stringify(source.key(row)), value = JSON.stringify(source.value(row))
           if (seen.get(key) === value) continue
           seen.set(key, value)
           if (initial) continue
           const line = terminalJson(row) + '\n'
-          process.stdout.write(json ? line : sources[kind][1] + '  ' + clean(line) + '\n')
+          process.stdout.write(json ? line : source.text + '  ' + clean(line) + '\n')
           if (command) await run(command, line, signal)
         }
         initial = false
@@ -116,7 +104,7 @@ async function poll(kind: Kind, opts: HttpOptions, interval: number, json: boole
 
 export function registerWatchCommands(watchGroup: Command, opts: HttpOptions = {}): void {
   for (const kind of Object.keys(sources) as Kind[]) {
-    watchGroup.command(kind).description(sources[kind][1])
+    watchGroup.command(kind).description(sources[kind].text)
       .option('--interval <mp>', 'Lekérdezés gyakorisága másodpercben (legalább 15)', '60')
       .option('--exec <command>', 'Helyi parancs új elemenként, JSON a szabványos bemeneten')
       .option('--yes', 'A helyi parancs futtatásának engedélyezése')
