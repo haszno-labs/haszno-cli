@@ -1400,7 +1400,7 @@ async function cmdImpact(client2, opts) {
   console.log(`Auto-tov\xE1bb\xEDtott:     ${impact.autoForwardedOrders}`);
 }
 function handleError(err) {
-  return failCli(err);
+  return failCli(visibleError(err));
 }
 function pricePlanIds(raw) {
   if (raw === void 0) return void 0;
@@ -1439,7 +1439,7 @@ function registerProductsCommands(program2, client2, connection2) {
       failCli("Elt\xE9r\u0151 kapcsolati adatok. Az --api-url \xE9s --api-key csak egyszer adhat\xF3 meg.", 2, { json });
     const pinned = resolveConnection({ ...connection2, apiKey: apiKey2, baseUrl: apiUrl }, process.env, connection2?.readConfig);
     if (!pinned.apiKey && !pinned.basicAuth) failCli("Ehhez be kell jelentkezni.", 1, { json, code: "unauthenticated", hint: "Futtasd: haszno login" });
-    await readFile(file, "utf8").then((text) => importPrices(createClient({ ...connection2, ...pinned }), text, { ...opts, json, ...pinned })).catch((error) => handleError(visibleError(error)));
+    await readFile(file, "utf8").then((text) => importPrices(createClient({ ...connection2, ...pinned }), text, { ...opts, json, ...pinned })).catch(handleError);
   });
   products.command("show <id>").description("Term\xE9k r\xE9szletes adatlapja").action(async (id) => {
     const root = program2.opts();
@@ -1466,7 +1466,7 @@ function registerProductsCommands(program2, client2, connection2) {
   products.command("price-apply <operationId>").description("Az el\u0151n\xE9zetben j\xF3v\xE1hagyott \xE1rak egyszeri alkalmaz\xE1sa [\xCDR\xC1S]").option("--yes", "A konkr\xE9t el\u0151n\xE9zet j\xF3v\xE1hagy\xE1sa").action(async (operationId, opts) => {
     if (!opts.yes) failCli("N\xE9zd \xE1t az el\u0151n\xE9zetet, majd a j\xF3v\xE1hagy\xE1shoz add meg a --yes kapcsol\xF3t.", 2);
     const id = priceOperationId(operationId);
-    const plan = await client2.products.applyPricePlan(id).catch((err) => failCli(err, 1, {
+    const plan = await client2.products.applyPricePlan(id).catch((err) => failCli(visibleError(err), 1, {
       hint: `Ellen\u0151rizd a m\u0171velet \xE1llapot\xE1t: haszno products price-status ${id}`
     }));
     printPricePlan(plan, program2.opts().json);
