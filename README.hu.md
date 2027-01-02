@@ -139,6 +139,11 @@ haszno restock [--list reorder|soon|dont|low-data] [--limit 20]            # mi 
 haszno restock orders [--status draft]          # a beszerzéseid
 haszno restock draft p12=40 p15 [--yes]         # beszerzési piszkozat beszállítónként; a beszállítónak nem megy ki semmi
 haszno orders late [--all]                      # továbbított rendelések, amelyeket a beszállító nem adott fel időben
+haszno orders pending                           # a jóváhagyásodra váró rendelések
+haszno orders approve 512 [--yes]               # továbbá: reject, forward, cancel, note, invoice; --yes nélkül csak előnézet
+haszno watch stock --interval 60 --json         # továbbá: prices, uptime, messages; változásonként egy JSON-sor, leállítás: Ctrl-C
+haszno products list --csv > arak.csv           # utána: haszno products import-prices arak.csv [--yes]
+haszno update                                   # frissítés kézzel; --yes nélkül csak előnézet
 haszno returns [--status pending]               # visszaküldési és elállási kérések; dönteni a weboldalon lehet
 haszno reviews [--status pending] [--max-rating 2]         # mit írtak a vevők a termékeidről
 haszno google topic pelda.hu [--part google|ai]            # bármilyen cég oldala: hol áll a saját témájában, és kik vezetik (akár 2 perc, napi keret)

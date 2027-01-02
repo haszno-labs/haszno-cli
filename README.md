@@ -176,6 +176,11 @@ haszno restock [--list reorder|soon|dont|low-data] [--limit 20]            # wha
 haszno restock orders [--status draft]          # purchase orders
 haszno restock draft p12=40 p15 [--yes]         # purchase-order draft per supplier; nothing is sent to the supplier
 haszno orders late [--all]                      # forwarded orders the supplier did not dispatch in time
+haszno orders pending                           # waiting for your approval
+haszno orders approve 512 [--yes]               # also: reject, forward, cancel, note, invoice; a preview without --yes
+haszno watch stock --interval 60 --json         # also: prices, uptime, messages; one JSON line per change, Ctrl-C stops
+haszno products list --csv > prices.csv         # then: haszno products import-prices prices.csv [--yes]
+haszno update                                   # a newer version by hand; a preview without --yes
 haszno returns [--status pending]               # return and withdrawal requests; deciding stays on the web page
 haszno reviews [--status pending] [--max-rating 2]         # what buyers wrote about your products
 haszno google topic example.hu [--part google|ai]          # any company's site: its places in its own topic, and who leads (up to 2 minutes, daily allowance)

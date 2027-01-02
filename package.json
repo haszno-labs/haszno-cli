@@ -1,6 +1,6 @@
 {
   "name": "@haszno/cli",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "description": "Haszno CLI — query and act on your dropshipping data from the terminal",
   "license": "MIT",
   "type": "module",
