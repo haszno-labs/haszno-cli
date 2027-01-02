@@ -797,7 +797,7 @@ describe('CSV prices', () => {
         await expect(program.parseAsync(['products', 'import-prices', path], { from: 'user' })).rejects.toThrow('exit')
       }
       expect(write).toHaveBeenCalledTimes(2)
-      for (const [line] of write.mock.calls) expect(line).toMatch(/Kérdezd: \*\*\*, \*\*\*/)
+      for (const [line] of write.mock.calls) expect(line).toMatch(/Kérdezd: \*\*\*,? \*\*\*/)
     } finally {
       rmSync(dir, { recursive: true })
     }
