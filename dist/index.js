@@ -861,7 +861,8 @@ async function answer(cmd, opts, load, lines3, hintFor) {
   if (json) printJson(value);
   else printLines(lines3(value));
 }
-var CONTACT = /[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?\b\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}\b|\b\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}\b/gu;
+var UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i;
+var CONTACT = new RegExp(`${UUID.source}|${/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?(?<!\d)\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}(?!\d)|(?<!\d)\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}(?!\d)/u.source}`, "giu");
 function visible(value, contact = false, sanitize2 = true) {
   if (Array.isArray(value)) return value.map((item) => visible(item, contact, sanitize2));
   if (value && typeof value === "object") {
@@ -869,7 +870,7 @@ function visible(value, contact = false, sanitize2 = true) {
   }
   if (typeof value !== "string") return value;
   const text = sanitize2 ? clean(value) : value;
-  return contact ? text : text.replace(CONTACT, "***");
+  return contact ? text : text.replace(CONTACT, (found) => UUID.test(found) && !found.includes("@") ? found : "***");
 }
 function visibleError(error, contact = false) {
   if (error instanceof Error && !contact) error.message = String(visible(error.message, false, false));
@@ -1607,7 +1608,7 @@ function registerProductsCommands(program2, client2, connection2) {
     if (connection2 && (apiUrl !== connection2.baseUrl || apiKey2 !== connection2.apiKey))
       failCli("Elt\xE9r\u0151 kapcsolati adatok. Az --api-url \xE9s --api-key csak egyszer adhat\xF3 meg.", 2, { json });
     const pinned = resolveConnection({ ...connection2, apiKey: apiKey2, baseUrl: apiUrl }, process.env, connection2?.readConfig);
-    await readFile(file, "utf8").then((text) => importPrices(createClient({ ...connection2, ...pinned }), text, { ...opts, json, apiKey: pinned.apiKey, baseUrl: pinned.baseUrl })).catch(handleError);
+    await readFile(file, "utf8").then((text) => importPrices(createClient({ ...connection2, ...pinned }), text, { ...opts, json, ...pinned })).catch(handleError);
   });
   products.command("show <id>").description("Term\xE9k r\xE9szletes adatlapja").action(async (id) => {
     const root = program2.opts();
@@ -1683,7 +1684,8 @@ async function importPrices(client2, text, { yes, json, ...http }) {
     const decimal = raw.replace(",", ".");
     const priceGross = Number(decimal);
     const [whole2, cents = ""] = decimal.split(".");
-    if (cells2.length !== names3.length || !/^\d+(?:\.\d{1,2})?$/.test(decimal) || priceGross > Number.MAX_SAFE_INTEGER / 100 || priceGross.toFixed(2) !== Number(whole2) + "." + cents.padEnd(2, "0"))
+    if (cells2.length !== names3.length || !/^\d+(?:\.\d{1,2})?$/.test(decimal) || priceGross > Number.MAX_SAFE_INTEGER / 100 || // As it will be sent: a number too long for that would arrive as another price.
+    JSON.stringify(priceGross) !== Number(whole2) + (Number(cents) ? "." + cents.replace(/0$/, "") : ""))
       throw new Error(`${line}. sor: hib\xE1s oszlopsz\xE1m vagy \xE1r.`);
     const before = prices.get(id);
     if (!Number.isSafeInteger(id) || id <= 0 || before === void 0) throw new Error(`${line}. sor: ismeretlen term\xE9kazonos\xEDt\xF3.`);
@@ -3082,7 +3084,12 @@ async function poll(kind, opts, interval, json, command, showContact = false) {
       let delay = interval;
       try {
         const data = await mcpJson(source.tool, source.args, http, "read");
-        for (const row of items(data)) {
+        const rows3 = items(data);
+        if (kind === "stock") {
+          const listed = new Set(rows3.map((row) => JSON.stringify(source.key(row))));
+          for (const key of seen.keys()) if (!listed.has(key)) seen.delete(key);
+        }
+        for (const row of rows3) {
           if (signal.aborted) return;
           const key = JSON.stringify(source.key(row)), value = JSON.stringify(source.value(row));
           if (seen.get(key) === value) continue;
