@@ -469,7 +469,7 @@ export function registerProductsCommands(program: Command, client: HasznoClient,
     .action(async (operationId: string, opts: { yes?: boolean }) => {
       if (!opts.yes) failCli('Nézd át az előnézetet, majd a jóváhagyáshoz add meg a --yes kapcsolót.', 2)
       const id = priceOperationId(operationId)
-      const plan = await client.products.applyPricePlan(id).catch(err => failCli(err, 1, {
+      const plan = await client.products.applyPricePlan(id).catch(err => failCli(visibleError(err), 1, {
         hint: `Ellenőrizd a művelet állapotát: haszno products price-status ${id}`,
       }))
       printPricePlan(plan, program.opts().json)
