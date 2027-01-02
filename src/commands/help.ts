@@ -6,6 +6,12 @@ import { closest, commandNames, shellQuote } from '../client/did-you-mean.js'
 const examples = [
   { command: 'haszno login', description: 'Jelentkezz be a saját Haszno-fiókodba.' },
   { command: 'haszno today', description: 'Mi a teendőd ma az összes boltodban?' },
+  { command: 'haszno customers list', description: 'Vásárlók listázása.' },
+  { command: 'haszno messages list', description: 'Beszélgetések listázása.' },
+  { command: 'haszno coupons list', description: 'Kuponok listázása.' },
+  { command: 'haszno carts list', description: 'Elhagyott kosarak listázása.' },
+  { command: 'haszno campaigns list', description: 'Kampányok listázása.' },
+  { command: 'haszno warranty list', description: 'Garanciális igények listázása.' },
   { command: 'haszno stores', description: 'Nézd meg egyben, hogy mennek a bekötött webshopjaid.' },
   { command: 'haszno restock', description: 'Mi fogy ki, és mennyit érdemes utánrendelni?' },
   { command: 'haszno pack', description: 'Mit kell ma becsomagolni, és melyik címke vár nyomtatásra?' },
