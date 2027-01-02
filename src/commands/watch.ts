@@ -75,7 +75,8 @@ async function poll(kind: Kind, opts: HttpOptions, interval: number, json: boole
         const data = await mcpJson<Item>(source.tool, source.args, http, 'read')
         const rows = items(data)
         // Only what has to be ordered is listed: what left the list is news again when it comes back.
-        if (kind === 'stock') {
+        // A full list may have pushed a product out, so nothing is forgotten then.
+        if (kind === 'stock' && rows.length < sources.stock.args.limit) {
           const listed = new Set(rows.map(row => JSON.stringify(source.key(row))))
           for (const key of seen.keys()) if (!listed.has(key)) seen.delete(key)
         }

@@ -25,8 +25,8 @@ it('hides telephone numbers however they are written, and leaves dates and price
   expect(visible({ customerEmail: 'a@b', customerName: 'Anna', contactName: 'Anna', call: 36301234567, orderCount: 2, externalId: 7412589630123, totalSpentGross: 125000000 }))
     .toEqual({ orderCount: 2, externalId: 7412589630123, totalSpentGross: 125000000 })
   // An identifier stays in its own field, but not a contact detail written into one.
-  const order = { externalId: '123456789012', sku: '5991234567890', trackingNumber: '1234-5678-9012', totalGross: 120000000 }
+  const order = { externalId: '123456789012', sku: '5991234567890', trackingNumber: 'GLS-2027-00012345678', orderNumber: '#1000123456', totalGross: 120000000 }
   expect(visible(order)).toEqual(order)
-  expect(visible({ externalId: 'a@b.hu', number: '+36 30 123 4567', phoneNumber: '36301234567' })).toEqual({ externalId: '***', number: '***' })
+  expect(visible({ externalId: 'a@b.hu', number: '+36 30 123 4567', sku: 'X-06-30-123-4567', orderNumber: 'tel-06301234567', phoneNumber: '36301234567' })).toEqual({ externalId: '***', number: '***', sku: 'X-***', orderNumber: 'tel-***' })
   expect(visible('12345678-1234-4234-8234-123456789012@example.com', false, false)).toBe('***')
 })

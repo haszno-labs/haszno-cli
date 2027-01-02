@@ -203,7 +203,7 @@ Haszno index are not Google rankings. New topic measurements have a daily allowa
 try again tomorrow); a measurement of the last days is reused and does not count. The command is sent once: after a lost answer that try
 may already have used the allowance, so wait a few minutes before you repeat it.
 
-All of these take `--json` and need a shop token (`haszno_…`), with write scope for `texts save` and `texts bulk` (their previews
+All of these but `update` need a shop token (`haszno_…`), and all but `--csv` take `--json`; a write scope is needed for `texts save` and `texts bulk` (their previews
 included), `google topic` and `draft --yes`.
 Missing revenue or a place that was never measured is shown as such, never as 0; place 0 means "measured, not found".
 An attention code this version has no text for is printed as it is. `save` refuses (`texts_changed`, exit code 1) when the

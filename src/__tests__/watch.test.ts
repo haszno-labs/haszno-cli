@@ -63,6 +63,16 @@ it('tells again about a product that left the reorder list and came back', async
   expect(output).toEqual([JSON.stringify(row) + '\n'])
 })
 
+it('does not tell again about a product that only slid off a full reorder list', async () => {
+  const rows = Array.from({ length: 101 }, (_, i) => ({ id: i + 1, connectionId: 1, stock: 0, suggestedQty: 10 }))
+  read.mockResolvedValueOnce({ items: rows.slice(0, 100) }).mockResolvedValueOnce({ items: rows.slice(1) }).mockResolvedValue({ items: rows.slice(0, 100) })
+  const done = start('stock')
+  await vi.advanceTimersByTimeAsync(45_000)
+  process.emit('SIGINT')
+  await done
+  expect(output).toEqual([JSON.stringify(rows[100]) + '\n'])
+})
+
 it('backs off before establishing the baseline and resets after success', async () => {
   read.mockRejectedValueOnce(new NetworkError('offline')).mockResolvedValueOnce({ items: [{ id: 1 }] })
     .mockResolvedValue({ items: [{ id: 2 }] })

@@ -80,8 +80,8 @@ const PERSON = /^(?:billing|shipping|delivery|recipient|invoice|contact|addresse
 /** A bare number as long as a telephone number, unless the field is an id, a time or an amount. */
 const isLongNumber = (key: string, item: unknown) => typeof item === 'number' && item >= 1e8 && item < 1e15 && !/id$|number$|at$|time|date|gross|net|total|sum|amount|price|cost|value|revenue|spent|paid|fee|count/i.test(key)
 
-/** An order, article or parcel number may be as long as a telephone number: in its own field it stays. */
-const isIdentifier = (key: string, item: unknown) => typeof item === 'string' && /id$|number$|^(?:sku|ean|gtin|barcode)$/i.test(key) && /^#?[\w-]+$/.test(item)
+/** An order, article or parcel number may be as long as a telephone number: in its own field it stays, when it is written like one (HU-2027-00012345). */
+const isIdentifier = (key: string, item: unknown) => typeof item === 'string' && /id$|number$|^(?:sku|ean|gtin|barcode)$/i.test(key) && /^#?(?!.*(?:tel|phone|mob|whatsapp))(?:(?:[a-z_]+|(?:19|20)\d\d)-)*\w+$/i.test(item)
 
 const isPerson = (key: string, item: unknown) => PERSON.test(key) && !!item && typeof item !== 'boolean' && !(typeof item === 'number' && item < 1e6)
 
