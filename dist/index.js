@@ -45,7 +45,7 @@ import {
   wantsJson,
   whole,
   writeCliError
-} from "./chunk-B5ZLEHT6.js";
+} from "./chunk-WLCNTNTY.js";
 import {
   CLI_VERSION,
   assertSecureUrl,
@@ -136,7 +136,7 @@ function apiError(error) {
     const body = JSON.parse(error.first);
     const text = (body.data?.error ?? body.error)?.replace(PREFIXED, "$2");
     const code = body.data?.code ?? body.code;
-    return text || body.status ? new HasznoApiError(body.status ?? 500, text ?? `HTTP ${body.status}`, code) : error;
+    return text || body.status ? new HasznoApiError(Number(body.status) || 500, text ?? `HTTP ${Number(body.status) || 500}`, code) : error;
   } catch {
     return error;
   }
@@ -1497,6 +1497,7 @@ function priceArgs(tool2) {
   }
   throw new Error("Az eszk\xF6z nem \xE9rhet\u0151 el vagy nem t\xE1mogatja az egyedi \xE1rakat. Ellen\u0151rz\xE9s: haszno tool describe " + bulk);
 }
+var bare = (sku) => (sku ?? "").replace(/[\p{Cc}\p{Cf}\s]/gu, "");
 async function importPrices(client2, text, { yes, json, ...http }) {
   const [header, ...rows3] = parseCsv(text);
   const names3 = header?.cells.map((s) => s.trim().toLowerCase()) ?? [];
@@ -1508,7 +1509,7 @@ async function importPrices(client2, text, { yes, json, ...http }) {
   const idAt = column("id"), priceAt = column("pricegross"), skuAt = names3.indexOf("sku");
   const list2 = await client2.products.list({ all: true });
   const prices = new Map(list2.map((p) => [p.id, p.priceGross]));
-  const skus = new Map(list2.map((p) => [p.id, clean(p.sku)]));
+  const skus = new Map(list2.map((p) => [p.id, bare(p.sku)]));
   const seen = /* @__PURE__ */ new Set();
   const changes = [];
   for (const { line, cells: cells2 } of rows3) {
@@ -1522,7 +1523,7 @@ async function importPrices(client2, text, { yes, json, ...http }) {
       throw new Error(`${line}. sor: hib\xE1s oszlopsz\xE1m vagy \xE1r.`);
     const before = prices.get(id);
     if (!Number.isSafeInteger(id) || id <= 0 || before === void 0) throw new Error(`${line}. sor: ismeretlen term\xE9kazonos\xEDt\xF3.`);
-    if (skuAt >= 0 && clean(cells2[skuAt]) !== skus.get(id)) throw new Error(`${line}. sor: a cikksz\xE1m nem a #${id} term\xE9k\xE9. Ha a t\xE1bl\xE1zatkezel\u0151 \xEDrta \xE1t, t\xF6r\xF6ld a sku oszlopot.`);
+    if (skuAt >= 0 && bare(cells2[skuAt]) !== skus.get(id)) throw new Error(`${line}. sor: a cikksz\xE1m nem a #${id} term\xE9k\xE9. Ha a t\xE1bl\xE1zatkezel\u0151 \xEDrta \xE1t, t\xF6r\xF6ld a sku oszlopot.`);
     if (seen.has(id)) throw new Error(`${line}. sor: ism\xE9telt azonos\xEDt\xF3 (#${id}).`);
     seen.add(id);
     if (priceGross !== before) changes.push({ line, id, before, priceGross });
