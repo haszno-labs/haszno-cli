@@ -4,7 +4,7 @@ import { failCli } from '../client/cli-error.js'
 import { HasznoApiError, NetworkError, invalidResponse } from '../client/error.js'
 import type { HttpOptions } from '../client/http.js'
 import { mcpJson } from '../client/mcp-json.js'
-import { clean, notOffered, requireLogin, terminalJson, wantsJson } from '../client/text.js'
+import { clean, notOffered, requireLogin, terminalJson, visible, wantsJson } from '../client/text.js'
 
 type Item = Record<string, unknown>
 // What to read, what tells two items apart, and what has to change before an item is new again.
@@ -52,7 +52,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-async function poll(kind: Kind, opts: HttpOptions, interval: number, json: boolean, command?: string) {
+async function poll(kind: Kind, opts: HttpOptions, interval: number, json: boolean, command?: string, showContact = false) {
   const controller = new AbortController()
   const { signal } = controller
   const stop = () => controller.abort()
@@ -79,7 +79,7 @@ async function poll(kind: Kind, opts: HttpOptions, interval: number, json: boole
           if (seen.get(key) === value) continue
           seen.set(key, value)
           if (initial) continue
-          const line = terminalJson(row) + '\n'
+          const line = terminalJson(kind === 'messages' ? visible(row, showContact, false) : row) + '\n'
           process.stdout.write(json ? line : source.text + '  ' + clean(line) + '\n')
           if (command) await run(command, line, signal)
         }
@@ -104,11 +104,13 @@ async function poll(kind: Kind, opts: HttpOptions, interval: number, json: boole
 
 export function registerWatchCommands(watchGroup: Command, opts: HttpOptions = {}): void {
   for (const kind of Object.keys(sources) as Kind[]) {
-    watchGroup.command(kind).description(sources[kind].text)
+    const command = watchGroup.command(kind).description(sources[kind].text)
       .option('--interval <mp>', 'Lekérdezés gyakorisága másodpercben (legalább 15)', '60')
+    if (kind === 'messages') command.option('--show-contact', 'Elérhetőségek megjelenítése az üzenetekben')
+    command
       .option('--exec <command>', 'Helyi parancs új elemenként, JSON a szabványos bemeneten')
       .option('--yes', 'A helyi parancs futtatásának engedélyezése')
-      .action(async (o: { interval: string; exec?: string; yes?: boolean }, cmd: Command) => {
+      .action(async (o: { interval: string; exec?: string; showContact?: boolean; yes?: boolean }, cmd: Command) => {
         const json = wantsJson(cmd)
         const seconds = Number(o.interval)
         if (!/^\d+$/.test(o.interval) || seconds < 15 || seconds > 86400) {
@@ -119,7 +121,7 @@ export function registerWatchCommands(watchGroup: Command, opts: HttpOptions = {
           return
         }
         requireLogin(opts, json)
-        await poll(kind, opts, seconds * 1000, json, o.exec)
+        await poll(kind, opts, seconds * 1000, json, o.exec, o.showContact)
       })
   }
 }

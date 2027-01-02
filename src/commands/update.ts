@@ -168,6 +168,8 @@ async function manualUpdate(program: Command, yes: boolean) {
   const latest = await latestVersion(fetch, 10_000).catch(() => undefined)
   const available = latest && stableVersion.test(version) && isNewer(latest, version) ? latest : null
   const args = [kind === 'pnpm' ? 'add' : 'install', '-g', packageName + '@' + (available ?? 'latest'), '--ignore-scripts']
+  // Lifecycle flags alone do not disable pnpmfile hooks.
+  if (kind === 'pnpm') args.push('--config.ignore-pnpmfile=true')
   const command = [kind === 'pnpm' ? 'pnpm' : 'npm', ...args].join(' ')
   let installed = false
   let error = ''
@@ -176,7 +178,7 @@ async function manualUpdate(program: Command, yes: boolean) {
   else if (available && yes) {
     try {
       // Never change a different global installation or a linked checkout.
-      const root = manager(kind, ['root', '-g'])
+      const root = manager(kind, kind === 'pnpm' ? ['root', '-g', '--config.ignore-pnpmfile=true'] : ['root', '-g'])
       const entry = join(root, packageName, 'dist/index.js')
       if (!isAbsolute(root) || realpathSync(entry).replaceAll('\\', '/') !== path) throw new Error()
       accessSync(join(root, '@haszno'), constants.W_OK)

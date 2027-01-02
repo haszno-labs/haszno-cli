@@ -339,7 +339,9 @@ describe('orders MCP', () => {
 
   it('reads pending orders without confirmation', async () => {
     const name = 'haszno_list_pending_orders'
-    const result = await run(['pending', '--json'], name, [{ id: 7 }])
+    const rows = [{ id: 7, phone: '123' }]
+    const result = await run(['pending', '--json'], name, rows)
+    expect(JSON.parse((await run(['pending', '--json', '--show-contact'], name, rows)).out)).toEqual(rows)
     expect(result.calls).toEqual([{ name, arguments: {} }])
     expect(JSON.parse(result.out)).toEqual([{ id: 7 }])
   })

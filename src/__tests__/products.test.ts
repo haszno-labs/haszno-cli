@@ -223,6 +223,17 @@ describe('cmdList', () => {
 describe('cmdShow', () => {
   afterEach(() => { process.exitCode = 0 })
 
+  it('keeps terminal controls out of product details and CSV', async () => {
+    const client = mkClient()
+    vi.mocked(client.products.list).mockResolvedValue([mkProduct({ name: '\x1b[31mA\x9b' })])
+    const cap = captureConsole()
+    try {
+      await cmdShow(client, 1, {})
+      await cmdList(client, { csv: true })
+      expect(cap.lines.join('')).not.toMatch(/[\x1b\x9b]/)
+    } finally { cap.restore() }
+  })
+
   it('prints product detail for a known ID', async () => {
     const client = mkClient()
     const cap = captureConsole()
@@ -703,7 +714,7 @@ describe('CSV prices', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.spyOn(mcp, 'listMcpTools').mockResolvedValue([{
       name: 'haszno_catalog_bulk_edit_products',
-      inputSchema: { properties: { confirm: {}, edits: { maxItems: 1, items: { properties: { id: {}, priceGross: {} } } } } },
+      inputSchema: { properties: { confirm: {}, productIds: { type: 'array' }, priceGross: {} } },
     }])
     vi.spyOn(mcp, 'callMcpBlocks').mockImplementation(call.mockReset())
   })
@@ -718,7 +729,7 @@ describe('CSV prices', () => {
     expect(mcp.listMcpTools).not.toHaveBeenCalled()
   })
 
-  it.each(['1;10\n01;11', '9;10', '1;2,345', '1;'])('rejects invalid rows %s', async row => {
+  it.each(['1;10\n01;11', '9;10', '1;2,345', '1;80000000000000.01', '1;'])('rejects invalid rows %s', async row => {
     await expect(importPrices(client, 'id;priceGross\n' + row, { yes: true })).rejects.toThrow('sor')
     expect(call).not.toHaveBeenCalled()
   })
@@ -726,14 +737,34 @@ describe('CSV prices', () => {
   it('only previews by default and sends decimal prices', async () => {
     call.mockResolvedValue(['{"preview":true}'])
     await importPrices(client, '\uFEFFid,priceGross\n1,"2000,50"', {})
-    expect(call.mock.calls.map(c => c[1])).toEqual([{ edits: [{ id: 1, priceGross: 2000.5 }], confirm: false }])
+    expect(call.mock.calls.map(c => c[1])).toEqual([{ productIds: [1], priceGross: 2000.5, confirm: false }])
   })
 
   const file = 'id;priceGross\n1;10,50\n2;12'
+  it('rejects conflicting shop selections before opening the file', async () => {
+    const program = new Command().option('--api-url <url>')
+    registerProductsCommands(program, client, { baseUrl: 'first' })
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+    await expect(program.parseAsync(['--api-url', 'first', '--api-url', 'second', 'products', 'import-prices', 'missing', '--yes'],
+      { from: 'user' })).rejects.toThrow('exit')
+    expect(exit).toHaveBeenCalledWith(2)
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('refuses guessed aliases before preview', async () => {
+    vi.mocked(mcp.listMcpTools).mockResolvedValue([{ name: 'haszno_catalog_bulk_edit_products',
+      inputSchema: { properties: { confirm: {}, ids: {}, priceGross: {} } } }])
+    await expect(importPrices(client, file, { yes: true })).rejects.toThrow()
+    expect(call).not.toHaveBeenCalled()
+  })
+
   it('checks every row before applying', async () => {
     call.mockImplementation(async (_, args) => [args.confirm ? '{"ok":true}' : '{"dryRun":true}'])
     await importPrices(client, file, { yes: true, json: true })
-    expect(call.mock.calls.map(c => c[1].confirm)).toEqual([false, false, true, true])
+    expect(call.mock.calls.map(c => c[1])).toEqual([false, true].flatMap(confirm => [
+      { productIds: [1], priceGross: 10.5, confirm }, { productIds: [2], priceGross: 12, confirm },
+    ]))
     expect(JSON.parse(vi.mocked(console.log).mock.calls[0]![0]).saved).toEqual([1, 2])
   })
 

@@ -3,21 +3,8 @@ import { CodedError } from '../client/error.js'
 import type { HttpOptions } from '../client/http.js'
 import { callMcpBlocks, listMcpTools } from '../client/mcp.js'
 import { apiError, writeError } from '../client/mcp-json.js'
-import { answer, clean } from '../client/text.js'
+import { answer, visible } from '../client/text.js'
 import { takes, toolArguments } from '../client/tool-args.js'
-
-// Contact details can also occur in nested cart data and in the message itself.
-function visible(value: unknown, contact: boolean): unknown {
-  if (Array.isArray(value)) return value.map(item => visible(item, contact))
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value)
-      .filter(([key]) => contact || !/e[-_ ]?mail|phone|mobile|telefon|^tel$/i.test(key))
-      .map(([key, item]) => [clean(key), visible(item, contact)]))
-  }
-  if (typeof value !== 'string') return value
-  const text = clean(value)
-  return contact ? text : text.replace(/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?\b\d(?:[ ()./-]{0,3}\d){8,14}\b/g, '***')
-}
 
 function lines(value: unknown): string[] {
   if (Array.isArray(value)) return value.length ? value.flatMap(lines) : ['Nincs találat.']

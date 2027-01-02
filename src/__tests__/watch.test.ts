@@ -69,7 +69,7 @@ it('previews exec and sends untrusted content only to stdin', async () => {
   await start(...args)
   expect(read).not.toHaveBeenCalled()
   const item = { id: 7, text: '$(echo test)\n\x1b[31m' }
-  read.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [item, item] })
+  read.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [{ ...item, phone: '123' }, item] })
   const child = new EventEmitter()
   const end = vi.fn(() => child.emit('close', 0))
   vi.mocked(spawn).mockReturnValue(Object.assign(child, { stdin: { on: vi.fn(), end } }) as unknown as ReturnType<typeof spawn>)

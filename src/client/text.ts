@@ -62,3 +62,16 @@ export async function answer<T>(cmd: Command, opts: HttpOptions, load: () => Pro
   if (json) printJson(value)
   else printLines(lines(value))
 }
+
+// Contact details can also occur in nested cart data and in the message itself.
+export function visible(value: unknown, contact = false, sanitize = true): unknown {
+  if (Array.isArray(value)) return value.map(item => visible(item, contact, sanitize))
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value)
+      .filter(([key]) => contact || !/e[-_ ]?mail|phone|mobile|telefon|^tel$|address|street|postal|zipCode|(?:customer|first|last|full|billing|shipping)[_ -]?name/i.test(key))
+      .map(([key, item]) => [sanitize ? clean(key) : key, visible(item, contact, sanitize)]))
+  }
+  if (typeof value !== 'string') return value
+  const text = sanitize ? clean(value) : value
+  return contact ? text : text.replace(/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?\b\d(?:[ ()./-]{0,3}\d){8,14}\b/g, '***')
+}

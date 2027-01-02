@@ -4,6 +4,7 @@ import { clean } from './text.js'
 function cell(value: unknown): string {
   let text = String(value ?? '')
   if (process.stdout.isTTY) text = clean(text)
+  else text = text.replace(/(?![\r\n\t])[\p{Cc}\p{Cf}]/gu, '')
   if (/^'|^\s*[=+@-]/.test(text)) text = "'" + text
   return /[;",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text
 }

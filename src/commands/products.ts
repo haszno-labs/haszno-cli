@@ -108,7 +108,7 @@ export async function cmdList(client: HasznoClient, opts: ListOpts): Promise<voi
 
   if (opts.csv) return printCsv(rows, ['id', 'sku', 'name', 'priceGross', 'costNet', 'marketMinGross', 'stock', 'listed'])
   if (opts.json) {
-    console.log(JSON.stringify(rows, null, 2))
+    console.log(terminalJson(rows, 2))
     return
   }
 
@@ -149,17 +149,17 @@ export async function cmdShow(client: HasznoClient, id: number, opts: ShowOpts):
   }
 
   if (opts.json) {
-    console.log(JSON.stringify(p, null, 2))
+    console.log(terminalJson(p, 2))
     return
   }
 
   console.log(`ID:            ${p.id}`)
-  console.log(`SKU:           ${p.sku}`)
-  console.log(`Neve:          ${p.name}`)
-  console.log(`Beszállító:    ${p.supplierName}`)
+  console.log(`SKU:           ${clean(p.sku)}`)
+  console.log(`Neve:          ${clean(p.name)}`)
+  console.log(`Beszállító:    ${clean(p.supplierName)}`)
   console.log(`Beszerzési ár: ${fmtFt(p.costNet)} (nettó)`)
   console.log(`Eladási ár:    ${fmtFt(p.priceGross)} (bruttó)`)
-  console.log(`Piaci min:     ${p.marketMinGross !== null ? fmtFt(p.marketMinGross) : '–'}${p.marketShop ? ` (${p.marketShop})` : ''}`)
+  console.log(`Piaci min:     ${p.marketMinGross !== null ? fmtFt(p.marketMinGross) : '–'}${p.marketShop ? ` (${clean(p.marketShop)})` : ''}`)
   console.log(`Ajánlott ár:   ${fmtFt(p.recommended.priceGross)}`)
   console.log(`Marzs (aktu):  ${fmtPct(p.current.marginPct)} (${fmtFt(p.current.marginNet)} nettó)`)
   console.log(`Marzs (ajánl): ${fmtPct(p.recommended.marginPct)} (${fmtFt(p.recommended.marginNet)} nettó)`)
@@ -372,7 +372,7 @@ function printPricePlan(plan: RecommendedPricePlan, json?: boolean) {
   if (plan.status === 'preview') console.log(`Jóváhagyás után: haszno products price-apply ${plan.operationId} --yes`)
 }
 
-export function registerProductsCommands(program: Command, client: HasznoClient): void {
+export function registerProductsCommands(program: Command, client: HasznoClient, connection?: { baseUrl?: string; apiKey?: string }): void {
   const products = program
     .command('products')
     .description('Saját bolt termékei és árazás')
@@ -396,6 +396,8 @@ export function registerProductsCommands(program: Command, client: HasznoClient)
     .option('--yes', 'Az ellenőrzött árak mentése')
     .action(async (file: string, opts: { yes?: boolean }) => {
       const { apiUrl, apiKey, json } = program.opts()
+      if (connection && (apiUrl !== connection.baseUrl || apiKey !== connection.apiKey))
+        failCli('Eltérő kapcsolati adatok. Az --api-url és --api-key csak egyszer adható meg.', 2, { json })
       await readFile(file, 'utf8').then(text =>
         importPrices(client, text, { ...opts, json, apiKey, baseUrl: apiUrl })).catch(handleError)
     })
@@ -509,23 +511,11 @@ const bulk = 'haszno_catalog_bulk_edit_products'
 
 // One product per request so even a refusal without an id identifies the CSV line.
 function priceArgs(tool?: McpTool) {
-  type Field = { properties?: Record<string, Field>; items?: Field; minItems?: number; maxItems?: number }
-  const fields = tool?.inputSchema?.properties as Field['properties']
-  if (fields?.confirm) {
-    for (const [key, field] of Object.entries(fields)) {
-      if ((field.minItems ?? 0) > 1 || (field.maxItems ?? Infinity) < 1) continue
-      const item = field.items?.properties
-      if (item?.priceGross && (item.productId || item.id)) {
-        const idKey = item.productId ? 'productId' : 'id'
-        return (id: number, priceGross: number) => ({ [key]: [{ [idKey]: id, priceGross }] })
-      }
-      if (key === 'productIds' || key === 'ids') {
-        if (fields.priceGross) return (id: number, priceGross: number) => ({ [key]: [id], priceGross })
-        for (const [patch, spec] of Object.entries(fields)) {
-          if (spec.properties?.priceGross) return (id: number, priceGross: number) => ({ [key]: [id], [patch]: { priceGross } })
-        }
-      }
-    }
+  const fields = tool?.inputSchema?.properties
+  const ids = fields?.productIds as { type?: string; minItems?: number; maxItems?: number } | undefined
+  if (fields?.confirm && fields.priceGross && ids && (!ids.type || ids.type === 'array') &&
+      (ids.minItems ?? 0) <= 1 && (ids.maxItems ?? Infinity) >= 1) {
+    return (id: number, priceGross: number) => ({ productIds: [id], priceGross })
   }
   throw new Error('Az eszköz nem érhető el vagy nem támogatja az egyedi árakat. Ellenőrzés: haszno tool describe ' + bulk)
 }
@@ -546,8 +536,11 @@ export async function importPrices(client: HasznoClient, text: string,
   for (const { line, cells } of rows) {
     const id = parseWhole(cells[idAt] ?? '')
     const raw = cells[priceAt]?.trim() ?? ''
-    const priceGross = Number(raw.replace(',', '.'))
-    if (cells.length !== names.length || !/^\d+(?:[.,]\d{1,2})?$/.test(raw) || priceGross > Number.MAX_SAFE_INTEGER / 100)
+    const decimal = raw.replace(',', '.')
+    const priceGross = Number(decimal)
+    const [whole, cents = ''] = decimal.split('.')
+    if (cells.length !== names.length || !/^\d+(?:\.\d{1,2})?$/.test(decimal) || priceGross > Number.MAX_SAFE_INTEGER / 100 ||
+        priceGross.toFixed(2) !== Number(whole) + '.' + cents.padEnd(2, '0'))
       throw new Error(`${line}. sor: hibás oszlopszám vagy ár.`)
     const before = prices.get(id)
     if (!Number.isSafeInteger(id) || id <= 0 || before === undefined) throw new Error(`${line}. sor: ismeretlen termékazonosító.`)
@@ -570,7 +563,7 @@ export async function importPrices(client: HasznoClient, text: string,
           const rejected = [result.errors, result.rejected, result.failed, result.skipped].some(
             value => Array.isArray(value) ? value.length > 0 : Boolean(value))
           if (rejected || result.error || result.ok === false || result.success === false ||
-              result.unchanged || preview === confirm || (confirm && !applied)) {
+              (confirm && result.applied === false) || result.unchanged || preview === confirm || (confirm && !applied)) {
             throw new Error('Ellenőrizd a szerver válaszát: ' + terminalJson(result))
           }
           if (confirm) saved.push(id)
