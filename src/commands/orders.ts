@@ -27,6 +27,7 @@ import { apiError, mcpJson, mcpJsonBlocks, writeError } from '../client/mcp-json
 import { parseWhole } from '../client/numbers.js'
 import { clean, printJson, printLines, requireLogin, table } from '../client/text.js'
 import { localDateTime } from '../client/time.js'
+import { registerWatchCommands } from './watch.js'
 import type { HasznoClient, Order } from '../client/index.js'
 
 // ---- helpers ----------------------------------------------------------------
@@ -400,6 +401,7 @@ export function registerOrdersCommands(
 
   // ── orders watch ───────────────────────────────────────────────────────────
   const watch = program.command('watch').description('Watch for changes')
+  registerWatchCommands(watch, httpOpts)
   for (const [parent, name] of [[orders, 'watch'], [watch, 'orders']] as const) parent
     .command(name)
     .option('--follow', 'Follow new orders (default)')
