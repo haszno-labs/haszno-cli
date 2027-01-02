@@ -45,7 +45,7 @@ import {
   wantsJson,
   whole,
   writeCliError
-} from "./chunk-JZVEOINT.js";
+} from "./chunk-QUOQHJ7Z.js";
 import {
   CLI_VERSION,
   assertSecureUrl,
@@ -2921,7 +2921,7 @@ async function poll(kind, opts, interval, json, command, showContact = false) {
       try {
         const data = await mcpJson(source.tool, source.args, http, "read");
         const rows3 = items(data);
-        if (kind === "stock") {
+        if (kind === "stock" && rows3.length < sources.stock.args.limit) {
           const listed = new Set(rows3.map((row) => JSON.stringify(source.key(row))));
           for (const key of seen.keys()) if (!listed.has(key)) seen.delete(key);
         }

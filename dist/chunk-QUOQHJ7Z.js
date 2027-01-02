@@ -609,7 +609,7 @@ var CONTACT = new RegExp(`${UUID.source}|${/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-
 var TEL = /(?:^tel|[_ -]tel|[a-z]Tel|(?:^|[_ -])TEL)(?:$|[A-Z_ -]|no$|num)/;
 var PERSON = /^(?:billing|shipping|delivery|recipient|invoice|contact|addressee)(?:[_ -]?(?:to|info|data|details|contact|party))?$/i;
 var isLongNumber = (key, item) => typeof item === "number" && item >= 1e8 && item < 1e15 && !/id$|number$|at$|time|date|gross|net|total|sum|amount|price|cost|value|revenue|spent|paid|fee|count/i.test(key);
-var isIdentifier = (key, item) => typeof item === "string" && /id$|number$|^(?:sku|ean|gtin|barcode)$/i.test(key) && /^#?[\w-]+$/.test(item);
+var isIdentifier = (key, item) => typeof item === "string" && /id$|number$|^(?:sku|ean|gtin|barcode)$/i.test(key) && /^#?(?!.*(?:tel|phone|mob|whatsapp))(?:(?:[a-z_]+|(?:19|20)\d\d)-)*\w+$/i.test(item);
 var isPerson = (key, item) => PERSON.test(key) && !!item && typeof item !== "boolean" && !(typeof item === "number" && item < 1e6);
 function visible2(value, contact = false, sanitize = true) {
   if (Array.isArray(value)) return value.map((item) => visible2(item, contact, sanitize));
@@ -2358,7 +2358,7 @@ function registerAdsCommands(program, client, version = "0.0.0") {
 }
 function buildMcp(client, version) {
   return new Command("mcp").description("Helyi Google Ads MCP szerver (stdio) Claude-hoz \u2014 olvas\xF3 \xE9s (execute=true eset\xE9n) \xEDr\xF3 eszk\xF6z\xF6k").addHelpText("after", "\nP\xE9lda:\n  claude mcp add haszno-ads -- haszno ads mcp\n\nAz \xEDr\xE1si eszk\xF6z\xF6k alapb\xF3l csak tervet adnak (dry-run); a k\xF6lts\xE9gkeret-v\xE9delem fel\xFCl\xEDr\xE1sa csak a CLI-ben lehets\xE9ges (--force-budget).\n").action(async (_o, cmd) => {
-    const { runAdsMcp } = await import("./ads-mcp-AVV6FVEY.js");
+    const { runAdsMcp } = await import("./ads-mcp-NWVQHPER.js");
     await runAdsMcp(client, version, cmd.optsWithGlobals().customer);
   });
 }
@@ -2455,4 +2455,4 @@ export {
   loadSpendRows,
   registerAdsCommands
 };
-//# sourceMappingURL=chunk-JZVEOINT.js.map
+//# sourceMappingURL=chunk-QUOQHJ7Z.js.map
