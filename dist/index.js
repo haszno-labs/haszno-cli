@@ -45,7 +45,7 @@ import {
   wantsJson,
   whole,
   writeCliError
-} from "./chunk-WLCNTNTY.js";
+} from "./chunk-JZVEOINT.js";
 import {
   CLI_VERSION,
   assertSecureUrl,
@@ -1549,7 +1549,7 @@ async function importPrices(client2, text, { yes, json, ...http }) {
           else if (!json) console.log(`${line}. sor (#${id}): ${prices.get(id)} \u2192 ${priceGross} Ft`);
         } catch (error) {
           const reason2 = confirm2 ? writeError(error) : error;
-          errors.push(`${line}. sor (#${id}): ${redactSecrets(clean(String(reason2)))}`);
+          errors.push(`${line}. sor (#${id}): ${visible(redactSecrets(String(reason2)))}`);
           if (confirm2) break;
         }
       }
