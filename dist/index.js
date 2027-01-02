@@ -861,6 +861,7 @@ async function answer(cmd, opts, load, lines3, hintFor) {
   if (json) printJson(value);
   else printLines(lines3(value));
 }
+var CONTACT = /[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?\b\d(?:[\s\p{Cf}\p{Pd}()./]{0,3}\d){8,14}\b|\b\d{3}[\s\p{Cf}\p{Pd}./]{1,2}\d{2}[\s\p{Cf}\p{Pd}./]{0,2}\d{2}\b/gu;
 function visible(value, contact = false, sanitize2 = true) {
   if (Array.isArray(value)) return value.map((item) => visible(item, contact, sanitize2));
   if (value && typeof value === "object") {
@@ -868,7 +869,11 @@ function visible(value, contact = false, sanitize2 = true) {
   }
   if (typeof value !== "string") return value;
   const text = sanitize2 ? clean(value) : value;
-  return contact ? text : text.replace(/[^\s@]{1,128}@[^\s@]+|(?!\d{4}-\d\d-\d\d)\+?\b\d(?:[ ()./-]{0,3}\d){8,14}\b/g, "***");
+  return contact ? text : text.replace(CONTACT, "***");
+}
+function visibleError(error, contact = false) {
+  if (error instanceof Error && !contact) error.message = String(visible(error.message, false, false));
+  return error;
 }
 
 // src/tui/screen.ts
@@ -1601,7 +1606,8 @@ function registerProductsCommands(program2, client2, connection2) {
     const { apiUrl, apiKey: apiKey2, json } = program2.opts();
     if (connection2 && (apiUrl !== connection2.baseUrl || apiKey2 !== connection2.apiKey))
       failCli("Elt\xE9r\u0151 kapcsolati adatok. Az --api-url \xE9s --api-key csak egyszer adhat\xF3 meg.", 2, { json });
-    await readFile(file, "utf8").then((text) => importPrices(client2, text, { ...opts, json, apiKey: apiKey2, baseUrl: apiUrl })).catch(handleError);
+    const pinned = resolveConnection({ ...connection2, apiKey: apiKey2, baseUrl: apiUrl }, process.env, connection2?.readConfig);
+    await readFile(file, "utf8").then((text) => importPrices(createClient({ ...connection2, ...pinned }), text, { ...opts, json, apiKey: pinned.apiKey, baseUrl: pinned.baseUrl })).catch(handleError);
   });
   products.command("show <id>").description("Term\xE9k r\xE9szletes adatlapja").action(async (id) => {
     const root = program2.opts();
@@ -1698,7 +1704,7 @@ async function importPrices(client2, text, { yes, json, ...http }) {
           const rejected = [result.errors, result.rejected, result.failed, result.skipped].some(
             (value) => Array.isArray(value) ? value.length > 0 : Boolean(value)
           );
-          if (rejected || result.error || result.ok === false || result.success === false || confirm2 && result.applied === false || result.unchanged || preview === confirm2 || confirm2 && !applied) {
+          if (rejected || result.error || result.ok === false || result.success === false || confirm2 && [result.applied, result.updated, result.changed].some((value) => value === false || value === 0) || result.unchanged || preview === confirm2 || confirm2 && !applied) {
             throw new Error("Ellen\u0151rizd a szerver v\xE1lasz\xE1t: " + terminalJson(result));
           }
           if (confirm2) saved.push(id);
@@ -3092,7 +3098,7 @@ async function poll(kind, opts, interval, json, command, showContact = false) {
         if (signal.aborted) return;
         const api = error instanceof HasznoApiError ? error : void 0;
         if (!(error instanceof NetworkError) && !(api && (api.status === 429 || api.status >= 500))) {
-          failCli(notOffered(error), 1, { json });
+          failCli(visibleError(notOffered(error), showContact), 1, { json });
         }
         delay = Math.min(864e5, Math.max(api?.retryAfterMs ?? 0, interval * 2 ** Math.min(++failures, 5)));
         process.stderr.write(`Sikertelen lek\xE9r\xE9s. \xDAjra ${Math.ceil(delay / 1e3)} m\xE1sodperc m\xFAlva.
@@ -3366,7 +3372,7 @@ function registerOrdersCommands(program2, client2, options2 = {}) {
       const blocks = await callMcpBlocks("haszno_list_pending_orders", {}, httpOpts, "read");
       printOrderBlocks(blocks, json, cmd.opts().showContact);
     } catch (error) {
-      failCli(apiError(error), 1, { json });
+      failCli(visibleError(apiError(error), cmd.opts().showContact), 1, { json });
     }
   });
   for (const [action, name, description] of [
@@ -3409,7 +3415,7 @@ function registerOrdersCommands(program2, client2, options2 = {}) {
       try {
         blocks = await callMcpBlocks(name, args, httpOpts, yes ? void 0 : "preview");
       } catch (error) {
-        const cause = apiError(error);
+        const cause = visibleError(apiError(error), command.opts().showContact);
         return failCli(yes ? writeError(cause) : cause, 1, {
           json,
           hint: yes ? `\xDAjrak\xFCld\xE9s el\u0151tt ellen\u0151rizd a rendel\xE9st: haszno orders show ${orderId}` : hint
@@ -16229,7 +16235,7 @@ function shopAction(group, opts, verb, description, name, ids2 = []) {
         }
         return visible(data, showContact);
       } catch (error) {
-        throw write ? writeError(apiError(error)) : apiError(error);
+        throw visibleError(write ? writeError(apiError(error)) : apiError(error), showContact);
       }
     }, (data) => write && !yes ? ["El\u0151n\xE9zet. V\xE9grehajt\xE1s: --yes", ...lines(data)] : lines(data));
   });
