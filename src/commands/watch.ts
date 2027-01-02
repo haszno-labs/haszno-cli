@@ -73,7 +73,13 @@ async function poll(kind: Kind, opts: HttpOptions, interval: number, json: boole
       let delay = interval
       try {
         const data = await mcpJson<Item>(source.tool, source.args, http, 'read')
-        for (const row of items(data)) {
+        const rows = items(data)
+        // Only what has to be ordered is listed: what left the list is news again when it comes back.
+        if (kind === 'stock') {
+          const listed = new Set(rows.map(row => JSON.stringify(source.key(row))))
+          for (const key of seen.keys()) if (!listed.has(key)) seen.delete(key)
+        }
+        for (const row of rows) {
           if (signal.aborted) return
           const key = JSON.stringify(source.key(row)), value = JSON.stringify(source.value(row))
           if (seen.get(key) === value) continue

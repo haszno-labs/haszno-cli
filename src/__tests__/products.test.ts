@@ -732,7 +732,7 @@ describe('CSV prices', () => {
     expect(mcp.listMcpTools).not.toHaveBeenCalled()
   })
 
-  it.each(['1;10\n01;11', '9;10', '1;2,345', '1;80000000000000.01', '1;'])('rejects invalid rows %s', async row => {
+  it.each(['1;10\n01;11', '9;10', '1;2,345', '1;80000000000000.01', '1;80000000000000.13', '1;'])('rejects invalid rows %s', async row => {
     await expect(importPrices(client, 'id;priceGross\n' + row, { yes: true })).rejects.toThrow('sor')
     expect(call).not.toHaveBeenCalled()
   })
@@ -778,6 +778,12 @@ describe('CSV prices', () => {
       vi.unstubAllEnvs()
       rmSync(dir, { recursive: true })
     }
+  })
+
+  it('does not take the token of a later login when it began with a user name', async () => {
+    await importPrices(client, 'id;priceGross\n1;10', { yes: true, json: true, basicAuth: 'a:b' })
+    for (const [, , opts] of call.mock.calls) expect(opts?.basicAuth).toBe('a:b')
+    expect(call).toHaveBeenCalled()
   })
 
   it('does not call a write saved that changed no product', async () => {

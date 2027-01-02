@@ -16,5 +16,6 @@ it('hides telephone numbers however they are written, and leaves dates and price
     expect(visible(text, false, false)).toMatch(/^(?:Tel: )?\*\*\*$/)
     expect(visible(text, true, false)).toBe(text)
   }
-  for (const text of ['2026-01-01T10:00:00.000Z', '12 990 Ft', '1 234 567 Ft']) expect(visible(text, false, false)).toBe(text)
+  for (const text of ['2026-01-01T10:00:00.000Z', '12 990 Ft', '1 234 567 Ft', '12345678-1234-4234-8234-123456789012']) expect(visible(text, false, false)).toBe(text)
+  expect(visible('Call +36 30 123 4567x12', false, false)).toBe('Call ***x12')
 })

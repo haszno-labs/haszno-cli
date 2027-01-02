@@ -403,7 +403,7 @@ export function registerProductsCommands(program: Command, client: HasznoClient,
       // Read once: a login to another shop while this runs must not move the writes there.
       const pinned = resolveConnection({ ...connection, apiKey, baseUrl: apiUrl }, process.env, connection?.readConfig)
       await readFile(file, 'utf8').then(text =>
-        importPrices(createClient({ ...connection, ...pinned }), text, { ...opts, json, apiKey: pinned.apiKey, baseUrl: pinned.baseUrl })).catch(handleError)
+        importPrices(createClient({ ...connection, ...pinned }), text, { ...opts, json, ...pinned })).catch(handleError)
     })
 
   // ── show ──────────────────────────────────────────────────────────────────
@@ -525,7 +525,7 @@ function priceArgs(tool?: McpTool) {
 }
 
 export async function importPrices(client: HasznoClient, text: string,
-  { yes, json, ...http }: { yes?: boolean; json?: boolean; apiKey?: string; baseUrl?: string }) {
+  { yes, json, ...http }: { yes?: boolean; json?: boolean; apiKey?: string; basicAuth?: string; baseUrl?: string }) {
   const [header, ...rows] = parseCsv(text)
   const names = header?.cells.map(s => s.trim().toLowerCase()) ?? []
   const column = (key: string) => {
@@ -544,7 +544,8 @@ export async function importPrices(client: HasznoClient, text: string,
     const priceGross = Number(decimal)
     const [whole, cents = ''] = decimal.split('.')
     if (cells.length !== names.length || !/^\d+(?:\.\d{1,2})?$/.test(decimal) || priceGross > Number.MAX_SAFE_INTEGER / 100 ||
-        priceGross.toFixed(2) !== Number(whole) + '.' + cents.padEnd(2, '0'))
+        // As it will be sent: a number too long for that would arrive as another price.
+        JSON.stringify(priceGross) !== Number(whole) + (Number(cents) ? '.' + cents.replace(/0$/, '') : ''))
       throw new Error(`${line}. sor: hibás oszlopszám vagy ár.`)
     const before = prices.get(id)
     if (!Number.isSafeInteger(id) || id <= 0 || before === undefined) throw new Error(`${line}. sor: ismeretlen termékazonosító.`)

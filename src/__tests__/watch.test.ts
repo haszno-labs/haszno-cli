@@ -52,6 +52,16 @@ it.each([
   expect(output).toEqual([JSON.stringify(next) + '\n'])
 })
 
+it('tells again about a product that left the reorder list and came back', async () => {
+  const row = { id: 7, connectionId: 1, stock: 0, suggestedQty: 10 }
+  read.mockResolvedValueOnce({ items: [row] }).mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [row] })
+  const done = start('stock')
+  await vi.advanceTimersByTimeAsync(45_000)
+  process.emit('SIGINT')
+  await done
+  expect(output).toEqual([JSON.stringify(row) + '\n'])
+})
+
 it('backs off before establishing the baseline and resets after success', async () => {
   read.mockRejectedValueOnce(new NetworkError('offline')).mockResolvedValueOnce({ items: [{ id: 1 }] })
     .mockResolvedValue({ items: [{ id: 2 }] })
