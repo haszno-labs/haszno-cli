@@ -1439,7 +1439,7 @@ function registerProductsCommands(program2, client2, connection2) {
       failCli("Elt\xE9r\u0151 kapcsolati adatok. Az --api-url \xE9s --api-key csak egyszer adhat\xF3 meg.", 2, { json });
     const pinned = resolveConnection({ ...connection2, apiKey: apiKey2, baseUrl: apiUrl }, process.env, connection2?.readConfig);
     if (!pinned.apiKey && !pinned.basicAuth) failCli("Ehhez be kell jelentkezni.", 1, { json, code: "unauthenticated", hint: "Futtasd: haszno login" });
-    await readFile(file, "utf8").then((text) => importPrices(createClient({ ...connection2, ...pinned }), text, { ...opts, json, ...pinned })).catch(handleError);
+    await readFile(file, "utf8").then((text) => importPrices(createClient({ ...connection2, ...pinned }), text, { ...opts, json, ...pinned })).catch((error) => handleError(visibleError(error)));
   });
   products.command("show <id>").description("Term\xE9k r\xE9szletes adatlapja").action(async (id) => {
     const root = program2.opts();
